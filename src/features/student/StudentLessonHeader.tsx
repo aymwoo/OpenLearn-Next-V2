@@ -1,4 +1,5 @@
 import type { StudentType, Lesson } from '../../types/app';
+import type { ReactNode } from 'react';
 import { ChevronRight, Lock } from 'lucide-react';
 import { useStudentActiveSession } from './useStudentActiveSession';
 
@@ -25,6 +26,11 @@ export interface StudentLessonHeaderProps {
   /** 当前环节序号（1 起）与总数，用于展示「环节 2/3」 */
   segmentIndex?: number;
   segmentCount?: number;
+  /**
+   * 右侧宿主槽位（Issue IKZ588 后续）：白板分页条 portal 进来，
+   * 与「环节 / 心情打卡」共用一行，避免另起一条空白带。
+   */
+  rightSlot?: ReactNode;
 }
 
 /**
@@ -46,6 +52,7 @@ export function StudentLessonHeader(props: StudentLessonHeaderProps) {
     onOpenIcebreaker,
     segmentIndex = 0,
     segmentCount = 0,
+    rightSlot,
   } = props;
 
   // Issue #109: 课堂仍在进行时，离开课堂给一条「可随时返回」的提示
@@ -133,9 +140,10 @@ export function StudentLessonHeader(props: StudentLessonHeaderProps) {
         </h2>
       </div>
 
-      <div className="flex shrink-0 items-center gap-2">
+      <div className="flex min-w-0 items-center justify-end gap-2">
+        {rightSlot}
         {segmentCount > 1 && segmentIndex > 0 ? (
-          <span className="hidden text-xs tabular-nums text-muted sm:inline">
+          <span className="hidden shrink-0 text-xs tabular-nums text-muted sm:inline">
             {lang === 'zh' ? `环节 ${segmentIndex}/${segmentCount}` : `Part ${segmentIndex}/${segmentCount}`}
           </span>
         ) : null}
@@ -144,7 +152,7 @@ export function StudentLessonHeader(props: StudentLessonHeaderProps) {
             type="button"
             data-testid="open-icebreaker-btn"
             onClick={onOpenIcebreaker}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-amber-200 dark:border-amber-800/60 bg-amber-50/80 hover:bg-amber-100/80 dark:bg-amber-950/30 dark:hover:bg-amber-950/50 text-amber-900 dark:text-amber-200 text-xs font-semibold shadow-3xs transition-colors cursor-pointer"
+            className="inline-flex shrink-0 items-center gap-1.5 px-3 py-1.5 rounded-lg border border-amber-200 dark:border-amber-800/60 bg-amber-50/80 hover:bg-amber-100/80 dark:bg-amber-950/30 dark:hover:bg-amber-950/50 text-amber-900 dark:text-amber-200 text-xs font-semibold shadow-3xs transition-colors cursor-pointer"
             title={lang === 'zh' ? '课前破冰心情打卡' : 'Pre-class Icebreaker Check-in'}
           >
             <span aria-hidden="true">✨</span>

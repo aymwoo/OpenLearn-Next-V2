@@ -92,4 +92,17 @@ describe('StudentLessonHeader', () => {
     expect(screen.queryByText('Back to Dashboard')).toBeNull();
     expect(screen.getByText('Answer Locked · Complete and submit work')).toBeTruthy();
   });
+
+  it('IKZ588: 右侧槽位与「环节 / 心情打卡」渲染在同一行', () => {
+    render(
+      <StudentLessonHeader
+        {...makeProps({ lang: 'zh', segmentIndex: 1, segmentCount: 3, onOpenIcebreaker: vi.fn() })}
+        rightSlot={<div data-testid="wb-pagebar-slot" />}
+      />,
+    );
+
+    const slot = screen.getByTestId('wb-pagebar-slot');
+    expect(slot.parentElement?.textContent).toContain('环节 1/3');
+    expect(slot.parentElement?.textContent).toContain('心情打卡');
+  });
 });
