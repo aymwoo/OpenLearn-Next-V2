@@ -12,6 +12,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Features
 
+- **进度只读服务与持久化版本号（IKZHVA · P2）**：新增 `IProgressReadService`（`ctx.services.progressRead`）——`listLessonProgress` / `listActivityProgress` 给教师/管理员逐生进度明细（同课节 `canSeeLesson` + 班级归属双重校验，学生调用一律 `403 PROGRESS_READ_FORBIDDEN`，不返回空数组以免被当作探测手段），`getMyProgress` 给学生本人汇总（含全部可见活动的 `not_started` 骨架；教师/管理员返回零值骨架而非 403）。只返回 `visible = 1` 且已到 `release_at` 的活动，与学案学生端同一口径。新增能力 `progress:read` 只门禁 `list*`，`getMyProgress` 学生上下文免声明。为让 `sinceRevision` 真正可用，迁移 `084_progress_revision.sql` 给 `student_lesson_progress` / `activity_progress` 各加 `revision` 列（默认 0 = 旧行，按最旧处理）+ 两个查询索引；写入路径（教师设定进度、活动上报/批阅、课件成绩自动录入推进课节完成）在同一次写库里取一个 `nextProgressRevision()`，同时写进行与事件，保证「事件 `revision` == 快照 `revision`」；`student.progress_updated` 事件同步补齐统一信封字段（`kind` / `subjectId` / `revision` / `dedupeKey`）。契约见 `docs/architecture/progress-plugin-extension-contract.md` §5。
+
 - **学案活动进度实时同步（IKZHVA · P1）**：学生上报 / 教师批阅活动进度后，服务端发布 `activity.progress_updated`，由声明式路由投递到 socket `activity-progress-updated`——目标房间是新增的**课节教师房间** `lesson-staff-<lessonId>` 与班主任个人房间，**不下发学生端**（同课节/同班学生在 WebSocket 帧里读不到同学的进度）。教师端 `ProgressPanel` 挂载即显式订阅该房间，收到信号后 300ms 防抖静默刷新（不切 loading 态）；另加 15 秒一次整表对账（页面隐藏暂停、回到前台补拉）兜底丢事件。教师催办改为发布 `activity.nudged` 并只投被催办学生的个人房间，学生端 `StudentXueanView` 收到后重拉学案，「教师催办」角标即时出现。同批补齐教师 socket 的房间归属：开课 / 切课（`POST /api/classroom/sessions/:lessonId/stage`）后由 `joinStaffSocketRooms` 把该教师全部 socket 补挂进课节、课节教师房间与班级房间（此前只在连接时解析一次，连接之后新开的课节不在其中，只投房间的课堂事件会静默丢失）。
 
 - **课前检查页新增「返回上课门户」按钮**：`PreClassReadyView` 顶部操作区提供直达起始门户的按钮，复用顶栏「返回门户」的同款语义（回到门户但保留未归档会话，首页可继续上课），无需再从顶栏溢出菜单里找入口。

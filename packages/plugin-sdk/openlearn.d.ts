@@ -524,6 +524,12 @@ interface PluginContext {
      */
     xueanActivityProgress: IXueanActivityProgressService | null | undefined;
     /**
+     * 进度只读（`progress:read`）。`list*` 给教师/管理员逐生明细，
+     * `getMyProgress` 给学生本人（学生上下文不需要 `progress:read`）。
+     * 仅 inline 模式注入；worker / process 隔离模式下该键为 `undefined`。
+     */
+    progressRead: IProgressReadService | null | undefined;
+    /**
      * 课节课后报告聚合摘要（`lesson:read`；仅教师 / 管理员）。
      * 仅 inline 模式注入；worker / process 隔离模式下该键为 `undefined`。
      */
@@ -757,6 +763,67 @@ interface XueanActivityProgressView {
 interface IXueanActivityProgressService {
   getMyActivityProgress(activityId: string): Promise<XueanActivityProgressView | null>;
   listMyActivityProgress(lessonId: string): Promise<XueanActivityProgressView[]>;
+}
+
+/** 课节级进度只读视图（教师/管理员视角，逐生一行）。 */
+interface LessonProgressView {
+  studentId: string;
+  lessonId: string;
+  progressPercent: number;
+  completed: boolean;
+  verified: boolean;
+  verifiedProgressPercent: number | null;
+  lastActivityAt: number | null;
+  /** 行版本号：插件据此做 `sinceRevision` 增量对账 */
+  revision: number;
+}
+
+/** 学案活动进度只读视图（教师/管理员视角，逐生一行）。 */
+interface ActivityProgressView {
+  /** `xuean:<activityId>` */
+  activityId: string;
+  lessonId: string;
+  studentId: string;
+  status: string;
+  progressPercent: number;
+  verified: boolean;
+  score: number | null;
+  gradedAt: number | null;
+  lastActivityAt: number | null;
+  revision: number;
+}
+
+/** 学生本人的进度汇总视图。 */
+interface MyProgressView {
+  lessonId: string;
+  progressPercent: number;
+  completed: boolean;
+  activities: Array<{
+    activityId: string;
+    status: string;
+    progressPercent: number;
+    verified: boolean;
+    score: number | null;
+  }>;
+}
+
+/**
+ * 进度只读服务。`list*` 需 `progress:read`（仅教师/管理员，逐生明细）；
+ * `getMyProgress` 学生读本人，不需要声明能力。
+ */
+interface IProgressReadService {
+  listLessonProgress(input: {
+    lessonId: string;
+    classId?: string | null;
+    sinceRevision?: number;
+  }): Promise<LessonProgressView[]>;
+  listActivityProgress(input: {
+    lessonId: string;
+    activityId: string;
+    classId?: string | null;
+    sinceRevision?: number;
+  }): Promise<ActivityProgressView[]>;
+  getMyProgress(input: { lessonId: string }): Promise<MyProgressView>;
 }
 
 /** 测评只读摘要。 */
@@ -1555,6 +1622,7 @@ declare const IClassRosterServiceToken: Token<IClassRosterService>;
 declare const ILessonOutlineServiceToken: Token<ILessonOutlineService>;
 declare const IAssignmentSubmissionServiceToken: Token<IAssignmentSubmissionService>;
 declare const IXueanActivityProgressServiceToken: Token<IXueanActivityProgressService>;
+declare const IProgressReadServiceToken: Token<IProgressReadService>;
 declare const ILessonReportServiceToken: Token<ILessonReportService>;
 declare const IClassroomSelfMessageServiceToken: Token<IClassroomSelfMessageService>;
 declare const ILessonEngineServiceToken: Token<ILessonEngineService>;
@@ -1941,6 +2009,10 @@ export type {
   IAssignmentSubmissionService,
   XueanActivityProgressView,
   IXueanActivityProgressService,
+  LessonProgressView,
+  ActivityProgressView,
+  MyProgressView,
+  IProgressReadService,
   ClassroomReportSessionSummary,
   LessonReportSummary,
   ILessonReportService,
@@ -2069,6 +2141,7 @@ export {
   ILessonOutlineServiceToken,
   IAssignmentSubmissionServiceToken,
   IXueanActivityProgressServiceToken,
+  IProgressReadServiceToken,
   ILessonReportServiceToken,
   IClassroomSelfMessageServiceToken,
   ILessonEngineServiceToken,

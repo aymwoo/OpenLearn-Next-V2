@@ -587,14 +587,14 @@ MFE 远端登记。MFE 执行边界已移除，表保留作历史数据兼容。
 
 <!-- AUTO-GENERATED:table-inventory BEGIN -->
 
-共 **112** 张表（迁移 82 个，金样生成于 2026-11-27T12:03:53.618Z）。列清单为列名（类型与约束见迁移 SQL）：
+共 **112** 张表（迁移 84 个，金样生成于 2026-12-01T22:54:51.787Z）。列清单为列名（类型与约束见迁移 SQL）：
 
 - `_academic_year_backfill`: backfilled_at, id
 - `_class_passcode_encryption`: id, note
 - `_lesson_think_cleanup`: id, note
 - `_migrations`: applied_at, checksum, name
 - `activity_peer_reviews`: activity_id, comment, created_at, id, reviewee_id, reviewer_id, score
-- `activity_progress`: activity_id, graded_at, last_activity_at, nudge_count, nudged_at, progress_percent, score, self_eval_json, status, student_id, submission_json, verified
+- `activity_progress`: activity_id, graded_at, last_activity_at, nudge_count, nudged_at, progress_percent, revision, score, self_eval_json, status, student_id, submission_json, verified
 - `activity_runs`: activity_id, actor_id, class_id, ended_at, id, lesson_id, payload_json, provider_id, started_at, state
 - `agent_conversations`: content, conv_key, created_at, id, role
 - `ai_persona_governance`: description_en, description_zh, enabled, persona_id, preferred_provider_id
@@ -678,12 +678,12 @@ MFE 远端登记。MFE 执行边界已移除，表保留作历史数据兼容。
 - `schedules`: academic_year, class_id, created_at, id, lesson_id, notes, scheduled_date, status, time_slot
 - `segment_gate_overrides`: actor_id, created_at, lesson_id, reason, segment_id, student_id
 - `segment_visits`: entered_at, id, left_at, lesson_id, segment_id, student_id
-- `site_settings`: academic_start_month, allow_public_student_lookup, allow_unsigned_plugins, bridge_hook_telemetry, community_install_enabled, community_registry_url, current_academic_year, default_theme_id, file_storage_config, http_access_log_ignore, http_access_log_mode, http_slow_ms, id, logo_url, logout_clear_site_data, mode_pack_show_xuean_tab, mode_packs_enabled, site_name, slogan, upload_max_file_mb
+- `site_settings`: academic_start_month, allow_public_student_lookup, allow_unsigned_plugins, api_body_limit_mb, bridge_hook_telemetry, community_install_enabled, community_registry_url, current_academic_year, default_theme_id, file_storage_config, http_access_log_ignore, http_access_log_mode, http_slow_ms, id, logo_url, logout_clear_site_data, mode_pack_show_xuean_tab, mode_packs_enabled, site_name, slogan, upload_max_file_mb
 - `skill_bindings`: enabled, id, roles_json, scope_id, scope_type, skill_id, surface, updated_at, updated_by
 - `skill_config_rollbacks`: applied_by, created_at, id, patch_json, previous_json, rolled_back_at, rolled_back_by, run_id
 - `skill_runs`: actor_id, artifact_kind, created_at, error, finished_at, id, scope_json, skill_id, status, surface
 - `skill_settings`: enabled, skill_id, surfaces_json, updated_at, updated_by
-- `student_lesson_progress`: academic_year, assigned_at, completed, completed_segments, lesson_id, progress_percent, student_id, verified, verified_progress_percent
+- `student_lesson_progress`: academic_year, assigned_at, completed, completed_segments, lesson_id, progress_percent, revision, student_id, verified, verified_progress_percent
 - `student_point_logs`: class_id, created_at, delta_points, dimension_id, id, plugin_id, reason, student_id
 - `student_read_notifications`: created_at, notification_id, student_id
 - `student_rollcalls`: class_id, difficulty, id, lesson_id, picked_time, rating, reward_coins, score, student_id

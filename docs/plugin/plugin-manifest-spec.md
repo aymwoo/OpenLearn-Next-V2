@@ -136,7 +136,7 @@
 - 第三方插件只有在管理员把对应项写入 `plugin_capability_grants` 表后才会被授予；
 - 未获批准的项不会阻止激活，只会被跳过（`console.warn`），插件 actor 调用相关命令时会被内核拒绝（`COMMAND_CAPABILITY_DENIED`）。
 
-可用的字符串**只能**取自[能力权限矩阵](../reference/plugin-capability-matrix.md) 的 19 个真实值
+可用的字符串**只能**取自[能力权限矩阵](../reference/plugin-capability-matrix.md)的全集
 （代码侧唯一权威来源是 `packages/core/capability/catalog.ts`；构建期可用 SDK 的
 `assertValidManifestCapabilities(manifest.capabilitiesProposed)` 自检，未知串会直接抛错）。例如：
 
@@ -148,6 +148,7 @@
 - `"management:read"`, `"management:write"`：管理
 - `"plugin:read"`, `"plugin:write"`：插件生命周期
 - `"student:write"`：学生数据写入
+- `"progress:read"`：读取全班逐生进度（`ctx.services.progressRead.list*`）；学生读本人进度（`getMyProgress`）**不需要**声明它
 
 `storage:*`、`ai:chat`、`ai:completion`、`process:execute` 等**不存在**。注入的 `ctx.services.storage` / `ctx.services.ai` 不受 `capabilityRequired` 约束；真正的约束点在命令的 `ActionDescriptor.capabilityRequired`。
 

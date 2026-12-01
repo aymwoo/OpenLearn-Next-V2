@@ -53,6 +53,7 @@ import {
   IClassroomMessageServiceToken,
   IAssignmentSubmissionServiceToken,
   IXueanActivityProgressServiceToken,
+  IProgressReadServiceToken,
   IAssessmentReadServiceToken,
   ILessonReportServiceToken,
   IClassroomSelfMessageServiceToken,
@@ -79,6 +80,7 @@ import type {
   IAssignmentSubmissionService,
   IAssessmentReadService,
   IXueanActivityProgressService,
+  IProgressReadService,
   ILessonReportService,
   IClassroomSelfMessageService,
   ClassroomStageGuard,
@@ -824,6 +826,9 @@ function wrapPluginRuntimeService<T>(
   if (tokenName === IXueanActivityProgressServiceToken.name) {
     return wrapXueanActivityProgressService(raw as IXueanActivityProgressService, pluginId, capabilities) as T;
   }
+  if (tokenName === IProgressReadServiceToken.name) {
+    return wrapProgressReadService(raw as IProgressReadService, pluginId, capabilities) as T;
+  }
   if (tokenName === ILessonReportServiceToken.name) {
     return wrapLessonReportService(raw as ILessonReportService, pluginId, capabilities) as T;
   }
@@ -1029,6 +1034,37 @@ function wrapXueanActivityProgressService(
     listMyActivityProgress: safe(async (lessonId: string) => {
       assert('listMyActivityProgress');
       return service.listMyActivityProgress(lessonId);
+    }),
+  };
+}
+
+/**
+ * 包装进度只读服务（`progress:read`）。
+ *
+ * 只有 `list*`（逐生明细）需要声明能力；`getMyProgress` 是学生读本人的唯一通道，
+ * 学生上下文不需要 `progress:read`，由服务内部按会话派生本人 id。
+ */
+function wrapProgressReadService(
+  service: IProgressReadService,
+  pluginId: string,
+  capabilities?: readonly string[],
+): IProgressReadService {
+  const CAP = 'progress:read';
+  const safe = <T extends (...args: never[]) => unknown>(fn: T): T => createSafeFunction(fn) as unknown as T;
+  const assert = (method: string) =>
+    assertManifestCapability(pluginId, capabilities, CAP, 'plugin.progress_read', method);
+
+  return {
+    listLessonProgress: safe(async (input: Parameters<IProgressReadService['listLessonProgress']>[0]) => {
+      assert('listLessonProgress');
+      return service.listLessonProgress(input);
+    }),
+    listActivityProgress: safe(async (input: Parameters<IProgressReadService['listActivityProgress']>[0]) => {
+      assert('listActivityProgress');
+      return service.listActivityProgress(input);
+    }),
+    getMyProgress: safe(async (input: Parameters<IProgressReadService['getMyProgress']>[0]) => {
+      return service.getMyProgress(input);
     }),
   };
 }
@@ -1332,6 +1368,7 @@ export async function buildContext(
   const lessonOutlineService = await serviceRegistry.tryResolve(ILessonOutlineServiceToken);
   const assignmentSubmissionService = await serviceRegistry.tryResolve(IAssignmentSubmissionServiceToken);
   const xueanActivityProgressService = await serviceRegistry.tryResolve(IXueanActivityProgressServiceToken);
+  const progressReadService = await serviceRegistry.tryResolve(IProgressReadServiceToken);
   const lessonReportService = await serviceRegistry.tryResolve(ILessonReportServiceToken);
   const classroomSelfMessageService = await serviceRegistry.tryResolve(IClassroomSelfMessageServiceToken);
 
@@ -1370,6 +1407,9 @@ export async function buildContext(
     : null;
   const wrappedXueanActivityProgress = xueanActivityProgressService
     ? wrapXueanActivityProgressService(xueanActivityProgressService, pluginId, manifest.capabilitiesProposed)
+    : null;
+  const wrappedProgressRead = progressReadService
+    ? wrapProgressReadService(progressReadService, pluginId, manifest.capabilitiesProposed)
     : null;
   const wrappedLessonReport = lessonReportService
     ? wrapLessonReportService(lessonReportService, pluginId, manifest.capabilitiesProposed)
@@ -1414,6 +1454,7 @@ export async function buildContext(
     lessonOutline: wrappedLessonOutline,
     assignmentSubmission: wrappedAssignmentSubmission,
     xueanActivityProgress: wrappedXueanActivityProgress,
+    progressRead: wrappedProgressRead,
     lessonReport: wrappedLessonReport,
     classroomSelfMessage: wrappedClassroomSelfMessage,
   };
@@ -1438,6 +1479,7 @@ export async function buildContext(
       '@openlearn/core:ILessonOutlineService': 'lessonOutline',
       '@openlearn/core:IAssignmentSubmissionService': 'assignmentSubmission',
       '@openlearn/core:IXueanActivityProgressService': 'xueanActivityProgress',
+      '@openlearn/core:IProgressReadService': 'progressRead',
       '@openlearn/core:ILessonReportService': 'lessonReport',
       '@openlearn/core:IClassroomSelfMessageService': 'classroomSelfMessage',
     };

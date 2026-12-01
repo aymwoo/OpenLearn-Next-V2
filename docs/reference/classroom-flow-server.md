@@ -55,6 +55,7 @@ Manifest 贡献键：`contributes['mode.pack']`（见 `@openlearn/plugin-sdk` �
 - 教师 `active_segment.main` → `ProgressPanel`；学生 `student_main` primary → `StudentXueanView`；隐藏学生平行「学案」tab。
 - 服务端注册共享通道 `xuean:task` 与 SubmissionAdapter `xuean-adapter`（只读投影 `activity_progress` 进统一成绩面板；`modeId=xuean`）。
 - 作答真值仍写 `POST /api/lesson-activities/:id/progress`（旧 `/api/activities/:id/progress` 为 307 兼容别名）；工作区在写库成功后 `flow.sendMessage({ channel: 'xuean:task' })` 通知。
+- 进度事件与只读对账：`activity.progress_updated` / `student.progress_updated` 带 `revision`（与写库同一版本号，迁移 `084`），第三方插件经 `ctx.services.progressRead`（`progress:read`）按 `sinceRevision` 拉增量，见[进度扩展契约](../architecture/progress-plugin-extension-contract.md) §5。
 - **不变式**：环节门禁仍由 lesson-engine 裁决；学案自报进度**不会**自动放行 timeline。
 
 flag 关闭时行为与既有平行 tab / 无适配器路径一致。

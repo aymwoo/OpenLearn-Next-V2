@@ -1,10 +1,16 @@
 # Progress Extension Contract（进度链路插件扩展契约）
 
-> **状态：提案（Draft，尚未实现）**
+> **状态：部分落地（P2：只读服务 + `revision` 版本号已实现）**
+>
+> - **已落地**：§5 `IProgressReadService`（`ctx.services.progressRead`）、§8 的 `progress:read` 能力、
+>   §4.2 统一信封里的 `revision`（迁移 `084_progress_revision.sql` 给 `student_lesson_progress` /
+>   `activity_progress` 各加 `revision` 列，写入路径与事件共用同一版本号）。
+> - **未落地**：§8 的 `subscribes` 声明与 §4.6 的事件配额（`manifest-schema.ts` 尚无该字段），随 P3 交付。
+>   在那之前，插件订阅进度事件只能靠 `eventBus.subscribe`，宿主不做订阅白名单。
+>
 > 本文定义第三方插件在「学生课堂进度采集 → 教师端同步」链路上可用的扩展能力。
-> 代码落地前，本文与实现不一致属于预期；一旦落地，本文为唯一真源，需与
-> `packages/core/di/interfaces.ts`、`packages/core/capability/catalog.ts`、
-> `docs/plugin/extension-registry.md` 保持同步。
+> 已落地部分与实现不一致时以代码为准；`packages/core/di/interfaces.ts`、
+> `packages/core/capability/catalog.ts`、`docs/plugin/extension-registry.md` 需与本文保持同步。
 
 ## 1. 范围
 
@@ -192,8 +198,12 @@ interface MyProgressView {
 - 学生上下文调用 `listLessonProgress` / `listActivityProgress` 一律
   `403 PROGRESS_READ_FORBIDDEN`，不返回“空数组”以免被当作探测手段。
 - 教师上下文需通过 `class-staff` 等同口径校验（课节归属或班级归属）。
+- 传 `classId` 时还要校验**该班归属**：同一课节常被多个班共用，只按 `classId` 过滤会让
+  教师读到别人班级的逐生进度。
 - 只返回 `visible = 1` 且已到 `release_at` 的活动，与学案学生端口径一致。
-- 教师预览（`is_preview = 1`）不计入任何统计视图。
+- 教师预览（`is_preview = 1`）不计入任何统计视图。当前视图只读课节 / 活动两张进度表，
+  不读 `learning_surface_attempts`，因此预览天然被排除；attempt 粒度开放时必须在
+  SQL 层显式排除 `is_preview = 1`。
 
 ### 5.4 粒度
 
@@ -201,12 +211,15 @@ interface MyProgressView {
 | ------------------------------------------------------------- | ---------- | --------------------------------- |
 | 课节（`student_lesson_progress`）                             | 开放       | 百分比 + 完成态 + 验证态          |
 | 学案活动（`activity_progress`）                               | 开放       | 状态 + 百分比 + 得分              |
-| attempt（`courseware_attempt` / `learning_surface_attempts`） | 开放       | 仅聚合量与最新一次                |
+| attempt（`courseware_attempt` / `learning_surface_attempts`） | 待开放     | 计划只给聚合量与最新一次          |
 | 环节（`segment_visits`）                                      | **不开放** | `completed_segments` 无独立生产方 |
 
 ### 5.5 补偿语义
 
 - 事件丢失后，插件用 `sinceRevision` 拉取增量；宿主保证 `revision` 单调。
+- `revision` 是**持久化列**（`student_lesson_progress.revision` / `activity_progress.revision`）：
+  写入路径在同一次写库里取一个版本号，同时写进行与事件，因此「事件 `revision` == 快照 `revision`」。
+  默认 `0` 表示该行由旧版本写入、未登记版本，按 `sinceRevision` 过滤时视为最旧。
 - 不提供 replay 队列、不提供游标补投：进度是状态而非消息，补状态天然幂等。
 - 插件必须容忍“同一 revision 重复返回”。
 
@@ -234,17 +247,18 @@ interface MyProgressView {
 
 ## 8. 能力与 manifest 声明
 
-```jsonc
+```json
 {
   "id": "ext-progress-dashboard",
   "capabilities": ["progress:read", "lesson:read"],
-  "subscribes": ["activity.progress_updated", "student.progress_updated"],
+  "subscribes": ["activity.progress_updated", "student.progress_updated"]
 }
 ```
 
 - `progress:read` 为**新增**能力，与 `lesson:read` 分离：能读课节内容 ≠ 能读全班逐生进度。
 - `subscribes` 只对进度/成绩类事件生效；未声明的订阅返回
   `PROGRESS_SUBSCRIPTION_DENIED`，不影响其他事件订阅。
+  **（未落地：`manifest-schema.ts` 目前没有 `subscribes` 字段，订阅白名单随 P3 交付。）**
 - 学生上下文不需要 `progress:read` 即可调用 `getMyProgress`。
 
 ## 9. 幂等与去重
@@ -252,21 +266,22 @@ interface MyProgressView {
 - `dedupeKey = lessonId:studentId:kind:subjectId`，同一键的新事件覆盖旧事件。
 - `revision` 单调递增（时间戳 + 同毫秒序号）；`revision` 小于已处理值的直接丢弃。
 - 合并窗口内到达的多条上报，只有最后一条产生事件。
+  **（未落地：1 秒窗口去抖尚未实现，当前每次写库都会发一条事件。）**
 
 ## 10. 门禁与文档同步清单
 
 落地时必须同步（缺一即视为契约不完整）：
 
-1. `packages/core/capability/catalog.ts`：新增 `progress:read`。
-2. `packages/core/di/interfaces.ts` + `packages/plugin-sdk/generate-dts.mjs`：
-   `IProgressReadService` 与 Token 进入 SDK；**只增不改**既有签名。
-3. `packages/plugin-sdk/__tests__/fixtures/sdk-drift-baseline.json`：
-   用 `scripts/sdk-drift-baseline.mts` 重生成快照。
-4. `docs/plugin/extension-registry.md`：注册表总索引。
-5. `docs/api/di-tokens.md`：新 Token。
-6. `docs/plugin/plugin-manifest-spec.md`：`capabilities` 取值与 `subscribes` 字段。
-7. `docs/architecture/xuean-activities.md`、`docs/reference/classroom-flow-server.md`：链路与事件表。
-8. `CHANGELOG.md` 的 `## [Unreleased]`。
+| #   | 项                                                                                         | 状态                                    |
+| --- | ------------------------------------------------------------------------------------------ | --------------------------------------- |
+| 1   | `packages/core/capability/catalog.ts`：新增 `progress:read`                                | ✅ P2                                   |
+| 2   | `packages/core/di/interfaces.ts` + SDK：`IProgressReadService` 与 Token 进 SDK（只增不改） | ✅ P2                                   |
+| 3   | `sdk-drift-baseline.json`：用 `scripts/sdk-drift-baseline.mts` 重生成快照                  | ✅ P2                                   |
+| 4   | `docs/plugin/extension-registry.md`：注册表总索引                                          | — 只读服务，不注册注册表，无需登记      |
+| 5   | `docs/api/di-tokens.md`：新 Token                                                          | ✅ P2                                   |
+| 6   | `docs/plugin/plugin-manifest-spec.md`：`capabilities` 取值与 `subscribes` 字段             | ✅ 能力值；`subscribes` 随 P3           |
+| 7   | `docs/architecture/xuean-activities.md`、`docs/reference/classroom-flow-server.md`         | ✅ P2（补充 `revision` 与只读服务口径） |
+| 8   | `CHANGELOG.md` 的 `## [Unreleased]`                                                        | ✅ P2                                   |
 
 验证命令：
 

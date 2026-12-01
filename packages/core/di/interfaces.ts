@@ -922,6 +922,81 @@ export const IXueanActivityProgressServiceToken = new Token<IXueanActivityProgre
   '@openlearn/core:IXueanActivityProgressService',
 );
 
+/** 课节级进度只读视图（教师/管理员视角，逐生一行）。 */
+export interface LessonProgressView {
+  studentId: string;
+  lessonId: string;
+  /** 学生自报展示值 */
+  progressPercent: number;
+  completed: boolean;
+  /** 是否为教师验证值 */
+  verified: boolean;
+  verifiedProgressPercent: number | null;
+  lastActivityAt: number | null;
+  /** 行版本号：插件据此做 `sinceRevision` 增量对账 */
+  revision: number;
+}
+
+/** 学案活动进度只读视图（教师/管理员视角，逐生一行）。 */
+export interface ActivityProgressView {
+  /** `xuean:<activityId>`，与 activity-contract 的命名空间一致 */
+  activityId: string;
+  lessonId: string;
+  studentId: string;
+  status: string;
+  progressPercent: number;
+  verified: boolean;
+  score: number | null;
+  gradedAt: number | null;
+  lastActivityAt: number | null;
+  revision: number;
+}
+
+/** 学生本人的进度汇总视图。 */
+export interface MyProgressView {
+  lessonId: string;
+  progressPercent: number;
+  completed: boolean;
+  activities: Array<{
+    activityId: string;
+    status: string;
+    progressPercent: number;
+    verified: boolean;
+    score: number | null;
+  }>;
+}
+
+/**
+ * 进度只读服务（P2）。
+ *
+ * 契约见 `docs/architecture/progress-plugin-extension-contract.md` §5：
+ * `list*` 面向教师/管理员（逐生明细），`getMyProgress` 面向任意登录角色（本人）。
+ * `viewer` 一律由宿主从会话派生，插件不得传 `studentId`。
+ * 门禁：`list*` 需 manifest 声明 `progress:read`；`getMyProgress` 学生上下文免声明。
+ */
+export interface IProgressReadService {
+  /** 教师/管理员：课节下逐生进度（与教师端面板同一口径） */
+  listLessonProgress(input: {
+    lessonId: string;
+    classId?: string | null;
+    /** 只返回该版本之后变化的行，用于事件后的增量对账 */
+    sinceRevision?: number;
+  }): Promise<LessonProgressView[]>;
+
+  /** 教师/管理员：某活动的活动级明细 */
+  listActivityProgress(input: {
+    lessonId: string;
+    activityId: string;
+    classId?: string | null;
+    sinceRevision?: number;
+  }): Promise<ActivityProgressView[]>;
+
+  /** 任意登录角色：本人进度（学生上下文只允许此方法） */
+  getMyProgress(input: { lessonId: string }): Promise<MyProgressView>;
+}
+
+export const IProgressReadServiceToken = new Token<IProgressReadService>('@openlearn/core:IProgressReadService');
+
 /** 课堂会话报告摘要（不含原始消息 / 学生个人明细）。 */
 export interface ClassroomReportSessionSummary {
   sessionId: string;
@@ -1539,6 +1614,7 @@ export const PLUGIN_RESOLVABLE_TOKENS = [
   IClassroomMessageServiceToken,
   IAssignmentSubmissionServiceToken,
   IXueanActivityProgressServiceToken,
+  IProgressReadServiceToken,
   ILessonReportServiceToken,
   IClassroomSelfMessageServiceToken,
   ISubmissionRegistryToken,
