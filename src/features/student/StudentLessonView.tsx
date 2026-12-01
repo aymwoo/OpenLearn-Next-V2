@@ -361,7 +361,9 @@ export function StudentLessonView(props: StudentLessonViewProps) {
         segmentIndex={segmentIndex}
         segmentCount={timelineSegments?.length ?? 0}
         onOpenIcebreaker={() => setIcebreakerOpen(true)}
-        rightSlot={<div ref={setWhiteboardPageBarHost} data-wb-pagebar-host className="flex min-w-0 items-center" />}
+        centerSlot={
+          <div ref={setWhiteboardPageBarHost} data-wb-pagebar-host className="flex min-w-0 max-w-full items-center" />
+        }
       />
       <SegmentGateBanner access={segmentAccess} lang={lang} />
       <WhiteboardPageBarPortalProvider value={whiteboardPageBarHost}>

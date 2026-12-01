@@ -27,10 +27,11 @@ export interface StudentLessonHeaderProps {
   segmentIndex?: number;
   segmentCount?: number;
   /**
-   * 右侧宿主槽位（Issue IKZ588 后续）：白板分页条 portal 进来，
-   * 与「环节 / 心情打卡」共用一行，避免另起一条空白带。
+   * 中部宿主槽位（Issue IKZ588 后续）：白板分页条 portal 进来，
+   * 落在「返回看板」那一行标题与右侧「环节 / 心情打卡」之间的空白区，
+   * 不再另起一条空白带。
    */
-  rightSlot?: ReactNode;
+  centerSlot?: ReactNode;
 }
 
 /**
@@ -52,7 +53,7 @@ export function StudentLessonHeader(props: StudentLessonHeaderProps) {
     onOpenIcebreaker,
     segmentIndex = 0,
     segmentCount = 0,
-    rightSlot,
+    centerSlot,
   } = props;
 
   // Issue #109: 课堂仍在进行时，离开课堂给一条「可随时返回」的提示
@@ -124,7 +125,7 @@ export function StudentLessonHeader(props: StudentLessonHeaderProps) {
         </button>
       )}
 
-      <div className="flex min-w-0 flex-1 items-center gap-2">
+      <div className="flex min-w-0 max-w-[18rem] shrink items-center gap-2">
         {showBreadcrumb ? (
           <>
             <span className="shrink-0 truncate text-xs text-muted max-w-[10rem]">{resolvedLessonTitle}</span>
@@ -140,8 +141,9 @@ export function StudentLessonHeader(props: StudentLessonHeaderProps) {
         </h2>
       </div>
 
-      <div className="flex min-w-0 items-center justify-end gap-2">
-        {rightSlot}
+      <div className="flex min-w-0 flex-1 items-center justify-center px-1">{centerSlot}</div>
+
+      <div className="flex shrink-0 items-center gap-2">
         {segmentCount > 1 && segmentIndex > 0 ? (
           <span className="hidden shrink-0 text-xs tabular-nums text-muted sm:inline">
             {lang === 'zh' ? `环节 ${segmentIndex}/${segmentCount}` : `Part ${segmentIndex}/${segmentCount}`}

@@ -93,16 +93,22 @@ describe('StudentLessonHeader', () => {
     expect(screen.getByText('Answer Locked · Complete and submit work')).toBeTruthy();
   });
 
-  it('IKZ588: 右侧槽位与「环节 / 心情打卡」渲染在同一行', () => {
+  it('IKZ588: 中部槽位渲染在标题与「环节 / 心情打卡」之间', () => {
     render(
       <StudentLessonHeader
         {...makeProps({ lang: 'zh', segmentIndex: 1, segmentCount: 3, onOpenIcebreaker: vi.fn() })}
-        rightSlot={<div data-testid="wb-pagebar-slot" />}
+        centerSlot={<div data-testid="wb-pagebar-slot" />}
       />,
     );
 
     const slot = screen.getByTestId('wb-pagebar-slot');
-    expect(slot.parentElement?.textContent).toContain('环节 1/3');
-    expect(slot.parentElement?.textContent).toContain('心情打卡');
+    const topic = screen.getByTestId('student-learning-topic');
+    const mood = screen.getByTestId('open-icebreaker-btn');
+
+    expect(slot.closest('header')).toBeTruthy();
+    expect(topic.compareDocumentPosition(slot) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(slot.compareDocumentPosition(mood) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // 分页条不再与右侧「环节 / 心情打卡」挤在同一个右对齐容器
+    expect(mood.parentElement?.contains(slot)).toBe(false);
   });
 });
