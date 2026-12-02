@@ -935,6 +935,12 @@ const frontendSlotsShape = {
   'xuean.activity.teacher': z.array(xueanActivityRendererSchema).optional(),
   // 互评
   'peer_review.work.preview': z.array(frontendSlotEntrySchema).optional(),
+  // ── P0-2：学期总评 / 通知中心 / 教师作业列表（同 Issue IKZWW7）──
+  'gradebook.toolbar.action': z.array(frontendSlotEntrySchema).optional(),
+  'gradebook.column.addon': z.array(frontendSlotEntrySchema).optional(),
+  'notification.item': z.array(frontendSlotEntrySchema).optional(),
+  'assignment.list.toolbar.action': z.array(frontendSlotEntrySchema).optional(),
+  'assignment.card.action': z.array(frontendSlotEntrySchema).optional(),
 } as const;
 
 export const pluginLocalesSchema = z

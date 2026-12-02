@@ -190,10 +190,15 @@
     "course.wizard.quick_apply",
     "header.async_task.item",
     "xuean.activity.teacher",
-    "peer_review.work.preview"
+    "peer_review.work.preview",
+    "gradebook.toolbar.action",
+    "gradebook.column.addon",
+    "notification.item",
+    "assignment.list.toolbar.action",
+    "assignment.card.action"
   ],
   "a_total": 87,
-  "b_total": 100,
+  "b_total": 105,
   "a_not_in_extension_slot": [
     "ai.persona.provider",
     "assessment.question_type",

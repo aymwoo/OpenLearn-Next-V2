@@ -9,7 +9,7 @@
 
 ## 1. 完整扩展槽位清单
 
-### 前端 `ExtensionSlot` 联合类型（`src/plugin-host/types.ts` 的 `ExtensionSlot`，共 **178** 个字符串字面量成员，2026-12-01 复核；`anchor:*` 是**另一套**开放命名空间，见 `AnchorSlot`。本节代码块与 `types.ts` 逐条对齐）
+### 前端 `ExtensionSlot` 联合类型（`src/plugin-host/types.ts` 的 `ExtensionSlot`，共 **183** 个字符串字面量成员，2026-12-03 复核；`anchor:*` 是**另一套**开放命名空间，见 `AnchorSlot`。本节代码块与 `types.ts` 逐条对齐）
 
 > 计数口径（可复跑）：取 `export type ExtensionSlot =` 到其结尾 `;` 之间的所有 `  | '...'` 行去重计数。**不要**用 `grep -c "^  | '" src/plugin-host/types.ts` —— 该文件里还有别的联合类型用了同样的缩进，会把数字虚高。
 >
@@ -239,7 +239,13 @@ export type ExtensionSlot =
   | 'xuean.activity.editor.footer' // 活动编辑弹窗底部操作栏（按 activityType 分发）
   | 'xuean.activity.student.addon' // 学生活动卡片附加区（按 activityType 分发）
   | 'xuean.progress.summary' // 学生学案进度摘要区
-  | 'xuean.home.block'; // 学生学案首页块区域
+  | 'xuean.home.block' // 学生学案首页块区域（聚合卡片 / 推荐内容）
+  // ── 学期总评 / 通知中心 / 教师作业列表（Issue IKZWW7 · P0-2）──
+  | 'gradebook.toolbar.action' // 学期总评顶栏操作
+  | 'gradebook.column.addon' // 学期总评成绩表追加列（逐行）
+  | 'notification.item' // 通知条目附加区
+  | 'assignment.list.toolbar.action' // 教师班级作业列表工具栏
+  | 'assignment.card.action'; // 教师作业卡片操作区
 
 // v0.2.6: 锚点槽位（开放命名空间）
 export type AnchorSlot = `anchor:${string}`;
@@ -250,7 +256,7 @@ export type AnyExtensionSlot = ExtensionSlot | AnchorSlot | (string & {});
 
 ### 后端 manifest `contributes` 键（`packages/core/plugin-host/contribution-registry.ts`，镜像 `packages/plugin-sdk/openlearn.d.ts`）
 
-> **一致性不变量（Issue IKZWW7）**：`CONTRIBUTES_SLOT_KEYS` 现为 **187** 个键 —— 其中 **178** 个是与上文 `ExtensionSlot` 同名的槽位键（A 组严格 87 + B 组宽松 100，两组不相交），另有 **9** 个非槽位声明键：`locales`、`timeline.segments`、`palette.items`、`teacher.cockpit.widget`、`workspace.view`、`assessment.question_type`、`learning.surface`、`mode.pack`、`ai.persona.provider`。
+> **一致性不变量（Issue IKZWW7）**：`CONTRIBUTES_SLOT_KEYS` 现为 **192** 个键 —— 其中 **183** 个是与上文 `ExtensionSlot` 同名的槽位键（A 组严格 87 + B 组宽松 105，两组不相交），另有 **9** 个非槽位声明键：`locales`、`timeline.segments`、`palette.items`、`teacher.cockpit.widget`、`workspace.view`、`assessment.question_type`、`learning.surface`、`mode.pack`、`ai.persona.provider`。
 > 此前有 31 个槽位只存在于联合类型、未进 manifest 白名单：第三方声明后安装期不校验，且注册链在 `assertSlotExists` 中判为未知 slot（`OPENLEARN_EXTENSION_STRICT_SLOTS=strict` 下直接抛错）。现已全部补齐，并由 `scripts/__tests__/extension-points-parity.test.ts` 直接解析 `types.ts` 联合类型与 `CONTRIBUTES_SLOT_KEYS` 比对，漂移即红。分组明细见 `docs/agent/contracts/contributes-groups.json`。
 
 - `classroom.tool` → `ClassroomToolConfig`
@@ -304,7 +310,7 @@ export type AnyExtensionSlot = ExtensionSlot | AnchorSlot | (string & {});
 
 实测口径：遍历 `src/**/*.tsx`（排除 `__tests__`），解析 `<ExtensionPointRenderer ... slot="…">`。
 
-- 生产调用点上的**固定名槽位值随版本增长**（当前联合类型 178 个成员，以 `docs/agent/contracts/slots.json` 为准；`command_palette.item` / `quick_insert.item` / `ai.prompt.template` / `ai.skill.provider` 等是**数据型或服务端消费**槽位，不经过渲染器，契约见 §12.7。消费率口径见文末统计节，复核命令见下）；
+- 生产调用点上的**固定名槽位值随版本增长**（当前联合类型 183 个成员，以 `docs/agent/contracts/slots.json` 为准；`command_palette.item` / `quick_insert.item` / `ai.prompt.template` / `ai.skill.provider` 等是**数据型或服务端消费**槽位，不经过渲染器，契约见 §12.7。消费率口径见文末统计节，复核命令见下）；
 - 另有 **8 个** `anchor:*` 锚点槽位（见 §1.1 附注）。
 
 | 槽位                                    | 渲染调用点（`src/` 下）                                                                                                                 | 调用点传入的 `slotProps`                                                                                                                                                                                                                                  |
@@ -1741,18 +1747,57 @@ ctx.ui.registerExtensionPoint('xuean.activity.student', {
 
 ---
 
+### 12.12 学期总评 / 通知中心 / 教师作业列表（Issue IKZWW7 · P0-2）
+
+五个槽位把「成绩折算、教务导出、家校推送、批量布置」这几条第三方最常定制的链路接出来。
+全部为数据型优先：远程 ZIP 插件可只声明 `{ id, label, commandType }` 由宿主派发命令，
+inline 插件则拿到下表列出的上下文。
+
+| 槽位                             | 挂载点                                        | 容器       | 远程                   |
+| -------------------------------- | --------------------------------------------- | ---------- | ---------------------- |
+| `gradebook.toolbar.action`       | `SemesterGradeManager` 顶栏（学期选择器右侧） | ActionItem | `commandType` / inline |
+| `gradebook.column.addon`         | 学期总评成绩表格末列（逐行渲染）              | 表格列     | `view` / inline        |
+| `notification.item`              | 通知下拉的每条通知正文下方                    | Panel      | `commandType` / `view` |
+| `assignment.list.toolbar.action` | 教师「班级作业与测验」看板顶栏                | ActionItem | `commandType` / inline |
+| `assignment.card.action`         | 作业卡片底部动作区（与「模拟提交」并排）      | ActionItem | `commandType` / inline |
+
+**Props（白名单投影）**
+
+| 槽位                             | Props                                                                                                      |
+| -------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `gradebook.toolbar.action`       | `{ classId, className, semesterName, weights: { attendance, progress, assignment, exam }, refresh, lang }` |
+| `gradebook.column.addon`         | `{ classId, semesterName, row: SemesterGradeRowView, lang }`                                               |
+| `notification.item`              | `{ notification: { id, type, title?, message?, relatedId?, createdAt? }, lang }`                           |
+| `assignment.list.toolbar.action` | `{ classId, className, refresh, lang }`                                                                    |
+| `assignment.card.action`         | `{ classId, assignment: ClassAssignmentCardView, refresh, lang }`                                          |
+
+`SemesterGradeRowView` = `{ studentId, studentName, studentNumber, attendanceScore, progressScore, assignmentScore, examScore, totalScore, gradeLevel }`，
+**不含** `teacherEvaluation` / `aiEvaluation` / `isArchived`。`progressScore` 为 `null` 表示该分项未参与总评。
+
+`ClassAssignmentCardView` = `{ assignmentId, title, description?, status, statusLabel, avgScore, pendingGradingCount, gradedCount, dueDateTimestamp }`，
+`avgScore` 无已评提交时为 `null`。
+
+**两条宿主约定**
+
+1. `gradebook.column.addon` 只在确有贡献时出列 —— 宿主读取扩展注册表，无贡献时不渲染表头，
+   避免给所有学校的成绩单留一列空白。
+2. 两个 `refresh` 回调分别重载成绩单与作业看板；插件改分、改权重、批量布置后调用，
+   宿主不提供静默后台刷新通道。
+
+---
+
 ## 13. 统计口径
 
 | 指标                                                           | 数值                                                                                                                                                                                                      |
 | -------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ExtensionSlot` 联合类型成员                                   | **178**                                                                                                                                                                                                   |
+| `ExtensionSlot` 联合类型成员                                   | **183**                                                                                                                                                                                                   |
 | 生产调用点（`src/**/*.tsx`，排除 `__tests__`）上的固定名槽位值 | **169**（`99` / `98` / `116` / `121` 为历史记录）                                                                                                                                                         |
 | 其中属于 `ExtensionSlot` 联合类型                              | **169**                                                                                                                                                                                                   |
 | 不在联合类型内但有渲染器的字符串槽位                           | **0**                                                                                                                                                                                                     |
 | 已挂载的 `anchor:*` 锚点槽位                                   | **8**                                                                                                                                                                                                     |
 | 无渲染器的 `ExtensionSlot` 成员（数据型 / 服务端消费）         | **9**（`ai.prompt.template`、`ai.skill.provider`、`command_palette.item`、`quick_insert.item`、`computer_lab.seating.save_hook`、`courseware.host`、`global.setting`、`nav.item`、`xuean.activity.type`） |
 | `ExtensionPointRenderer` 唯一槽位值总数（固定名 + 锚点）       | 随版本增长（含 8 个 `anchor:*` 锚点）                                                                                                                                                                     |
-| 在本页有使用说明的槽位（含 props 表 / 专项小节 / 代码示例）    | **178 / 178**                                                                                                                                                                                             |
+| 在本页有使用说明的槽位（含 props 表 / 专项小节 / 代码示例）    | **183 / 183**                                                                                                                                                                                             |
 
 > 复核命令：`python3 audit-tools/extract_slots.py --repo .`（槽位清单真值）与 `python3 audit-tools/slots_coverage.py --repo .`（文档覆盖分级）。两者均已接入 `bash audit-tools/run.sh`：**L0（文档中完全不存在）计为 drift 并阻断门禁**，L1/L2 仅作提示输出。
 >
@@ -1772,3 +1817,4 @@ ctx.ui.registerExtensionPoint('xuean.activity.student', {
 > 2026-11-28 复核（`a8e5440`）：并入 !40 / !44 / !45 后，`ExtensionSlot` 成员数 **177**、渲染调用点 **169**（含 8 个锚点共 **185**）；此前 165 / 157 是 !37 合并时的口径。
 > 2026-12-02 更新（IKZHVA · P4）：**不新增槽位**，只给三个既有槽位补可空进度 props —— `xuean.activity.teacher` 加 `progress` / `revision`，`classroom.outline.page_action` 加 `segmentProgress`（环节级班级完成度），`student.segment.badge` 加 `progressPercent`。契约见 `docs/architecture/progress-plugin-extension-contract.md` §7。
 > 2026-12-03 更新（Issue IKZWW7）：**不新增槽位**，把 31 个「联合类型已有、manifest 白名单未登记」的槽位补进 `frontendSlotsShape`（`assignment.grade.*`、`classroom.active_segment.*`、`classroom.outline.*`、`classroom.prep*`、互动课堂顶栏 8 项、备课端 4 项、学生端 3 项、课表与向导 3 项、`header.async_task.item`、`xuean.activity.teacher`、`peer_review.work.preview`）。manifest 的槽位键与 `ExtensionSlot` **178** 项现已一一对应（另有 9 个非槽位声明键），并新增 `scripts/__tests__/extension-points-parity.test.ts` 防漂移护栏。
+> 2026-12-03 更新（IKZWW7 · P0-2）：新增 5 个业务闭环槽位 —— `gradebook.toolbar.action`、`gradebook.column.addon`、`notification.item`、`assignment.list.toolbar.action`、`assignment.card.action`，`ExtensionSlot` 成员数增至 **183**，manifest 槽位键同步对齐为 183（合计 192 个 contributes 键），契约见 §12.12。

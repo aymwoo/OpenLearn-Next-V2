@@ -24,10 +24,12 @@
     "assessment.result.item.addon",
     "assessment.stats.card",
     "assessment.stats.item.addon",
+    "assignment.card.action",
     "assignment.file.preview",
     "assignment.grade.item.addon",
     "assignment.grade.rubric.addon",
     "assignment.grade.toolbar.action",
+    "assignment.list.toolbar.action",
     "assignment.submission.actions",
     "assignment.submission.preview",
     "class.batch.action",
@@ -107,12 +109,15 @@
     "editor.timeline.node_badge",
     "editor.timeline_segment",
     "global.setting",
+    "gradebook.column.addon",
+    "gradebook.toolbar.action",
     "header.action",
     "header.async_task.item",
     "header.status_pill",
     "help.plugin_docs",
     "nav.item",
     "nav.user_menu",
+    "notification.item",
     "peer_review.action",
     "peer_review.badge",
     "peer_review.rubric.dimension",
@@ -191,5 +196,5 @@
     "anchor:whiteboard-toolbar:presentation",
     "anchor:whiteboard-toolbar:rollcall"
   ],
-  "total": 178
+  "total": 183
 }
