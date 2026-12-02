@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { BRIDGE_SDK_CODE } from '../utils/bridge-sdk.js';
 
 /**
- * 迁移 084：自动提交解析顺序。
+ * 迁移 086：自动提交解析顺序。
  * 1. 课件 HTML 显式声明（window/meta/data-*）优先；
  * 2. 宿主注入的 window.__LMS_POLICY__.autoSubmit；
  * 3. 默认关闭。

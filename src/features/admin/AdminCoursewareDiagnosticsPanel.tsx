@@ -1,5 +1,5 @@
 /**
- * AdminCoursewareDiagnosticsPanel — 「课件诊断」历史页（迁移 084）。
+ * AdminCoursewareDiagnosticsPanel — 「课件诊断」历史页（迁移 086）。
  *
  * 只展示最近 7 天的白名单事件（legacy_fallback / submit_failed / ack_timeout /
  * host_command_timeout / idempotency_conflict）。表里没有作答内容：detail 由服务端

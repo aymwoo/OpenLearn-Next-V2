@@ -8,7 +8,7 @@ import { COURSEWARE_DOCUMENT_CSP, buildCoursewareDocumentCsp, setCoursewareDocum
 import { mintCoursewareToken } from '../utils/courseware-access.js';
 import { kernelContainer } from '../../packages/core/kernel/index.js';
 
-/** 迁移 084：课件文档 CSP 的 connect-src 随 network_policy 收放。 */
+/** 迁移 086：课件文档 CSP 的 connect-src 随 network_policy 收放。 */
 describe('courseware document CSP follows network policy', () => {
   let server: Server;
   let baseUrl: string;

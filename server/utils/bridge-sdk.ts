@@ -52,7 +52,7 @@ export const BRIDGE_SDK_CODE = `(function () {
   }
 
   /**
-   * 诊断上报（迁移 084）：沙箱内没有会话，不能直接调服务端 API，转发给宿主。
+   * 诊断上报（迁移 086）：沙箱内没有会话，不能直接调服务端 API，转发给宿主。
    * 宿主只接受白名单事件名，且**不会**把 detail 里的作答内容落库。
    */
   function __lmsReportBridgeEvent(eventType, errorCode, detail) {
@@ -958,7 +958,7 @@ export const BRIDGE_SDK_CODE = `(function () {
       /(闯关|挑战|答题|测试|游戏|本轮|本关)(结束|完成|成功)|通关|结算|查看解析|最终得分|总得分|全部答完|答题完毕/;
 
     /**
-     * 自动提交开关的解析顺序（迁移 084）：
+     * 自动提交开关的解析顺序（迁移 086）：
      * 1. 课件 HTML 显式声明（window.__LMS_AUTO_SUBMIT__ 布尔、<meta name="lms-auto-submit">、
      *    根元素 data-lms-auto-submit）；
      * 2. 宿主注入的课件元数据 window.__LMS_POLICY__.autoSubmit；

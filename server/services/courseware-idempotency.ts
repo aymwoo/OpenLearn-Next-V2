@@ -1,5 +1,5 @@
 /**
- * 课件宿主请求级幂等账本（迁移 084 的 `courseware_idempotency`）。
+ * 课件宿主请求级幂等账本（迁移 086 的 `courseware_idempotency`）。
  *
  * 背景：桥接 SDK 在超时/网络错误时会用同一个 messageId 重试（见 lms-bridge 的
  * requestWithRetry）。服务端必须保证：

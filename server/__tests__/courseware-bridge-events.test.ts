@@ -12,7 +12,7 @@ import {
 } from '../services/courseware-bridge-events.js';
 
 /**
- * 迁移 084：诊断事件上报。
+ * 迁移 086：诊断事件上报。
  * 核心约束：白名单事件名、服务端补学生/班级、detail 只留白名单键（不落作答内容）。
  */
 describe('courseware bridge events ingest', () => {

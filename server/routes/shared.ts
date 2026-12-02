@@ -24,7 +24,7 @@ export { validateMagicBytes, BLOCKED_EXTENSIONS } from '../utils/upload.js';
  * 继承全局 CSP，平台自身文档（SPA）的全局 CSP 得以收紧
  * （scriptSrc 去 'unsafe-inline'、connectSrc 去 http:/https:，见 server.ts）。
  *
- * connect-src 随 `courseware.network_policy` 变化（迁移 084）：
+ * connect-src 随 `courseware.network_policy` 变化（迁移 086）：
  * - `self`（默认）：只允许同源、blob:、data:，外网请求被浏览器拦下；
  * - `https`：追加 https:，供确实需要调用外部接口的课件显式开启。
  * 网络策略只能由管理员改，课件 HTML 自己无法放大。
@@ -188,7 +188,7 @@ export function injectLmsSdk(
   // P4 修复：向课件注入宿主 origin，供桥接 SDK 入站校验（防同页恶意 iframe 伪造命令/进度）
   const hostOrigin = resolveRequestHostOrigin(req);
 
-  // 迁移 084：自动提交默认关闭，课件 HTML 的显式声明优先于这里的策略；
+  // 迁移 086：自动提交默认关闭，课件 HTML 的显式声明优先于这里的策略；
   // network 只读，供课件侧判断能否请求外网（实际拦截由 CSP 完成）。
   const coursewarePolicy = resolveCoursewarePolicy(kernelContainer.db, cwInfo.id);
 

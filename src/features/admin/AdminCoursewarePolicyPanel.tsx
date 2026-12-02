@@ -1,5 +1,5 @@
 /**
- * AdminCoursewarePolicyPanel — 「课件策略」管理页（迁移 084）。
+ * AdminCoursewarePolicyPanel — 「课件策略」管理页（迁移 086）。
  *
  * 课件策略是课件行的元数据，只有管理员能改：
  * - 自动提交默认关闭；课件 HTML 的显式声明优先于这里的开关（HTML 可以自行打开）。

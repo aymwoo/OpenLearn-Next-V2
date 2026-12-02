@@ -13,7 +13,7 @@ import {
 } from '../services/courseware-idempotency.js';
 
 /**
- * 迁移 084 的请求级幂等：
+ * 迁移 086 的请求级幂等：
  * - 同 (attemptId, messageId) + 同请求 → 重放首次响应，不重复落库；
  * - 同 ID 不同请求 → 409，不能静默覆盖；
  * - 7 天 TTL 清理。

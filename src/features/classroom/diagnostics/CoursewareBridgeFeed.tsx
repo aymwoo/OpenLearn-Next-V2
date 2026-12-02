@@ -1,5 +1,5 @@
 /**
- * CoursewareBridgeFeed — 课堂异常中心里的「课件桥接」页签（迁移 084）。
+ * CoursewareBridgeFeed — 课堂异常中心里的「课件桥接」页签（迁移 086）。
  *
  * 教师视角只看当前课节、最近 7 天的白名单事件：
  * legacy_fallback / submit_failed / ack_timeout / host_command_timeout /

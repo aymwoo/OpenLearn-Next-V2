@@ -8,7 +8,7 @@ import {
 } from '../lms-bridge';
 
 /**
- * 迁移 084：宿主把课件侧自检与自身失败转成诊断事件。
+ * 迁移 086：宿主把课件侧自检与自身失败转成诊断事件。
  * 服务端只收白名单事件名（见 server/services/courseware-bridge-events.ts）。
  */
 

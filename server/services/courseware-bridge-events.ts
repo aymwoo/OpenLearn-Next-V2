@@ -1,5 +1,5 @@
 /**
- * 课件桥接诊断事件（迁移 084 的 `courseware_bridge_events`）。
+ * 课件桥接诊断事件（迁移 086 的 `courseware_bridge_events`）。
  *
  * 只记录白名单事件名与极小的诊断详情；**绝不落作答内容/答案/原始 payload**。
  * 事件用于回答两个问题：还有多少旧课件没迁移（legacy_fallback），以及
