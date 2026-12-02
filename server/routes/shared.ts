@@ -5,7 +5,11 @@ import { getCookieToken, getValidSession } from '../middleware/auth.js';
 import { BRIDGE_SDK_CODE } from '../utils/bridge-sdk.js';
 import { sanitizeExternalFontsInHtml } from '../../packages/core/security/font-sanitizer.js';
 import { resolveHookTelemetryPolicy } from '../services/runtime-policies.js';
-import { DEFAULT_COURSEWARE_NETWORK_POLICY, type CoursewareNetworkPolicy } from '../services/courseware-policy.js';
+import {
+  DEFAULT_COURSEWARE_NETWORK_POLICY,
+  resolveCoursewarePolicy,
+  type CoursewareNetworkPolicy,
+} from '../services/courseware-policy.js';
 import { adapterScriptsForProtocol, type CoursewareProtocol } from '../../packages/courseware-adapters/index.js';
 import { resolveCoursewareProtocol } from '../utils/courseware-protocol.js';
 import { resolveOrCreateCoursewareAttempt } from '../utils/courseware-attempt.js';
@@ -184,6 +188,10 @@ export function injectLmsSdk(
   // P4 修复：向课件注入宿主 origin，供桥接 SDK 入站校验（防同页恶意 iframe 伪造命令/进度）
   const hostOrigin = resolveRequestHostOrigin(req);
 
+  // 迁移 084：自动提交默认关闭，课件 HTML 的显式声明优先于这里的策略；
+  // network 只读，供课件侧判断能否请求外网（实际拦截由 CSP 完成）。
+  const coursewarePolicy = resolveCoursewarePolicy(kernelContainer.db, cwInfo.id);
+
   const injection = `
 <!-- LMS Courseware SDK Inject -->
 <script>
@@ -191,6 +199,7 @@ window.__LMS_STUDENT__ = ${JSON.stringify(studentInfo)};
 window.__LMS_HOST_ORIGIN__ = ${JSON.stringify(hostOrigin)};
 window.__LMS_ENFORCE_ORIGIN__ = ${process.env.NODE_ENV === 'production'};
 window.__LMS_HOOK_TELEMETRY__ = ${resolveHookTelemetryPolicy(kernelContainer.db).enabled ? 'true' : 'false'};
+window.__LMS_POLICY__ = ${JSON.stringify({ autoSubmit: coursewarePolicy.autoSubmit, network: coursewarePolicy.network })};
 window.__LMS_COURSEWARE__ = {
   uuid: ${JSON.stringify(cwInfo.uuid)},
   name: ${JSON.stringify(cwInfo.name)},

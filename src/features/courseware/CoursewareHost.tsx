@@ -390,6 +390,7 @@ export function CoursewareHost({
           allow="autoplay; fullscreen"
           allowFullScreen
           data-lms-bridge="true"
+          data-courseware-uuid={source.coursewareUuid ?? inlineUuid ?? source.resourceId ?? ''}
           referrerPolicy="no-referrer"
           title={title ?? source.title ?? 'Interactive Courseware'}
           {...({ credentialless: 'true' } as unknown as React.IframeHTMLAttributes<HTMLIFrameElement>)}

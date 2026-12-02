@@ -6,9 +6,15 @@ import { injectLmsSdk, setCoursewareDocumentCsp } from './shared.js';
 import { sendSafeError } from '../utils/error-handler.js';
 import { mintCoursewareToken, verifyCoursewareTokenClaims } from '../utils/courseware-access.js';
 import { resolveOrCreateCoursewareAttempt, resolveLaunchIdentity } from '../utils/courseware-attempt.js';
-import { CoursewareService } from '../services/courseware-service.js';
+import { CoursewareService, type CoursewareSessionInfo } from '../services/courseware-service.js';
 import { resolveCoursewarePolicy } from '../services/courseware-policy.js';
 import { cleanupCoursewareIdempotency } from '../services/courseware-idempotency.js';
+import {
+  cleanupCoursewareBridgeEvents,
+  isCoursewareBridgeEventType,
+  recordCoursewareBridgeEvent,
+} from '../services/courseware-bridge-events.js';
+import { findActiveLessonForStudent } from '../utils/auto-record-score.js';
 import { buildCoursewareScoreView } from '../services/courseware-score-view.js';
 import { parsePagination } from '../utils/pagination.js';
 import { resolveCoursewareHost } from '../services/courseware-host-catalog.js';
@@ -20,12 +26,31 @@ import {
   teacherCanSeeStudent,
 } from '../services/class-access.js';
 
+/** 桥接诊断事件限流：每学生每分钟 120 条，防止刷爆诊断表。 */
+const BRIDGE_EVENT_RATE_LIMIT = 120;
+const BRIDGE_EVENT_RATE_WINDOW_MS = 60_000;
+const bridgeEventRate = new Map<string, { windowStart: number; count: number }>();
+
+function allowBridgeEvent(key: string): boolean {
+  const now = Date.now();
+  if (bridgeEventRate.size > 10_000) bridgeEventRate.clear();
+  const entry = bridgeEventRate.get(key);
+  if (!entry || now - entry.windowStart >= BRIDGE_EVENT_RATE_WINDOW_MS) {
+    bridgeEventRate.set(key, { windowStart: now, count: 1 });
+    return true;
+  }
+  entry.count += 1;
+  return entry.count <= BRIDGE_EVENT_RATE_LIMIT;
+}
+
 /** 幂等账本 GC 调度：注册路由时执行一次 + 每 24h 一次（unref 不阻塞退出）。 */
 function scheduleIdempotencyCleanup(): void {
   const run = () => {
     try {
       const removed = cleanupCoursewareIdempotency(kernelContainer.db);
       if (removed > 0) console.log(`[courseware] idempotency GC removed ${removed} rows`);
+      const removedEvents = cleanupCoursewareBridgeEvents(kernelContainer.db);
+      if (removedEvents > 0) console.log(`[courseware] bridge event GC removed ${removedEvents} rows`);
     } catch (e) {
       console.warn('[courseware] idempotency GC failed:', e);
     }
@@ -143,6 +168,48 @@ export function registerCoursewareRoutes(ctx: ServerContext) {
       res.json(adoptResult);
     } catch (e: any) {
       if (e.status) return res.status(e.status).json({ error: e.message, ...(e.code ? { code: e.code } : {}) });
+      sendSafeError(res, e);
+    }
+  });
+
+  // ── 2.5 桥接诊断事件上报 ───────────────────────────────────────────────────
+  // 白名单 + 限流；学生身份与班级/课节一律由服务端从会话与当前课堂补齐，
+  // 客户端只能给事件名、错误码与极小的诊断详情（绝不接收作答内容）。
+  app.post('/api/courseware/bridge-events', requireScopedAuth('authenticated'), (req, res) => {
+    try {
+      const body = req.body ?? {};
+      const eventType = typeof body.eventType === 'string' ? body.eventType.trim() : '';
+      if (!isCoursewareBridgeEventType(eventType)) {
+        return res.status(400).json({ error: 'Unknown bridge eventType' });
+      }
+
+      const session = (req as any).session as CoursewareSessionInfo | null;
+      const studentId = session?.role === 'student' ? session.userId || session.studentId || null : null;
+      if (studentId && !allowBridgeEvent(studentId)) {
+        return res.status(429).json({ error: 'Too many bridge events' });
+      }
+
+      let attemptId = typeof body.attemptId === 'string' ? body.attemptId.trim() : '';
+      if (studentId && attemptId) {
+        const owner = kernelContainer.db
+          .prepare('SELECT student_id FROM courseware_attempt WHERE id = ?')
+          .get(attemptId) as { student_id?: string } | undefined;
+        if (!owner || owner.student_id !== studentId) attemptId = '';
+      }
+
+      const active = studentId ? findActiveLessonForStudent(kernelContainer.db as any, studentId) : null;
+      const recorded = recordCoursewareBridgeEvent(kernelContainer.db, {
+        eventType,
+        coursewareId: typeof body.coursewareId === 'string' ? body.coursewareId : null,
+        attemptId: attemptId || null,
+        studentId,
+        lessonId: active?.lessonId ?? null,
+        classId: active?.classId ?? null,
+        errorCode: typeof body.errorCode === 'string' ? body.errorCode : null,
+        detail: body.detail,
+      });
+      res.status(202).json({ success: true, id: recorded?.id ?? null });
+    } catch (e: any) {
       sendSafeError(res, e);
     }
   });

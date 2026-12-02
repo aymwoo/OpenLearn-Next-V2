@@ -35,7 +35,7 @@ describe('courseware document CSP follows network policy', () => {
     );
     db.prepare(
       'INSERT OR REPLACE INTO courseware (id, uuid, name, type, entry, created_at, auto_submit_policy, network_policy) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-    ).run(permissiveNodeId, permissiveNodeId, '需要外网的课件', 'html', 'https.html', now, 'off', 'https');
+    ).run(permissiveNodeId, permissiveNodeId, '需要外网的课件', 'html', 'https.html', now, 'on', 'https');
 
     const app = express();
     app.use(express.json());
@@ -71,16 +71,21 @@ describe('courseware document CSP follows network policy', () => {
   it('存量课件（未显式配置）直出时 CSP 收紧为 self', async () => {
     const token = mintCoursewareToken(strictNodeId);
     const res = await fetch(`${baseUrl}/api/courseware/${strictNodeId}?ct=${encodeURIComponent(token)}`);
-    expect(res.status, await res.text()).toBe(200);
+    const html = await res.text();
+    expect(res.status, html).toBe(200);
     const csp = res.headers.get('content-security-policy') || '';
     expect(connectSrcOf(csp)).toBe("'self' blob: data:;");
     expect(res.headers.get('cache-control')).toBe('no-store');
+    // 宿主注入的课件元数据：默认关闭自动提交
+    expect(html).toContain('window.__LMS_POLICY__ = {"autoSubmit":"off","network":"self"}');
   });
 
   it('network_policy=https 的课件直出时 connect-src 追加 https:', async () => {
     const token = mintCoursewareToken(permissiveNodeId);
     const res = await fetch(`${baseUrl}/api/courseware/${permissiveNodeId}?ct=${encodeURIComponent(token)}`);
-    expect(res.status, await res.text()).toBe(200);
+    const html = await res.text();
+    expect(res.status, html).toBe(200);
     expect(connectSrcOf(res.headers.get('content-security-policy') || '')).toBe("'self' blob: data: https:;");
+    expect(html).toContain('window.__LMS_POLICY__ = {"autoSubmit":"on","network":"https"}');
   });
 });

@@ -112,9 +112,58 @@ interface ManagedIframeState {
   pendingCommands: Map<string, PendingHostCommand>;
   legacyTimer: ReturnType<typeof setTimeout> | null;
   lastContextSignature: string;
+  /** legacy_fallback 每 iframe 只上报一次（诊断计数口径） */
+  legacyReported: boolean;
 }
 
 const managedIframeStates = new Map<HTMLIFrameElement, ManagedIframeState>();
+
+// ── 桥接诊断上报（服务端白名单见 server/services/courseware-bridge-events.ts）──
+type BridgeEventType =
+  'legacy_fallback' | 'submit_failed' | 'ack_timeout' | 'host_command_timeout' | 'idempotency_conflict';
+
+interface BridgeEventExtra {
+  coursewareId?: string;
+  attemptId?: string;
+  errorCode?: string;
+  detail?: Record<string, unknown> | null;
+}
+
+const BRIDGE_EVENT_TYPES = new Set<string>([
+  'legacy_fallback',
+  'submit_failed',
+  'ack_timeout',
+  'host_command_timeout',
+  'idempotency_conflict',
+]);
+
+/** 只上报事件名与最小诊断信息；失败静默，绝不影响课件主链路。 */
+function reportBridgeEvent(eventType: BridgeEventType, extra: BridgeEventExtra = {}): void {
+  try {
+    void fetch('/api/courseware/bridge-events', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        eventType,
+        coursewareId: extra.coursewareId || '',
+        attemptId: extra.attemptId || '',
+        errorCode: extra.errorCode || '',
+        detail: extra.detail ?? null,
+      }),
+      keepalive: true,
+    }).catch(() => {});
+  } catch {
+    /* 诊断上报失败不影响主链路 */
+  }
+}
+
+function iframeCoursewareId(iframe: HTMLIFrameElement | null | undefined): string {
+  try {
+    return iframe?.dataset?.coursewareUuid || '';
+  } catch {
+    return '';
+  }
+}
 
 /** 课件未回 LMS_READY 时，等待该时长后按旧协议直接下发指令。 */
 const LEGACY_READY_GRACE_MS = 800;
@@ -131,6 +180,7 @@ function getIframeState(iframe: HTMLIFrameElement): ManagedIframeState {
       pendingCommands: new Map<string, PendingHostCommand>(),
       legacyTimer: null,
       lastContextSignature: '',
+      legacyReported: false,
     };
     managedIframeStates.set(iframe, state);
   }
@@ -170,6 +220,13 @@ export function markManagedIframeLoaded(iframe: HTMLIFrameElement): void {
   state.legacyTimer = setTimeout(() => {
     state.legacyTimer = null;
     if (state.ready) return;
+    if (!state.legacyReported) {
+      state.legacyReported = true;
+      reportBridgeEvent('legacy_fallback', {
+        coursewareId: iframeCoursewareId(iframe),
+        errorCode: 'no_ready',
+      });
+    }
     for (const requestId of state.pendingCommands.keys()) {
       postPendingCommand(iframe, state, requestId);
     }
@@ -566,6 +623,26 @@ export async function processLmsMessage(event: MessageEvent): Promise<LmsProcess
     }
   }
 
+  // 课件侧自检上报（如 ack 超时）：沙箱不能直接调 API，由宿主转发。
+  // 走白名单；attempt_id 可缺省（如握手前的 legacy 判定）。
+  if (type === 'LMS_BRIDGE_EVENT') {
+    const eventType = typeof data.eventType === 'string' ? data.eventType : '';
+    if (BRIDGE_EVENT_TYPES.has(eventType)) {
+      const iframe = event.source ? findManagedIframeByWindow(event.source) : null;
+      reportBridgeEvent(eventType as BridgeEventType, {
+        coursewareId: typeof data.uuid === 'string' ? data.uuid : iframeCoursewareId(iframe),
+        attemptId: typeof data.attempt_id === 'string' ? data.attempt_id : '',
+        errorCode: typeof data.errorCode === 'string' ? data.errorCode : '',
+        detail:
+          data.detail && typeof data.detail === 'object' && !Array.isArray(data.detail)
+            ? (data.detail as Record<string, unknown>)
+            : null,
+      });
+      pushBridgeDebug('in', `LMS_BRIDGE_EVENT:${eventType}`, {});
+    }
+    return { handled: true, ok: true };
+  }
+
   let attemptId = data.attempt_id;
   const payload = data.payload || data;
 
@@ -683,6 +760,11 @@ export async function processLmsMessage(event: MessageEvent): Promise<LmsProcess
         // 旧实现不看响应，403（归属不符）会被静默吞掉，学生端看起来“提交成功”实际已丢失。
         const detail = await readResponseError(res);
         console.error(`[LMS Bridge] Backend rejected attempt submission: HTTP ${res.status}`, detail);
+        reportBridgeEvent('submit_failed', { attemptId, errorCode: `http_${res.status}` });
+        if (res.status === 409) {
+          // 409 = 同一 messageId 被复用到不同请求（服务端幂等账本拒绝覆盖）。
+          reportBridgeEvent('idempotency_conflict', { attemptId, errorCode: 'http_409' });
+        }
         return finishResult({
           handled: true,
           ok: false,
@@ -695,6 +777,7 @@ export async function processLmsMessage(event: MessageEvent): Promise<LmsProcess
       return finishResult({ handled: true, ok: true, action, attemptId, status: res.status });
     } catch (e) {
       console.error('[LMS Bridge] Failed to submit attempt data to backend:', e);
+      reportBridgeEvent('submit_failed', { attemptId, errorCode: 'network-error' });
       return finishResult({
         handled: true,
         ok: false,
@@ -846,6 +929,11 @@ export function sendCommandToCourseware(
   const promise = new Promise<HostCommandResult>((resolve) => {
     const timer = setTimeout(() => {
       state.pendingCommands.delete(requestId);
+      reportBridgeEvent('host_command_timeout', {
+        coursewareId: iframeCoursewareId(iframe),
+        errorCode: 'timeout',
+        detail: { event },
+      });
       resolve({ ok: false, error: 'timeout' });
     }, HOST_COMMAND_TIMEOUT_MS);
     state.pendingCommands.set(requestId, { message, resolve, timer, sent: false });

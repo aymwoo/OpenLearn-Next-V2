@@ -51,6 +51,26 @@ export const BRIDGE_SDK_CODE = `(function () {
     return '*';
   }
 
+  /**
+   * 诊断上报（迁移 084）：沙箱内没有会话，不能直接调服务端 API，转发给宿主。
+   * 宿主只接受白名单事件名，且**不会**把 detail 里的作答内容落库。
+   */
+  function __lmsReportBridgeEvent(eventType, errorCode, detail) {
+    try {
+      window.parent.postMessage(
+        {
+          type: 'LMS_BRIDGE_EVENT',
+          eventType: eventType,
+          errorCode: errorCode || '',
+          detail: detail || null,
+          attempt_id: window.__LMS_STUDENT__?.attempt_id,
+          uuid: window.__LMS_COURSEWARE__?.uuid,
+        },
+        __lmsHostOrigin(),
+      );
+    } catch (e) {}
+  }
+
   // ── Helper: create a safe postMessage wrapper that normalises 'null' → '*' ──
   function __makeSafePostMessage(realTarget, label) {
     return function (message, targetOrigin, transfer) {
@@ -273,6 +293,8 @@ export const BRIDGE_SDK_CODE = `(function () {
           action: type,
           messageId: messageId,
         });
+        // 宿主 10s 内没回执：告诉宿主一次，供诊断页统计链路卡点。
+        __lmsReportBridgeEvent('ack_timeout', type, { action: type });
       }, opts.timeout || 10000);
       __lmsPendingAcks[requestId] = { resolve: resolve, timer: timer };
     });
@@ -559,6 +581,10 @@ export const BRIDGE_SDK_CODE = `(function () {
     },
     getTheme() {
       return window.__LMS_THEME__ || null;
+    },
+    /** 当前是否允许 DOM 自动提交（HTML 显式声明 > 宿主策略 > 默认关闭）。 */
+    isAutoSubmitEnabled() {
+      return __lmsAutoSubmitEnabled();
     },
     log(event, data) {
       return __lmsSend('LMS_LOG', { event: event, payload: data });
@@ -932,20 +958,44 @@ export const BRIDGE_SDK_CODE = `(function () {
       /(闯关|挑战|答题|测试|游戏|本轮|本关)(结束|完成|成功)|通关|结算|查看解析|最终得分|总得分|全部答完|答题完毕/;
 
     /**
-     * 自动提交开关（默认开启）。
-     * 课件可在 <meta name="lms-auto-submit" content="off">、根元素
-     * data-lms-auto-submit="off" 或 window.__LMS_AUTO_SUBMIT__ = false 中任一位置关闭，
-     * 避免平台的 DOM 猜测逻辑干扰自定义提交/结果页。
+     * 自动提交开关的解析顺序（迁移 084）：
+     * 1. 课件 HTML 显式声明（window.__LMS_AUTO_SUBMIT__ 布尔、<meta name="lms-auto-submit">、
+     *    根元素 data-lms-auto-submit）；
+     * 2. 宿主注入的课件元数据 window.__LMS_POLICY__.autoSubmit；
+     * 3. 默认关闭。
+     *
+     * 课件可以自行打开自动提交（显式声明优先），但**不能**改动网络策略：
+     * window.__LMS_POLICY__.network 只是只读提示，实际拦截由宿主 CSP 完成。
      */
-    function __lmsAutoSubmitDisabled() {
+    function __lmsAutoSubmitExplicit() {
       try {
-        if (window.__LMS_AUTO_SUBMIT__ === false) return true;
+        if (window.__LMS_AUTO_SUBMIT__ === true || window.__LMS_AUTO_SUBMIT__ === false) {
+          return window.__LMS_AUTO_SUBMIT__;
+        }
         var meta = document.querySelector('meta[name="lms-auto-submit"]');
-        if (meta && /^(off|false|0)$/i.test((meta.getAttribute('content') || '').trim())) return true;
+        var metaValue = meta && (meta.getAttribute('content') || '').trim();
+        if (metaValue) return /^(on|true|1)$/i.test(metaValue);
         var root = document.documentElement;
-        if (root && /^(off|false|0)$/i.test((root.getAttribute('data-lms-auto-submit') || '').trim())) return true;
+        var attrValue = root && (root.getAttribute('data-lms-auto-submit') || '').trim();
+        if (attrValue) return /^(on|true|1)$/i.test(attrValue);
+      } catch {}
+      return null;
+    }
+
+    function __lmsAutoSubmitEnabled() {
+      var explicit = __lmsAutoSubmitExplicit();
+      if (explicit !== null) return explicit === true;
+      try {
+        var policy = window.__LMS_POLICY__;
+        if (policy && (policy.autoSubmit === true || String(policy.autoSubmit || '').toLowerCase() === 'on')) {
+          return true;
+        }
       } catch {}
       return false;
+    }
+
+    function __lmsAutoSubmitDisabled() {
+      return !__lmsAutoSubmitEnabled();
     }
 
     /**
@@ -1251,7 +1301,7 @@ export const BRIDGE_SDK_CODE = `(function () {
           return;
         }
         if (__lmsAutoSubmitDisabled()) {
-          logToServer('Auto-submit disabled by courseware');
+          logToServer('Auto-submit disabled (courseware not opted in)');
           return;
         }
         logToServer('Initializing AutoSubmit SDK');

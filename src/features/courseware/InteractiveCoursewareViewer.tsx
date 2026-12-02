@@ -166,6 +166,7 @@ export function InteractiveCoursewareViewer({ coursewareId, onClose }: Interacti
             sandbox="allow-scripts allow-forms allow-downloads allow-modals"
             allow="autoplay; fullscreen"
             data-lms-bridge="true"
+            data-courseware-uuid={coursewareId}
             loading="lazy"
             referrerPolicy="no-referrer"
             allowFullScreen
