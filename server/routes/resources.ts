@@ -7,6 +7,7 @@ import { sendSafeError } from '../utils/error-handler.js';
 import { resourceService } from '../services/resource-service.js';
 import { kernelContainer } from '../../packages/core/kernel/index.js';
 import { verifyCoursewareTokenClaims } from '../utils/courseware-access.js';
+import { resolveCoursewarePolicy } from '../services/courseware-policy.js';
 
 /**
  * 资源文件读取鉴权：正常页面请求仍走登录态；沙箱 iframe（credentialless、
@@ -48,7 +49,7 @@ export function registerResourcesRoutes(ctx: ServerContext) {
       const resolved = resourceService.resolveResourceContent(resource);
 
       res.setHeader('Content-Type', resolved.contentType);
-      setCoursewareDocumentCsp(res);
+      setCoursewareDocumentCsp(res, resolveCoursewarePolicy(kernelContainer.db, resource.id).network);
 
       let html = String(resolved.content || '');
       const baseTag = `<base href="/api/resources/${req.params.id}/">`;
@@ -84,7 +85,7 @@ export function registerResourcesRoutes(ctx: ServerContext) {
 
       let content = String(resolved.content || '');
       if (resolved.contentType.startsWith('text/html')) {
-        setCoursewareDocumentCsp(res);
+        setCoursewareDocumentCsp(res, resolveCoursewarePolicy(kernelContainer.db, resource.id).network);
         if (!subpath || subpath === '' || subpath === 'index.html') {
           const baseTag = `<base href="/api/resources/${req.params.id}/">`;
           if (content.toLowerCase().includes('<head>')) {

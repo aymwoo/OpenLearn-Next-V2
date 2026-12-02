@@ -7,6 +7,8 @@ import { sendSafeError } from '../utils/error-handler.js';
 import { mintCoursewareToken, verifyCoursewareTokenClaims } from '../utils/courseware-access.js';
 import { resolveOrCreateCoursewareAttempt, resolveLaunchIdentity } from '../utils/courseware-attempt.js';
 import { CoursewareService } from '../services/courseware-service.js';
+import { resolveCoursewarePolicy } from '../services/courseware-policy.js';
+import { cleanupCoursewareIdempotency } from '../services/courseware-idempotency.js';
 import { buildCoursewareScoreView } from '../services/courseware-score-view.js';
 import { parsePagination } from '../utils/pagination.js';
 import { resolveCoursewareHost } from '../services/courseware-host-catalog.js';
@@ -18,9 +20,26 @@ import {
   teacherCanSeeStudent,
 } from '../services/class-access.js';
 
+/** 幂等账本 GC 调度：注册路由时执行一次 + 每 24h 一次（unref 不阻塞退出）。 */
+function scheduleIdempotencyCleanup(): void {
+  const run = () => {
+    try {
+      const removed = cleanupCoursewareIdempotency(kernelContainer.db);
+      if (removed > 0) console.log(`[courseware] idempotency GC removed ${removed} rows`);
+    } catch (e) {
+      console.warn('[courseware] idempotency GC failed:', e);
+    }
+  };
+  run();
+  const timer = setInterval(run, 24 * 60 * 60 * 1000);
+  timer.unref?.();
+}
+
 export function registerCoursewareRoutes(ctx: ServerContext) {
   const { app } = ctx;
   const coursewareService = new CoursewareService();
+
+  scheduleIdempotencyCleanup();
 
   // ── 1. 基础课件包管理（CommandBus）────────────────────────────────────────
   app.post('/api/courseware/upload', requireAuth('teacher', 'administrator'), async (req, res) => {
@@ -90,7 +109,7 @@ export function registerCoursewareRoutes(ctx: ServerContext) {
       await coursewareService.logAttemptEvent(attemptId, session, eventType, payload);
       res.json({ success: true });
     } catch (e: any) {
-      if (e.status) return res.status(e.status).json({ error: e.message });
+      if (e.status) return res.status(e.status).json({ error: e.message, ...(e.code ? { code: e.code } : {}) });
       sendSafeError(res, e);
     }
   });
@@ -109,7 +128,7 @@ export function registerCoursewareRoutes(ctx: ServerContext) {
       );
       res.json({ ...(result as object), autoRecord });
     } catch (e: any) {
-      if (e.status) return res.status(e.status).json({ error: e.message });
+      if (e.status) return res.status(e.status).json({ error: e.message, ...(e.code ? { code: e.code } : {}) });
       sendSafeError(res, e);
     }
   });
@@ -123,7 +142,7 @@ export function registerCoursewareRoutes(ctx: ServerContext) {
       const adoptResult = await coursewareService.adoptAttempt(attemptId, session);
       res.json(adoptResult);
     } catch (e: any) {
-      if (e.status) return res.status(e.status).json({ error: e.message });
+      if (e.status) return res.status(e.status).json({ error: e.message, ...(e.code ? { code: e.code } : {}) });
       sendSafeError(res, e);
     }
   });
@@ -296,7 +315,7 @@ export function registerCoursewareRoutes(ctx: ServerContext) {
       const report = coursewareService.autoRecordForLesson(lessonId, classId, limit);
       res.json({ success: true, ...report });
     } catch (e: any) {
-      if (e.status) return res.status(e.status).json({ error: e.message });
+      if (e.status) return res.status(e.status).json({ error: e.message, ...(e.code ? { code: e.code } : {}) });
       sendSafeError(res, e);
     }
   });
@@ -309,7 +328,7 @@ export function registerCoursewareRoutes(ctx: ServerContext) {
       const uuid = coursewareService.saveInlineCourseware(code);
       res.json({ uuid });
     } catch (e: any) {
-      if (e.status) return res.status(e.status).json({ error: e.message });
+      if (e.status) return res.status(e.status).json({ error: e.message, ...(e.code ? { code: e.code } : {}) });
       sendSafeError(res, e);
     }
   });
@@ -375,7 +394,7 @@ export function registerCoursewareRoutes(ctx: ServerContext) {
       }
 
       res.setHeader('Content-Type', 'text/html; charset=utf-8');
-      setCoursewareDocumentCsp(res);
+      setCoursewareDocumentCsp(res, resolveCoursewarePolicy(kernelContainer.db, node.id).network);
       const launch = claims.attemptId ? resolveLaunchIdentity(kernelContainer.db, claims) : null;
       const html = injectLmsSdk(
         node.content || '',

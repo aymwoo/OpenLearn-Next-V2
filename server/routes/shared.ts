@@ -5,6 +5,7 @@ import { getCookieToken, getValidSession } from '../middleware/auth.js';
 import { BRIDGE_SDK_CODE } from '../utils/bridge-sdk.js';
 import { sanitizeExternalFontsInHtml } from '../../packages/core/security/font-sanitizer.js';
 import { resolveHookTelemetryPolicy } from '../services/runtime-policies.js';
+import { DEFAULT_COURSEWARE_NETWORK_POLICY, type CoursewareNetworkPolicy } from '../services/courseware-policy.js';
 import { adapterScriptsForProtocol, type CoursewareProtocol } from '../../packages/courseware-adapters/index.js';
 import { resolveCoursewareProtocol } from '../utils/courseware-protocol.js';
 import { resolveOrCreateCoursewareAttempt } from '../utils/courseware-attempt.js';
@@ -19,15 +20,40 @@ export { validateMagicBytes, BLOCKED_EXTENSIONS } from '../utils/upload.js';
  * 继承全局 CSP，平台自身文档（SPA）的全局 CSP 得以收紧
  * （scriptSrc 去 'unsafe-inline'、connectSrc 去 http:/https:，见 server.ts）。
  *
+ * connect-src 随 `courseware.network_policy` 变化（迁移 084）：
+ * - `self`（默认）：只允许同源、blob:、data:，外网请求被浏览器拦下；
+ * - `https`：追加 https:，供确实需要调用外部接口的课件显式开启。
+ * 网络策略只能由管理员改，课件 HTML 自己无法放大。
+ *
  * frame-ancestors 'self'：防外部站点嵌入课件内容（本指令在该覆盖头缺失时，
  * 外部站点可任意 iframe 嵌入——见 2026-09-30 安全审计）。
  */
-export const COURSEWARE_DOCUMENT_CSP =
-  "sandbox allow-scripts allow-forms allow-downloads allow-modals; frame-ancestors 'self'; default-src 'self' 'unsafe-inline' data: blob: https:; script-src 'self' 'unsafe-inline' 'unsafe-eval' data: blob: https:; script-src-attr 'unsafe-inline'; style-src-attr 'unsafe-inline'; connect-src 'self' blob: data: https:;";
+export function buildCoursewareDocumentCsp(
+  network: CoursewareNetworkPolicy = DEFAULT_COURSEWARE_NETWORK_POLICY,
+): string {
+  const connectSrc = network === 'https' ? "'self' blob: data: https:" : "'self' blob: data:";
+  return (
+    "sandbox allow-scripts allow-forms allow-downloads allow-modals; frame-ancestors 'self'; " +
+    "default-src 'self' 'unsafe-inline' data: blob: https:; " +
+    "script-src 'self' 'unsafe-inline' 'unsafe-eval' data: blob: https:; " +
+    "script-src-attr 'unsafe-inline'; style-src-attr 'unsafe-inline'; " +
+    `connect-src ${connectSrc};`
+  );
+}
 
-/** 为课件/资源 HTML 响应设置自有宽松 CSP（覆盖 helmet 全局头）。 */
-export function setCoursewareDocumentCsp(res: { setHeader: (name: string, value: string) => void }): void {
-  res.setHeader('Content-Security-Policy', COURSEWARE_DOCUMENT_CSP);
+/** 默认（network_policy='self'）的课件文档 CSP；需要外网的课件由调用方传 'https'。 */
+export const COURSEWARE_DOCUMENT_CSP = buildCoursewareDocumentCsp();
+
+/**
+ * 为课件/资源 HTML 响应设置自有宽松 CSP（覆盖 helmet 全局头）。
+ * 同时声明 `Cache-Control: no-store`：策略变更与注入的会话身份都不该被缓存。
+ */
+export function setCoursewareDocumentCsp(
+  res: { setHeader: (name: string, value: string) => void },
+  network: CoursewareNetworkPolicy = DEFAULT_COURSEWARE_NETWORK_POLICY,
+): void {
+  res.setHeader('Content-Security-Policy', buildCoursewareDocumentCsp(network));
+  res.setHeader('Cache-Control', 'no-store');
 }
 
 /**
