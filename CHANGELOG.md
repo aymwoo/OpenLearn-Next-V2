@@ -12,6 +12,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Features
 
+- **报表导出与外部数据同步注册表（Issue IKZWW7 · P1）**：新增 `IReportExportRegistry`（`IReportExportRegistryToken`）与 `IDataSyncAdapterRegistry`（`IDataSyncAdapterRegistryToken`），插件通过 `ctx.resolve` 注册「一种导出格式」或「一条同步能力」。两者只存元数据 + `commandType`（纯数据，跨隔离模式可用），`id` 强制 `<pluginId>:` 命名空间，注册项带 `owner`，`unregister(id, owner)` 只能撤销自己的项（防互踢）；同步适配器按 `roster` / `timetable` / `grade` 三类过滤。宿主只负责列格式与派发命令，实际生成文件与对账写库仍由插件命令实现。文档见 `docs/plugin/extension-registry.md` §0.3.10 / §0.3.11。
+
 - **课件库顶栏与卡片动作扩展槽（Issue IKZWW7 · P2）**：新增 `courseware.hub.toolbar`（课件库顶栏，`{ refresh, lang }`）与 `courseware.card.action`（每张课件卡片的操作区，下发 `CoursewareCardView = { id, title, status, version, description? }` 白名单投影，不含 stats / security_warnings / HTML 正文）。此前课件只有 viewer / host 侧槽位，管理侧 0 槽。文档见 `docs/reference/plugin-ui-extension-slots.md` §12.14。
 
 - **插件中心自定义子标签页（Issue IKZWW7 · P2）**：新增 `plugin.center.tab` 槽位，插件可在插件中心标签栏末尾追加自己的入口（私有源市场、许可证管理、企业签名、市场评分）。`PluginStoreTab` 由封闭联合类型改为 `BuiltinPluginStoreTab | (string & {})`，贡献 tab 的 id 直接作为 `storeTab` 流转；宿主只渲染当前激活的贡献 tab（按 `excludeExtensionIds` 排除其余），避免所有插件页同时挂载。贡献 tab 不参与「发现 / 社区」的更新计数与数据加载，且刷新后回到「发现」（不做持久化）。文档见 `docs/reference/plugin-ui-extension-slots.md` §12.13。

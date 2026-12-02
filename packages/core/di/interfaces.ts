@@ -1208,6 +1208,56 @@ export interface ILearningAnalyticsService {
   getAnalyticsEngine(): Promise<IAnalyticsEngine>;
 }
 
+// ── 报表导出与外部数据同步（Issue IKZWW7 · P1）────────────────────────────
+
+/** 一种报表导出格式；实际生成文件时由宿主按 `commandType` 派发命令。 */
+export interface ReportExportFormat {
+  /** 必须带 `<pluginId>:` 命名空间 */
+  id: string;
+  labelZh: string;
+  labelEn: string;
+  mime: string;
+  extension: string;
+  /** 命令应返回 `{ filename, content, mime? }` */
+  commandType: string;
+  owner?: string;
+}
+
+export interface IReportExportRegistry {
+  register(owner: string, format: ReportExportFormat): void;
+  /** 传 `owner` 时只允许注销自己的格式（防互踢）。 */
+  unregister(id: string, owner?: string): boolean;
+  list(): ReportExportFormat[];
+}
+
+export const IReportExportRegistryToken = new Token<IReportExportRegistry>('@openlearn/core:IReportExportRegistry');
+
+/** 外部数据同步的实体种类。 */
+export type DataSyncKind = 'roster' | 'timetable' | 'grade';
+
+/** 一条外部同步能力（课表 / 花名册 / 成绩）。 */
+export interface DataSyncAdapter {
+  /** 必须带 `<pluginId>:` 命名空间 */
+  id: string;
+  kind: DataSyncKind;
+  labelZh: string;
+  labelEn: string;
+  description?: string;
+  /** 宿主按此命令拉起一次同步任务 */
+  commandType: string;
+  owner?: string;
+}
+
+export interface IDataSyncAdapterRegistry {
+  register(owner: string, adapter: DataSyncAdapter): void;
+  unregister(id: string, owner?: string): boolean;
+  list(kind?: DataSyncKind): DataSyncAdapter[];
+}
+
+export const IDataSyncAdapterRegistryToken = new Token<IDataSyncAdapterRegistry>(
+  '@openlearn/core:IDataSyncAdapterRegistry',
+);
+
 /**
  * Token for ILearningAnalyticsService.
  * Identifier: @openlearn/core:ILearningAnalyticsService

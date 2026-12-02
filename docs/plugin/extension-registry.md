@@ -37,6 +37,8 @@ OpenLearn V2 提供了双层扩展点架构：
 | 课堂阶段门禁      | `ctx.resolve(IClassroomLifecycleServiceToken)`            | `registerStageGuard(owner, guard)` / `unregisterStageGuard(owner)`                              | `ctx.resolve` 层 per-plugin 代理 → `ResourceTracker`（#327） | 服务端（**仅 inline**，守卫是函数） | §0.3.7                                             |
 | 课堂互动提供者    | `ctx.resolve(IInteractionRuntimeServiceToken)`            | `registerActivityProvider(owner, descriptor)` / `unregisterActivityProvider(owner, id)`         | `ctx.resolve` 层 per-plugin 代理 → `ResourceTracker`（#327） | 服务端                              | §0.3.8                                             |
 | AI 上下文提供者   | `ctx.services.ai`                                         | `registerAIContextProvider(id, fn)` / `unregisterAIContextProvider(id)`                         | `ResourceTracker`                                            | 服务端（**仅 inline**，fn 是函数）  | §0.3.9                                             |
+| 报表导出格式      | `ctx.resolve(IReportExportRegistryToken)`                 | `register(owner, format)` / `unregister(id, owner?)`                                            | 插件自行 `unregister`（owner 约束），停用不自动清            | 服务端（**纯数据**，跨隔离模式）    | §0.3.10                                            |
+| 外部数据同步      | `ctx.resolve(IDataSyncAdapterRegistryToken)`              | `register(owner, adapter)` / `unregister(id, owner?)`                                           | 同上                                                         | 服务端（**纯数据**，跨隔离模式）    | §0.3.11                                            |
 
 > 🔑 **一条判据**：经 `ctx.services.*` 拿到的注册表是宿主包装过的，注册项自动进 `ResourceTracker`；
 > 经 `ctx.resolve(token)` 拿到的是**裸注册表**，需要额外兜底。三条兜底路径都已落地：
@@ -238,6 +240,42 @@ ctx.services.ai.registerAIContextProvider?.('ext-quiz:progress', (lessonId) => {
 - **可用范围**：⚠️ **仅 inline**。`fn` 是**函数**，Worker 序列化边界无法传递。
 - **回收**：`ResourceTracker` 自动 `unregisterAIContextProvider(id)`。
 - **错用**：把大段内容塞进返回值 —— 它会进每一次 AI 请求的上下文，token 成本按对话次数放大。
+
+#### 0.3.10 报表导出格式（Issue IKZWW7 · P1）
+
+```ts
+const exports = await ctx.resolve(IReportExportRegistryToken);
+exports.register('ext-grade', {
+  id: 'ext-grade:edu-csv',
+  labelZh: '教务 CSV',
+  labelEn: 'Edu CSV',
+  mime: 'text/csv',
+  extension: 'csv',
+  commandType: 'ext-grade.export_csv', // 必须自己注册该命令的 handler
+});
+```
+
+- **回收**：注册项带 `owner`；`unregister(id, owner)` 只允许撤销自己的格式，停用时不会自动清（纯元数据，宿主持有）。
+- **错用 1**：`id` 不带 `<pluginId>:` 前缀 → 直接抛错（避免不同插件的导出项撞键）。
+- **错用 2**：只注册格式不注册命令 handler → 用户点导出时只会拿到「命令未注册」。
+- **边界**：宿主只负责列格式与派发命令，文件内容完全由插件生成（命令返回 `{ filename, content, mime? }`）。
+
+#### 0.3.11 外部数据同步适配器（Issue IKZWW7 · P1）
+
+```ts
+const sync = await ctx.resolve(IDataSyncAdapterRegistryToken);
+sync.register('ext-sync', {
+  id: 'ext-sync:timetable',
+  kind: 'timetable', // roster | timetable | grade
+  labelZh: '教务课表',
+  labelEn: 'Timetable',
+  commandType: 'ext-sync.pull_timetable',
+});
+```
+
+- **回收**：同 0.3.10，按 `owner` 撤销；`list(kind)` 可按种类筛选。
+- **错用**：`kind` 传未知值 → 抛错（可选项只有 `roster` / `timetable` / `grade`），避免前端筛不到。
+- **边界**：适配器只声明「我能同步什么」，拉取、对账、写库仍由插件自己的命令实现。
 
 ---
 

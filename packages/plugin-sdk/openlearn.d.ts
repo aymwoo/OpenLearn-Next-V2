@@ -1047,6 +1047,46 @@ interface ILearningAnalyticsService {
   getAnalyticsEngine(): Promise<IAnalyticsEngine>;
 }
 
+// ── 报表导出与外部数据同步（Issue IKZWW7 · P1）────────────────────────────
+
+interface ReportExportFormat {
+  id: string;
+  labelZh: string;
+  labelEn: string;
+  mime: string;
+  extension: string;
+  commandType: string;
+  owner?: string;
+}
+
+interface IReportExportRegistry {
+  register(owner: string, format: ReportExportFormat): void;
+  unregister(id: string, owner?: string): boolean;
+  list(): ReportExportFormat[];
+}
+
+declare const IReportExportRegistryToken: Token<IReportExportRegistry>;
+
+type DataSyncKind = 'roster' | 'timetable' | 'grade';
+
+interface DataSyncAdapter {
+  id: string;
+  kind: DataSyncKind;
+  labelZh: string;
+  labelEn: string;
+  description?: string;
+  commandType: string;
+  owner?: string;
+}
+
+interface IDataSyncAdapterRegistry {
+  register(owner: string, adapter: DataSyncAdapter): void;
+  unregister(id: string, owner?: string): boolean;
+  list(kind?: DataSyncKind): DataSyncAdapter[];
+}
+
+declare const IDataSyncAdapterRegistryToken: Token<IDataSyncAdapterRegistry>;
+
 // Activity ecosystem types (referenced by IActivityRegistryToken).
 type ActivityCategory = 'assessment' | 'engagement' | 'collaboration' | 'management' | 'ai' | 'media' | 'custom';
 
@@ -2074,6 +2114,11 @@ export type {
   IPresenceEngineService,
   ITeachingCollaborationService,
   ILearningAnalyticsService,
+  ReportExportFormat,
+  IReportExportRegistry,
+  DataSyncKind,
+  DataSyncAdapter,
+  IDataSyncAdapterRegistry,
   IAICapabilityService,
   ICapabilityRuntimeService,
   ICapabilityGovernanceService,
@@ -2193,6 +2238,8 @@ export {
   IAssignmentSubmissionServiceToken,
   IXueanActivityProgressServiceToken,
   IProgressReadServiceToken,
+  IReportExportRegistryToken,
+  IDataSyncAdapterRegistryToken,
   ILessonReportServiceToken,
   IClassroomSelfMessageServiceToken,
   ILessonEngineServiceToken,
