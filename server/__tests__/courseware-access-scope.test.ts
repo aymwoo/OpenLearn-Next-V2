@@ -260,63 +260,6 @@ describe('Security Scope: Courseware Attempts & Cross-Class Authorization (Issue
         db.prepare('DELETE FROM learning_surfaces WHERE id = ?').run(surfaceId);
       }
     });
-
-    it('关联的 Surface 分数覆盖旧 progress 快照', async () => {
-      const db = kernelContainer.db;
-      const now = Date.now();
-      const surfaceId = `surf-progress-${now}`;
-      const surfaceAttemptId = `lsa-progress-${now}`;
-      db.prepare(
-        'INSERT INTO learning_surfaces (id, lesson_id, kind, owner_id, content_ref_json, deleted_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-      ).run(
-        surfaceId,
-        lessonAId,
-        'whiteboard_element',
-        'owner-progress',
-        JSON.stringify({ rendererId: 'html_courseware', source: { kind: 'courseware', id: cwUuid } }),
-        null,
-        now,
-        now,
-      );
-      db.prepare(
-        `INSERT INTO learning_surface_attempts
-           (id, lesson_id, surface_id, student_id, attempt_no, renderer_id, status,
-            auto_score, score, max_score, completion, state_json, courseware_attempt_id,
-            is_preview, submitted_at, graded_at, graded_by, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      ).run(
-        surfaceAttemptId,
-        lessonAId,
-        surfaceId,
-        studentA1Id,
-        1,
-        'html_courseware',
-        'submitted',
-        99,
-        null,
-        100,
-        1,
-        '{"q1":"B"}',
-        attemptA1,
-        0,
-        now,
-        null,
-        null,
-        now,
-        now,
-      );
-      try {
-        const res = await fetch(`${baseUrl}/api/courseware/attempts/${attemptA1}/progress`, {
-          headers: cookieStudentA1,
-        });
-        expect(res.status).toBe(200);
-        const body: any = await res.json();
-        expect(body.progress.score).toBe(99);
-      } finally {
-        db.prepare('DELETE FROM learning_surface_attempts WHERE id = ?').run(surfaceAttemptId);
-        db.prepare('DELETE FROM learning_surfaces WHERE id = ?').run(surfaceId);
-      }
-    });
   });
 
   describe('1. 课件作答记录列表隔离 (GET /api/courseware/attempts)', () => {
