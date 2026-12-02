@@ -46,7 +46,7 @@
 
 ### 3.1 写缓冲 `ProgressWriteBuffer`
 
-新文件 `server/progress-write-buffer.ts`：
+待新增 `server/progress-write-buffer.ts`（待实现）：
 
 - **键**：`(scope: 'lesson' | 'activity', subjectId, studentId)`。
 - **窗口**：默认 1000ms，从**第一条**到达开始计时，不因后续提交而延长（与事件合并器同语义，避免持续上报永不落库）。
