@@ -9,6 +9,8 @@ import { getXuean, type ActivitySubmission } from '../../../services/lessonActiv
 import { onSocketInstance } from '../../../services/socket-service';
 import { sanitizeRichTextHtml } from '../../../../packages/core/security/html-sanitize';
 import { LearningSurfaceHost } from '../../learning-surface/LearningSurfaceHost';
+import { CoursewareHost } from '../../courseware/CoursewareHost';
+import { CoursewareScoresOverlay } from '../../courseware/CoursewareScoresOverlay';
 import { AssessmentActivityCard } from './AssessmentActivityCard';
 import { ReadingActivityCard } from './activities/ReadingActivityCard';
 import { SubmissionActivityCard } from './activities/SubmissionActivityCard';
@@ -103,6 +105,8 @@ interface Props {
   /** 学生身份：透传给 `xuean.activity.student` 插件槽位，避免插件自行从全局 store 推断。 */
   studentId?: string | null;
   classId?: string | null;
+  /** 教师预览：透传给 Surface 宿主，attempt 写 is_preview=1，不计入学生统计。 */
+  preview?: boolean;
 }
 
 export function StudentXueanView({
@@ -113,6 +117,7 @@ export function StudentXueanView({
   onActivityProgressReported,
   studentId = null,
   classId = null,
+  preview = false,
 }: Props) {
   const [data, setData] = useState<XueanData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -324,7 +329,7 @@ export function StudentXueanView({
                     return a.order_index - b.order_index;
                   })
                   .map((b) => (
-                    <BlockCard key={b.id} block={b} />
+                    <BlockCard key={b.id} block={b} preview={preview} />
                   ))}
                 <ExtensionPointRenderer
                   slot="xuean.home.block"
@@ -349,6 +354,7 @@ export function StudentXueanView({
                       // 活动名与本环节同名时不再重复一遍（顶栏与活动导航已经给出）。
                       hideTitle={activity.title.trim() === (lessonTitle ?? '').trim()}
                       hasAddon={hasActivityAddon}
+                      preview={preview}
                       onProgressUpdated={refresh}
                       onActivityProgressReported={onActivityProgressReported}
                     />
@@ -627,7 +633,7 @@ function XueanGuideRail({
   );
 }
 
-function BlockCard({ block }: { block: Block }) {
+function BlockCard({ block, preview = false }: { block: Block; preview?: boolean }) {
   let content: unknown;
   try {
     content = JSON.parse(block.content_json);
@@ -665,7 +671,28 @@ function BlockCard({ block }: { block: Block }) {
               lessonId={block.lesson_id}
               hostId={block.id}
               title={typeof record.title === 'string' ? record.title : undefined}
+              preview={preview}
               lazy={false}
+              className="w-full h-full"
+            />
+          </div>
+        );
+      }
+      // 未迁移的存量块（迁移 077 只覆盖带 coursewareUuid / resourceId 的块）没有 surface_id，
+      // 用 CoursewareHost 兜底，与白板残留 html-applet 的处理保持一致，避免渲染成属性列表。
+      const coursewareUuid = typeof record.coursewareUuid === 'string' ? record.coursewareUuid : undefined;
+      const resourceId = typeof record.resourceId === 'string' ? record.resourceId : undefined;
+      const code = typeof record.code === 'string' ? record.code : undefined;
+      if (coursewareUuid || resourceId || code) {
+        const title = typeof record.title === 'string' ? record.title : undefined;
+        return (
+          <div className="h-[420px] w-full overflow-hidden rounded-lg border border-theme">
+            <CoursewareHost
+              source={{ coursewareUuid, resourceId, code, title }}
+              lessonId={block.lesson_id}
+              elementId={block.id}
+              title={title}
+              overlay={coursewareUuid ? <CoursewareScoresOverlay coursewareUuid={coursewareUuid} /> : undefined}
               className="w-full h-full"
             />
           </div>
@@ -742,6 +769,7 @@ function ActivityItem({
   onActivityProgressReported,
   studentId = null,
   classId = null,
+  preview = false,
 }: {
   index: number;
   activity: Activity;
@@ -755,6 +783,8 @@ function ActivityItem({
   onActivityProgressReported?: (info: { activityId: string; status: string }) => void;
   studentId?: string | null;
   classId?: string | null;
+  /** 教师预览：`LearningSurfaceHost` 的 attempt 写 is_preview=1。 */
+  preview?: boolean;
 }) {
   const status = progress?.status ?? 'not_started';
   const pct = progress?.progress_percent ?? 0;
@@ -899,6 +929,7 @@ function ActivityItem({
                   lessonId={activity.lesson_id}
                   hostId={activity.id}
                   title={activity.title}
+                  preview={preview}
                   className="w-full h-full"
                 />
               </div>

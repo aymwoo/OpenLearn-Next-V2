@@ -140,6 +140,8 @@ export function useLearningSurfaceAttempt({ surfaceId, lessonId, preview, mode }
             body: JSON.stringify({
               ...(payload?.autoScore !== undefined ? { autoScore: payload.autoScore } : {}),
               ...(payload?.maxScore !== undefined ? { maxScore: payload.maxScore } : {}),
+              ...(payload?.completion !== undefined ? { completion: payload.completion } : {}),
+              ...(payload?.coursewareAttemptId ? { coursewareAttemptId: payload.coursewareAttemptId } : {}),
               ...(payload?.data !== undefined ? { payload: payload.data } : {}),
             }),
           });

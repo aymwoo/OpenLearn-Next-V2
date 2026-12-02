@@ -269,6 +269,76 @@ describe('learning-surface 路由（阶段 1 状态底座）', () => {
     expect(otherTeacherView.status).toBe(403);
   });
 
+  it('/mine 按 surfaceId 精确过滤，不串到同课时的其他 Surface', async () => {
+    const first = await createSurface(teacherToken, { ownerId: 'wb-el-mine-first', title: '第一个 Surface' });
+    const second = await createSurface(teacherToken, { ownerId: 'wb-el-mine-second', title: '第二个 Surface' });
+    const firstId = first.body.id as string;
+    const secondId = second.body.id as string;
+
+    const firstAttempt = await api('/api/learning-surface-attempts', {
+      method: 'POST',
+      headers: cookie(tokenB),
+      body: JSON.stringify({ surfaceId: firstId, lessonId }),
+    });
+    expect(firstAttempt.status).toBe(201);
+    const secondAttempt = await api('/api/learning-surface-attempts', {
+      method: 'POST',
+      headers: cookie(tokenB),
+      body: JSON.stringify({ surfaceId: secondId, lessonId }),
+    });
+    expect(secondAttempt.status).toBe(201);
+
+    const scoped = await api(`/api/learning-surface-attempts/mine?lessonId=${lessonId}&surfaceId=${secondId}`, {
+      headers: cookie(tokenB),
+    });
+    expect(scoped.status).toBe(200);
+    const rows = scoped.body as Array<{ id: string; surface_id: string }>;
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.every((row) => row.surface_id === secondId)).toBe(true);
+    expect(rows.some((row) => row.id === secondAttempt.body.id)).toBe(true);
+    expect(rows.some((row) => row.id === firstAttempt.body.id)).toBe(false);
+  });
+
+  it('提交透传 completion，缺省仍为 1，越界返回 400', async () => {
+    const surface = await createSurface(teacherToken, { ownerId: 'wb-el-completion', title: '完成度透传' });
+    const surfaceId = surface.body.id as string;
+    const createForStudent = async () =>
+      api('/api/learning-surface-attempts', {
+        method: 'POST',
+        headers: cookie(tokenA),
+        body: JSON.stringify({ surfaceId, lessonId }),
+      });
+
+    const created = await createForStudent();
+    expect(created.status).toBe(201);
+    const submitted = await api(`/api/learning-surface-attempts/${created.body.id}/submit`, {
+      method: 'POST',
+      headers: cookie(tokenA),
+      body: JSON.stringify({ completion: 0.6, autoScore: 60, maxScore: 100 }),
+    });
+    expect(submitted.status).toBe(200);
+    expect(submitted.body.completion).toBeCloseTo(0.6);
+
+    // 越界完成度拒绝；上一次已提交，所以这里创建的是新 attempt。
+    const invalid = await createForStudent();
+    expect(invalid.status).toBe(201);
+    const rejected = await api(`/api/learning-surface-attempts/${invalid.body.id}/submit`, {
+      method: 'POST',
+      headers: cookie(tokenA),
+      body: JSON.stringify({ completion: 1.2 }),
+    });
+    expect(rejected.status).toBe(400);
+
+    const fallback = await createForStudent();
+    const defaulted = await api(`/api/learning-surface-attempts/${fallback.body.id}/submit`, {
+      method: 'POST',
+      headers: cookie(tokenA),
+      body: JSON.stringify({ autoScore: 80 }),
+    });
+    expect(defaulted.status).toBe(200);
+    expect(defaulted.body.completion).toBe(1);
+  });
+
   it('教师预览写入 is_preview 且默认不出现在全班列表', async () => {
     const surface = await createSurface(teacherToken, { ownerId: 'wb-el-preview' });
     const preview = await api('/api/learning-surface-attempts', {

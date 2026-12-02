@@ -73,6 +73,8 @@ export interface LearningSurfaceAttemptRow {
   max_score: number | null;
   completion: number | null;
   state_json: string | null;
+  /** 关联的 LMS Bridge courseware_attempt.id（同一作答的双链路关联键）。 */
+  courseware_attempt_id: string | null;
   is_preview: number;
   submitted_at: number | null;
   graded_at: number | null;
@@ -701,6 +703,10 @@ export function updateAttemptProgress(
 export interface AttemptSubmission {
   autoScore?: number | null;
   maxScore?: number | null;
+  /** 课件上报的完成度（0~1）；未提供时沿用旧行为写 1。 */
+  completion?: number | null;
+  /** LMS Bridge 侧的 courseware_attempt.id，用于双链路对账。 */
+  coursewareAttemptId?: string | null;
   payload?: unknown;
 }
 
@@ -721,6 +727,13 @@ export function submitAttempt(
     const numeric = Number(value);
     if (!Number.isFinite(numeric) || numeric < 0) {
       return { ok: false, status: 400, error: `${key} must be a non-negative number` };
+    }
+  }
+
+  if (input.completion != null) {
+    const completion = Number(input.completion);
+    if (!Number.isFinite(completion) || completion < 0 || completion > 1) {
+      return { ok: false, status: 400, error: 'completion must be between 0 and 1' };
     }
   }
 
@@ -747,12 +760,22 @@ export function submitAttempt(
         SET status = 'submitted',
             auto_score = COALESCE(?, auto_score),
             max_score = COALESCE(?, max_score),
-            completion = 1,
+            completion = COALESCE(?, 1),
             state_json = COALESCE(?, state_json),
+            courseware_attempt_id = COALESCE(?, courseware_attempt_id),
             submitted_at = ?,
             updated_at = ?
       WHERE id = ?`,
-  ).run(input.autoScore ?? null, input.maxScore ?? null, stateJson, now, now, attempt.id);
+  ).run(
+    input.autoScore ?? null,
+    input.maxScore ?? null,
+    input.completion ?? null,
+    stateJson,
+    input.coursewareAttemptId ?? null,
+    now,
+    now,
+    attempt.id,
+  );
 
   return { ok: true, attempt: getLearningSurfaceAttempt(db, attempt.id)! };
 }

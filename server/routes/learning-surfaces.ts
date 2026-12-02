@@ -293,8 +293,11 @@ export function registerLearningSurfaceRoutes(ctx: ServerContext): void {
 
       const lessonId = typeof req.query.lessonId === 'string' ? req.query.lessonId : undefined;
       const assignmentId = typeof req.query.assignmentId === 'string' ? req.query.assignmentId : undefined;
+      const requestedSurfaceId = typeof req.query.surfaceId === 'string' ? req.query.surfaceId : undefined;
       let surfaceId: string | undefined;
-      if (assignmentId) {
+      if (requestedSurfaceId) {
+        surfaceId = requestedSurfaceId;
+      } else if (assignmentId) {
         const surface = findAssignmentSurface(db, assignmentId);
         if (!surface) return res.json([]);
         surfaceId = surface.id;
@@ -359,6 +362,9 @@ export function registerLearningSurfaceRoutes(ctx: ServerContext): void {
         const result = submitAttempt(db, access.attempt, {
           autoScore: body.autoScore == null ? null : Number(body.autoScore),
           maxScore: body.maxScore == null ? null : Number(body.maxScore),
+          completion: body.completion == null ? null : Number(body.completion),
+          coursewareAttemptId:
+            typeof body.coursewareAttemptId === 'string' && body.coursewareAttemptId ? body.coursewareAttemptId : null,
           payload: 'payload' in body ? body.payload : undefined,
         });
         if (!result.ok) return res.status(result.status).json({ success: false, error: result.error });

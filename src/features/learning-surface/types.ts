@@ -52,6 +52,10 @@ export interface ProgressPatch {
 export interface SubmitPayload {
   autoScore?: number;
   maxScore?: number;
+  /** 课件上报的完成度（0~1）；未上报时服务端按 1 处理。 */
+  completion?: number;
+  /** Bridge 侧的 courseware_attempt.id，供双链路对账。 */
+  coursewareAttemptId?: string;
   data?: unknown;
 }
 
@@ -61,6 +65,8 @@ export interface SurfaceRendererProps {
   lessonId: string;
   hostId: string;
   preview: boolean;
+  /** 当前渲染器声明的能力（如 submittable / resizable），供宿主与渲染器收敛 UI。 */
+  capabilities?: string[];
   attempt: SurfaceAttempt | null;
   /** 已提交 / 已评分 / 达到尝试上限时为 true，渲染器应禁用交互。 */
   readOnly: boolean;
