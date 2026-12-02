@@ -35,6 +35,11 @@ import type { PlatformEvent, EventSubscriber } from '../event-bus/index.js';
 import type { ActionDescriptor } from '../registry/index.js';
 import type { ProcessHandler } from '../process-manager/index.js';
 import type { GradeWriteResult } from '../db/assignment-grade-writer.js';
+import type {
+  CustomIndicatorDefinition,
+  CustomInsightRule,
+  CustomMetricDefinition,
+} from '../analytics-engine/types.js';
 
 export type { CommandHandler, CommandMetadata } from '../command-bus/index.js';
 export type { EventSubscriber } from '../event-bus/index.js';
@@ -1178,10 +1183,29 @@ export const ITeachingCollaborationServiceToken = new Token<ITeachingCollaborati
 );
 
 /**
+ * 学习分析引擎的插件可见契约（Issue IKZWW7 · P1）。
+ *
+ * 此前 `getAnalyticsEngine(): Promise<unknown>` —— 能力实现完整，但插件侧拿不到
+ * 任何类型，只能自行断言。注册项按「指标名 / 指标项名 / 洞察规则 id」回收，
+ * 插件停用时宿主调用对应的 `unregister*`。
+ */
+export interface IAnalyticsEngine {
+  registerMetric(definition: CustomMetricDefinition): void;
+  registerIndicator(definition: CustomIndicatorDefinition): void;
+  registerInsight(rule: CustomInsightRule): void;
+  registerCollector(collectorId: string, collectorInstance: unknown): void;
+  /** 返回是否真的撤销了一条（幂等，可重复调用）。 */
+  unregisterMetric(name: string): boolean;
+  unregisterIndicator(name: string): boolean;
+  unregisterInsight(id: string): boolean;
+  unregisterCollector(collectorId: string): boolean;
+}
+
+/**
  * Interface for LearningAnalyticsService.
  */
 export interface ILearningAnalyticsService {
-  getAnalyticsEngine(): Promise<unknown>;
+  getAnalyticsEngine(): Promise<IAnalyticsEngine>;
 }
 
 /**

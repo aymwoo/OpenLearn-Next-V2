@@ -81,9 +81,9 @@ describe('教师班级作业列表扩展槽（assignment.list.*）', () => {
   });
 
   it('渲染 assignment.list.toolbar.action 并下发班级上下文', async () => {
-    let captured: AssignmentListToolbarActionSlotProps | null = null;
+    const captured: AssignmentListToolbarActionSlotProps[] = [];
     const ToolbarPlugin = (props: AssignmentListToolbarActionSlotProps) => {
-      captured = props;
+      captured.push(props);
       return <button data-testid="class-assignments-toolbar">批量布置</button>;
     };
     usePluginHostStore.getState().registerExtensionPoint('assignment.list.toolbar.action', {
@@ -100,14 +100,14 @@ describe('教师班级作业列表扩展槽（assignment.list.*）', () => {
     );
 
     await waitFor(() => expect(screen.getByTestId('class-assignments-toolbar')).toBeTruthy());
-    expect(captured).toMatchObject({ classId: 'cls_1', className: '高一(1)班', lang: 'zh' });
-    expect(typeof captured?.refresh).toBe('function');
+    expect(captured[0]).toMatchObject({ classId: 'cls_1', className: '高一(1)班', lang: 'zh' });
+    expect(typeof captured[0].refresh).toBe('function');
   });
 
   it('渲染 assignment.card.action 并下发作业卡片投影', async () => {
-    let captured: AssignmentCardActionSlotProps | null = null;
+    const captured: AssignmentCardActionSlotProps[] = [];
     const CardPlugin = (props: AssignmentCardActionSlotProps) => {
-      captured = props;
+      captured.push(props);
       return <button data-testid="assignment-card-action">推送至家校</button>;
     };
     usePluginHostStore.getState().registerExtensionPoint('assignment.card.action', {
@@ -124,8 +124,8 @@ describe('教师班级作业列表扩展槽（assignment.list.*）', () => {
     );
 
     await waitFor(() => expect(screen.getByTestId('assignment-card-action')).toBeTruthy());
-    expect(captured?.classId).toBe('cls_1');
-    expect(captured?.assignment).toMatchObject({
+    expect(captured[0].classId).toBe('cls_1');
+    expect(captured[0].assignment).toMatchObject({
       assignmentId: 'asg_1',
       title: '第一章练习',
       description: '集合与函数',
@@ -133,7 +133,7 @@ describe('教师班级作业列表扩展槽（assignment.list.*）', () => {
       pendingGradingCount: 0,
       gradedCount: 0,
     });
-    expect(typeof captured?.assignment.dueDateTimestamp).toBe('number');
-    expect(typeof captured?.refresh).toBe('function');
+    expect(typeof captured[0].assignment.dueDateTimestamp).toBe('number');
+    expect(typeof captured[0].refresh).toBe('function');
   });
 });

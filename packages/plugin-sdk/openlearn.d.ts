@@ -1026,8 +1026,25 @@ interface ITeachingCollaborationService {
   getCollaborationEngine(): Promise<unknown>;
 }
 
+/**
+ * 学习分析引擎的插件可见契约（Issue IKZWW7 · P1）。
+ *
+ * 注册项按「指标名 / 指标项名 / 洞察规则 id」回收，插件停用时宿主调用 `unregister*`。
+ * 数据型定义（`CustomMetricDefinition` 等）由 `generated.d.ts` 从 core 同步。
+ */
+interface IAnalyticsEngine {
+  registerMetric(definition: CustomMetricDefinition): void;
+  registerIndicator(definition: CustomIndicatorDefinition): void;
+  registerInsight(rule: CustomInsightRule): void;
+  registerCollector(collectorId: string, collectorInstance: unknown): void;
+  unregisterMetric(name: string): boolean;
+  unregisterIndicator(name: string): boolean;
+  unregisterInsight(id: string): boolean;
+  unregisterCollector(collectorId: string): boolean;
+}
+
 interface ILearningAnalyticsService {
-  getAnalyticsEngine(): Promise<unknown>;
+  getAnalyticsEngine(): Promise<IAnalyticsEngine>;
 }
 
 // Activity ecosystem types (referenced by IActivityRegistryToken).

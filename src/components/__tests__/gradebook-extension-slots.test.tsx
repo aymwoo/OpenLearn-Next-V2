@@ -78,9 +78,9 @@ describe('学期总评扩展槽（gradebook.*）', () => {
   });
 
   it('渲染 gradebook.toolbar.action 并下发班级与权重上下文', async () => {
-    let captured: GradebookToolbarActionSlotProps | null = null;
+    const captured: GradebookToolbarActionSlotProps[] = [];
     const ToolbarPlugin = (props: GradebookToolbarActionSlotProps) => {
-      captured = props;
+      captured.push(props);
       return <button data-testid="gradebook-toolbar-btn">导出教务格式</button>;
     };
     usePluginHostStore.getState().registerExtensionPoint('gradebook.toolbar.action', {
@@ -97,14 +97,14 @@ describe('学期总评扩展槽（gradebook.*）', () => {
     );
 
     await waitFor(() => expect(screen.getByTestId('gradebook-toolbar-btn')).toBeTruthy());
-    expect(captured).toMatchObject({
+    expect(captured[0]).toMatchObject({
       classId: 'cls_1',
       className: '高一(1)班',
       semesterName: '2026年春季学期',
       weights: { attendance: 0.15, progress: 0.25, assignment: 0.35, exam: 0.25 },
       lang: 'zh',
     });
-    expect(typeof captured?.refresh).toBe('function');
+    expect(typeof captured[0].refresh).toBe('function');
   });
 
   it('无贡献时不出扩展列，有贡献时逐行渲染 gradebook.column.addon', async () => {
