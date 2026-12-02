@@ -68,7 +68,9 @@ function createDb(): Database.Database {
       max_score INTEGER,
       submitted_at INTEGER,
       updated_at INTEGER,
-      created_at INTEGER
+      created_at INTEGER,
+      auto_score REAL,
+      courseware_attempt_id TEXT
     );
     CREATE TABLE whiteboard_elements (id TEXT PRIMARY KEY, lesson_id TEXT, type TEXT, data TEXT);
     CREATE TABLE lesson_activity_blocks (id TEXT PRIMARY KEY, lesson_id TEXT, content_json TEXT);
@@ -186,13 +188,16 @@ function createDb(): Database.Database {
 
   const insertSurfaceAttempt = db.prepare(
     `INSERT INTO learning_surface_attempts
-       (id, surface_id, lesson_id, student_id, attempt_no, is_preview, status, score, max_score, submitted_at, updated_at, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       (id, surface_id, lesson_id, student_id, attempt_no, is_preview, status, score, max_score, submitted_at, updated_at, created_at, courseware_attempt_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   );
-  insertSurfaceAttempt.run('sa-1', 'surf-1', 'les-a', 'stu-a', 1, 0, 'graded', 60, 100, 4500, 4500, 4400);
+  // 与 ca-2 是「同一次作答」：迁移 085 用 courseware_attempt_id 显式关联。
+  // 关联后它归 Surface，不能再被课件侧算一遍（否则次数翻倍、且 ca-2 的 finished_at=5000
+  // 会把 Surface 的权威时刻 4500 顶掉）。
+  insertSurfaceAttempt.run('sa-1', 'surf-1', 'les-a', 'stu-a', 1, 0, 'graded', 60, 100, 4500, 4500, 4400, 'ca-2');
   // 教师预览：必须被显式排除（否则会顶掉最新一次并虚增次数）
-  insertSurfaceAttempt.run('sa-2', 'surf-1', 'les-a', 'stu-a', 2, 1, 'graded', 100, 100, 9000, 9000, 8900);
-  insertSurfaceAttempt.run('sa-3', 'surf-1', 'les-a', 'stu-x', 1, 0, 'submitted', 30, 100, 6000, 6000, 5900);
+  insertSurfaceAttempt.run('sa-2', 'surf-1', 'les-a', 'stu-a', 2, 1, 'graded', 100, 100, 9000, 9000, 8900, null);
+  insertSurfaceAttempt.run('sa-3', 'surf-1', 'les-a', 'stu-x', 1, 0, 'submitted', 30, 100, 6000, 6000, 5900, null);
   return db;
 }
 
@@ -349,20 +354,21 @@ describe('ProgressReadService', () => {
       expect(rows.map((row) => row.studentId)).toEqual(['stu-a', 'stu-b', 'stu-x']);
 
       const stuA = rows[0];
-      // 预览 sa-2（9000）不应出现在任何计数或最新一次里
+      // sa-1 与 ca-2 是同一次作答（courseware_attempt_id 关联）：只计一次，归 Surface。
+      // 预览 sa-2（9000）不应出现在任何计数或最新一次里。
       expect(stuA).toMatchObject({
         lessonId: 'les-a',
-        coursewareAttempts: 2,
-        surfaceAttempts: 1,
-        totalAttempts: 3,
-        bestScore: 88,
-        latestSource: 'courseware',
-        latestAttemptId: 'ca-2',
-        latestStatus: 'completed',
-        latestAt: 5000,
+        coursewareAttempts: 1, // 只剩未关联的 legacy ca-1
+        surfaceAttempts: 1, // 权威计数
+        totalAttempts: 2,
+        bestScore: 70, // legacy ca-1 的 70 与 sa-1 的 60 取大
+        latestSource: 'learning_surface',
+        latestAttemptId: 'sa-1',
+        latestStatus: 'graded',
+        latestScore: 60,
+        latestMaxScore: 100,
+        latestAt: 4500,
       });
-      // 课件侧没有分数（分数在 submission_result 里只算最高分）
-      expect(stuA.latestScore).toBeNull();
 
       const stuB = rows[1];
       expect(stuB).toMatchObject({
@@ -389,6 +395,58 @@ describe('ProgressReadService', () => {
         latestMaxScore: 100,
         latestAt: 6000,
       });
+    });
+
+    it('关联的课件作答不再参与「最新一次」竞选（课件侧时刻更晚也不行）', async () => {
+      // 夹具里 ca-2 的 finished_at=5000，比 sa-1 的 4500 更晚；若不去重，
+      // 最新一次会被课件侧顶掉，插件就拿不到 Surface 的权威状态与分数。
+      const [stuA] = await runWithLessonViewer(TEACHER_A, () => service.listLessonAttempts({ lessonId: 'les-a' }));
+      expect(stuA.latestAttemptId).toBe('sa-1');
+      expect(stuA.latestAt).toBe(4500);
+
+      // 删掉关联（模拟迁移 085 之前的历史数据）后，ca-2 退回 legacy，重新参与计数
+      db.prepare('UPDATE learning_surface_attempts SET courseware_attempt_id = NULL WHERE id = ?').run('sa-1');
+      const [after] = await runWithLessonViewer(TEACHER_A, () => service.listLessonAttempts({ lessonId: 'les-a' }));
+      expect(after).toMatchObject({
+        coursewareAttempts: 2,
+        surfaceAttempts: 1,
+        totalAttempts: 3,
+        latestSource: 'courseware',
+        latestAttemptId: 'ca-2',
+        latestAt: 5000,
+      });
+    });
+
+    it('Surface 只有 auto_score 时取 auto_score（与成绩链路口径一致）', async () => {
+      db.prepare(
+        `INSERT INTO learning_surface_attempts
+           (id, surface_id, lesson_id, student_id, attempt_no, is_preview, status, score, auto_score, max_score, submitted_at, updated_at, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).run('sa-4', 'surf-1', 'les-a', 'stu-b', 1, 0, 'submitted', null, 75, 100, 7000, 7000, 6900);
+
+      const rows = await runWithLessonViewer(TEACHER_A, () => service.listLessonAttempts({ lessonId: 'les-a' }));
+      const stuB = rows.find((row) => row.studentId === 'stu-b');
+      expect(stuB).toMatchObject({
+        coursewareAttempts: 1,
+        surfaceAttempts: 1,
+        totalAttempts: 2,
+        bestScore: 75,
+        latestSource: 'learning_surface',
+        latestAttemptId: 'sa-4',
+        latestScore: 75,
+        latestAt: 7000,
+      });
+    });
+
+    it('旧库缺 courseware_attempt_id 列时退回「两表各算一次」而不整段丢 Surface 数据', async () => {
+      db.exec('ALTER TABLE learning_surface_attempts DROP COLUMN courseware_attempt_id');
+      const legacyService = new ProgressReadService(db);
+
+      const [stuA] = await runWithLessonViewer(TEACHER_A, () =>
+        legacyService.listLessonAttempts({ lessonId: 'les-a' }),
+      );
+      // 无法判定关联关系：宁可多算也不静默丢数据（已在契约里写明）
+      expect(stuA).toMatchObject({ coursewareAttempts: 2, surfaceAttempts: 1, totalAttempts: 3 });
     });
 
     it('classId 收窄到该班学生，越权传别班 classId 被拒', async () => {

@@ -957,15 +957,23 @@ export interface ActivityProgressView {
  *
  * 契约 §5.4 的「聚合量 + 最新一次」：不返回 `state_json` / 答题正文，
  * 需要内容请走 `courseware_attempt` 的既有成绩入口。
+ *
+ * **口径：`learning_surface_attempts` 为权威，`courseware_attempt` 只补 legacy。**
+ * 已用 `courseware_attempt_id`（迁移 085）关联到 Surface 的课件作答不重复计数，
+ * 也不再参与「最新一次」竞选——否则同一份作答会被两张表各算一次，
+ * 并被课件侧的 `finished_at` 顶掉 Surface 的权威时刻。
  */
 export interface AttemptProgressView {
   lessonId: string;
   studentId: string;
-  /** 课件 attempt 次数（`courseware_attempt`，排除 teacher / guest 等哨兵身份） */
+  /**
+   * **legacy** 课件 attempt 次数（`courseware_attempt`）：只算没关联到 Surface 的历史作答，
+   * 并排除 teacher / guest 等哨兵身份。
+   */
   coursewareAttempts: number;
-  /** LearningSurface attempt 次数（`learning_surface_attempts`，排除 `is_preview = 1`） */
+  /** Surface attempt 次数（`learning_surface_attempts`，排除 `is_preview = 1`）—— 权威计数 */
   surfaceAttempts: number;
-  /** 两表合计次数 */
+  /** 两表合计次数（两集合互斥，不会重复计同一次作答） */
   totalAttempts: number;
   /** 最新一次来自哪张表；两表都没有记录时为 null */
   latestSource: 'courseware' | 'learning_surface' | null;
@@ -973,13 +981,13 @@ export interface AttemptProgressView {
   latestAttemptId: string | null;
   /** 最新一次的状态 */
   latestStatus: string | null;
-  /** 最新一次的得分（仅 LearningSurface 带分；未评分或无记录为 null） */
+  /** 最新一次的得分（Surface 侧 `COALESCE(score, auto_score)`；legacy 课件侧无分为 null） */
   latestScore: number | null;
   /** 最新一次的满分（同上） */
   latestMaxScore: number | null;
   /** 最新一次的发生时刻（毫秒） */
   latestAt: number | null;
-  /** 历史最高分（两表取大者；均未评分为 null） */
+  /** 历史最高分（Surface 权威分 ∪ legacy 课件分取大者；均未评分为 null） */
   bestScore: number | null;
 }
 

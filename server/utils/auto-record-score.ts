@@ -188,7 +188,7 @@ export function promoteAttemptToGrade(db: SqliteLike, attemptId: string, options
     assignmentId?: string;
     skipReason?: PromoteResult['reason'];
     lessonCompleted?: boolean;
-    /** 课节进度行的版本号，供事件侧与快照共用（见迁移 084） */
+    /** 课节进度行的版本号，供事件侧与快照共用（见迁移 087） */
     lessonRevision?: number;
   };
 

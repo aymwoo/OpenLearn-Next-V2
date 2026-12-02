@@ -45,7 +45,7 @@ type PanelStudent = {
   submission_json?: string | null;
   nudged_at?: number | null;
   nudge_count?: number;
-  /** 迁移 084 起的持久化版本号；面板接口 `SELECT *` 透出，未上报的补空行没有该列 */
+  /** 迁移 087 起的持久化版本号；面板接口 `SELECT *` 透出，未上报的补空行没有该列 */
   revision?: number | null;
 };
 

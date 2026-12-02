@@ -6,7 +6,7 @@
 >   socket 面已收敛（活动进度只投课节教师 + 班主任房间；课节进度收敛为本人 + 教师/班主任）；
 >   进度事件按 `dedupeKey` 做 1 秒窗口合并，单条载荷 > 8 KB 拒绝并告警。
 > - **只读服务（P2）**：`IProgressReadService`（`ctx.services.progressRead`）+ `progress:read` 能力，
->   `revision` 为持久化列（迁移 `084_progress_revision.sql`），写入路径与事件共用同一版本号。
+>   `revision` 为持久化列（迁移 `087_progress_revision.sql`），写入路径与事件共用同一版本号。
 > - **订阅门禁（P3）**：manifest 支持 `subscribes` 白名单；未声明（或未声明 `progress:read`）时订阅
 >   进度事件返回 `PROGRESS_SUBSCRIPTION_DENIED`；单插件进度事件回调 ≤ 50 次/秒，超限丢弃并告警。
 > - **槽位 props（P4）**：`xuean.activity.teacher` / `classroom.outline.page_action` /
@@ -246,15 +246,26 @@ interface AttemptProgressView {
 
 attempt 粒度的实现口径（`listLessonAttempts`）：
 
-- **逐生一行，不返回逐次记录**：`coursewareAttempts` / `surfaceAttempts` 为两表次数，
-  `bestScore` 取两表最高分的大者；`latest*` 是「两表里时刻最晚的那一次」，
-  时刻相同时以 Surface 为准（新模型优先）。不返回 `state_json` / 提交正文。
+- **权威来源是 `learning_surface_attempts`**：与成绩链路一致（!94 起 Surface attempt 是
+  作答与分数的单一真源，!96 起课件自动提交默认关闭，`courseware_attempt` 只有显式提交才会产生）。
+- **同一份作答只计一次**：迁移 085 用 `learning_surface_attempts.courseware_attempt_id` 显式关联，
+  已关联的课件作答归 Surface，**不再计入** `coursewareAttempts`、**也不参与**「最新一次」竞选——
+  否则同一次作答会被两张表各算一遍（`totalAttempts` 翻倍），且课件侧的 `finished_at` 可能晚于
+  Surface 的 `submitted_at`，把最新一次从权威来源顶回 legacy。
+  `coursewareAttempts` 的语义因此是「**未关联的 legacy 残留**」（历史数据 / 未接 Surface 的旧课件）。
+- **逐生一行，不返回逐次记录**：`bestScore` 取 Surface 权威分 ∪ legacy 课件分的大者；
+  Surface 侧得分统一用 `COALESCE(score, auto_score)`（与 `auto-record-score` 的
+  `loadSurfaceScoreOverride` 同口径），legacy 课件侧取 `submission_result.score`。
+  不返回 `state_json` / 提交正文。
 - **课节 ↔ 课件需要反查**：`courseware_attempt` 没有 `lesson_id`，宿主按
   「Surface 引用（`learning_surfaces.content_ref_json`）+ 旧 `html-applet` 元素 +
   学案首页块」三处 uuid 收口（与 `auto-record-score` 的补录口径一致），
   因此跨课节串分的旧缺陷不会复现在读取侧。
 - **预览显式排除**：课件侧排除 `student_id IN ('guest','teacher','teacher_preview','')`，
   Surface 侧排除 `is_preview = 1`。教师预览既不计次数，也不参与「最新一次」。
+- **旧库降级**：若 `learning_surface_attempts` 还没有 `courseware_attempt_id`（未跑 085）
+  或还没有 `auto_score`（未跑 072），宿主按列存在性降级——关联列缺失时退回「两表各算一次」
+  （宁可多算也不静默丢数据），列不存在时不再硬拼 SQL（否则报错会被吞成「Surface 数据整段消失」）。
 - **不提供 `sinceRevision`**：两张 attempt 表没有 `revision` 列，本期不做增量游标；
   插件按需轮询即可（attempt 数据量按课节收敛，且事件侧仍只有失效通知）。
 

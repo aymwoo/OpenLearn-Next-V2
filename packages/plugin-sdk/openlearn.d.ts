@@ -810,6 +810,32 @@ interface MyProgressView {
 }
 
 /**
+ * attempt 聚合只读视图（逐生一行，不含逐次记录与作答正文）。
+ *
+ * `learning_surface_attempts` 是权威来源；已用 `courseware_attempt_id` 关联到 Surface
+ * 的课件作答不重复计数，也不参与「最新一次」竞选。
+ */
+interface AttemptProgressView {
+  lessonId: string;
+  studentId: string;
+  /** **legacy** 课件 attempt 次数：只算未关联到 Surface 的历史作答 */
+  coursewareAttempts: number;
+  /** Surface attempt 次数（权威计数，已排除教师预览） */
+  surfaceAttempts: number;
+  /** 两表合计（两集合互斥，不重复计同一次作答） */
+  totalAttempts: number;
+  latestSource: 'courseware' | 'learning_surface' | null;
+  latestAttemptId: string | null;
+  latestStatus: string | null;
+  /** Surface 侧为 `COALESCE(score, auto_score)`，legacy 课件侧通常为 `null` */
+  latestScore: number | null;
+  latestMaxScore: number | null;
+  latestAt: number | null;
+  /** 历史最高分（Surface 权威分 ∪ legacy 课件分） */
+  bestScore: number | null;
+}
+
+/**
  * 进度只读服务。`list*` 需 `progress:read`（仅教师/管理员，逐生明细）；
  * `getMyProgress` 学生读本人，不需要声明能力。
  */
@@ -826,6 +852,11 @@ interface IProgressReadService {
     sinceRevision?: number;
   }): Promise<ActivityProgressView[]>;
   getMyProgress(input: { lessonId: string }): Promise<MyProgressView>;
+  /**
+   * attempt 粒度聚合（逐生一行）：次数 / 最高分 / 最新一次。
+   * 只给聚合量与最新一次，**不返回** `state_json` 与答题正文。
+   */
+  listLessonAttempts(input: { lessonId: string; classId?: string | null }): Promise<AttemptProgressView[]>;
 }
 
 /** 测评只读摘要。 */
@@ -2014,6 +2045,7 @@ export type {
   LessonProgressView,
   ActivityProgressView,
   MyProgressView,
+  AttemptProgressView,
   IProgressReadService,
   ClassroomReportSessionSummary,
   LessonReportSummary,

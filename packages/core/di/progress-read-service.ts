@@ -94,6 +94,9 @@ interface LatestAttemptRow {
 }
 
 export class ProgressReadService implements IProgressReadService {
+  /** 列存在性探测结果（旧库可能还没跑 072 / 085，按实例缓存避免每次查询都 PRAGMA）。 */
+  private readonly columnCache = new Map<string, boolean>();
+
   constructor(private readonly db: Database) {}
 
   async listLessonProgress(input: {
@@ -241,6 +244,15 @@ export class ProgressReadService implements IProgressReadService {
     };
   }
 
+  /**
+   * attempt 粒度聚合（逐生一行）。
+   *
+   * **权威来源是 `learning_surface_attempts`**：与提交链路同口径（Surface 为单一真源，
+   * 课件自动提交默认关闭）。已用 `courseware_attempt_id` 关联到 Surface 的课件作答
+   * 不重复计数，只作为 legacy 残留出现（未接 Surface 的旧课件 / 迁移 085 之前的历史数据）。
+   *
+   * 不返回逐次记录与 `state_json`——逐次必然带作答正文，与「只读、最小面」冲突。
+   */
   async listLessonAttempts(input: { lessonId: string; classId?: string | null }): Promise<AttemptProgressView[]> {
     const viewer = this.requireStaff();
     const lessonId = trimId(input?.lessonId);
@@ -272,11 +284,30 @@ export class ProgressReadService implements IProgressReadService {
       return view;
     };
 
+    // ── 权威来源：`learning_surface_attempts` ──
+    //
+    // !94 起 Surface attempt 是成绩与作答的单一真源，!96 起课件自动提交默认关闭；
+    // 「一次作答」可能同时留下 `courseware_attempt` 与 `learning_surface_attempts` 两行
+    // （迁移 085 用 `courseware_attempt_id` 显式关联）。若两表各算一遍，次数会翻倍、
+    // 最新一次还会被课件侧的 finished_at 顶掉 Surface 的权威时刻。
+    //
+    // 因此口径是：**已关联 Surface 的课件作答归 Surface**，课件侧只统计
+    // 「没有对应 Surface 作答」的 legacy 残留（历史数据 / 未接 Surface 的旧课件），
+    // 与 `auto-record-score.ts` 的 `loadSurfaceScoreOverride` 同向（有 Surface 用它，没有才回退）。
+    const surfaceLinked = this.hasColumn('learning_surface_attempts', 'courseware_attempt_id');
+    const surfaceScoreExpr = this.hasColumn('learning_surface_attempts', 'auto_score')
+      ? 'COALESCE(score, auto_score)'
+      : 'score';
+
     // 课件侧：`courseware_attempt` 没有 lesson_id，课节↔课件只能靠元素 / 学案块里的 uuid 反查。
     const coursewareUuids = this.resolveLessonCoursewareUuids(lessonId);
     if (coursewareUuids.length > 0) {
       const placeholders = coursewareUuids.map(() => '?').join(',');
-      const where = `cw.uuid IN (${placeholders}) AND a.student_id NOT IN ${COURSEWARE_SENTINEL_STUDENTS}`;
+      // 旧库没有关联列时无法去重：退回「两表各算一次」（宁可多算也不静默丢数据）。
+      const legacyOnlyClause = surfaceLinked
+        ? 'AND NOT EXISTS (SELECT 1 FROM learning_surface_attempts s WHERE s.courseware_attempt_id = a.id AND s.is_preview = 0)'
+        : '';
+      const where = `cw.uuid IN (${placeholders}) AND a.student_id NOT IN ${COURSEWARE_SENTINEL_STUDENTS} ${legacyOnlyClause}`;
       const aggRows = this.db
         .prepare(
           `SELECT a.student_id,
@@ -321,7 +352,7 @@ export class ProgressReadService implements IProgressReadService {
     try {
       const aggRows = this.db
         .prepare(
-          `SELECT student_id, COUNT(*) AS attempts, MAX(score) AS best_score
+          `SELECT student_id, COUNT(*) AS attempts, MAX(${surfaceScoreExpr}) AS best_score
              FROM learning_surface_attempts
             WHERE lesson_id = ? AND is_preview = 0
             GROUP BY student_id`,
@@ -336,7 +367,7 @@ export class ProgressReadService implements IProgressReadService {
       const latestRows = this.db
         .prepare(
           `WITH ranked AS (
-             SELECT student_id, id AS attempt_id, status, score, max_score,
+             SELECT student_id, id AS attempt_id, status, ${surfaceScoreExpr} AS score, max_score,
                     COALESCE(submitted_at, updated_at, created_at) AS ts,
                     ROW_NUMBER() OVER (
                       PARTITION BY student_id
@@ -349,7 +380,7 @@ export class ProgressReadService implements IProgressReadService {
              FROM ranked WHERE rn = 1`,
         )
         .all(lessonId) as LatestAttemptRow[];
-      // Surface 是新模型：与课件 attempt 时刻相同时以它为准（后写覆盖）。
+      // Surface 是权威：与 legacy 课件 attempt 时刻相同时以它为准（后写覆盖）。
       for (const row of latestRows) mergeLatestAttempt(ensure(row.student_id), 'learning_surface', row);
     } catch {
       // 迁移尚未执行的库没有该表：只给课件侧聚合，不整体失败
@@ -419,6 +450,26 @@ export class ProgressReadService implements IProgressReadService {
     }
 
     return Array.from(uuids);
+  }
+
+  /**
+   * 列是否存在：`learning_surface_attempts` 在旧库上可能还是 072 的形状（缺 `auto_score`）
+   * 或没跑过 085（缺 `courseware_attempt_id`）。SQL 里硬写不存在的列会抛错并被外层
+   * try/catch 吞掉，表现为「Surface 数据整段消失」——所以先探测再拼 SQL。
+   */
+  private hasColumn(table: string, column: string): boolean {
+    const key = `${table}.${column}`;
+    const cached = this.columnCache.get(key);
+    if (cached !== undefined) return cached;
+    let exists: boolean;
+    try {
+      const rows = this.db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name?: string }>;
+      exists = rows.some((row) => row?.name === column);
+    } catch {
+      exists = false;
+    }
+    this.columnCache.set(key, exists);
+    return exists;
   }
 
   private requireViewer(): LessonViewer {

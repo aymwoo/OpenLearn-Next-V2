@@ -1,3 +1,5 @@
+-- UP
+-- 087_progress_revision.sql
 -- 进度行版本号：只读服务（IProgressReadService）的 sinceRevision 增量对账依据。
 --
 -- 背景：进度事件（activity.progress_updated / student.progress_updated）带 revision，

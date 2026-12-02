@@ -602,6 +602,7 @@ export type {
   LessonProgressView,
   ActivityProgressView,
   MyProgressView,
+  AttemptProgressView,
   IProgressReadService,
   ClassroomReportSessionSummary,
   LessonReportSummary,

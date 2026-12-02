@@ -1126,7 +1126,7 @@ export function registerLessonActivitiesRoutes(ctx: ServerContext) {
     verified: boolean;
     actorRole: 'student' | 'teacher' | 'administrator';
     occurredAt: number;
-    /** 与本次写库同一版本号（见迁移 084），保证「事件 revision == 快照 revision」。 */
+    /** 与本次写库同一版本号（见迁移 087），保证「事件 revision == 快照 revision」。 */
     revision: number;
   }): void => {
     const subjectId = `xuean:${input.activityId}`;
