@@ -5,8 +5,9 @@ import { NotificationsDropdown } from '../NotificationsDropdown';
 import { PluginHostProvider } from '../../../plugin-host/plugin-host-context';
 import { FrontendPluginHost } from '../../../plugin-host/plugin-host';
 import { usePluginHostStore } from '../../../plugin-host/plugin-host-store';
+import type { NotificationItemSlotProps } from '../../../plugin-host/types';
 
-function createLazyComponent(Component: React.ComponentType<any>) {
+function createLazyComponent<P>(Component: React.ComponentType<P>) {
   const factory = () => Promise.resolve({ default: Component });
   (factory as unknown as { __isLazyFactory?: boolean }).__isLazyFactory = true;
   return factory;
@@ -22,8 +23,8 @@ describe('通知条目扩展槽（notification.item）', () => {
   });
 
   it('逐条渲染并只下发白名单字段', async () => {
-    const captured: any[] = [];
-    const DeliveryStatusPlugin = (props: any) => {
+    const captured: NotificationItemSlotProps[] = [];
+    const DeliveryStatusPlugin = (props: NotificationItemSlotProps) => {
       captured.push(props);
       return <span data-testid={`delivery-${props.notification.id}`}>已推送到家长端</span>;
     };
@@ -71,7 +72,7 @@ describe('通知条目扩展槽（notification.item）', () => {
       relatedId: 'asg_1',
       createdAt: 1712000000000,
     });
-    expect(captured[0].notification.teacherId).toBeUndefined();
+    expect(Object.keys(captured[0].notification)).toHaveLength(6);
     expect(captured[0].lang).toBe('zh');
   });
 });

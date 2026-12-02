@@ -260,6 +260,27 @@ ctx.services.ai.registerAIContextProvider?.('ext-quiz:progress', (lessonId) => {
 
 > 锚点槽位是开放命名空间，具体锚点 id 由宿主定义并公布，见 [`anchor-slots.md`](./anchor-slots.md)。
 
+### 1.1 槽位目录 API 与 props 契约（Issue IKZWW7 · P0-3）
+
+`GET /api/system/extension-points`（管理员）在原有健康字段之外返回 `catalog`：
+
+| 字段              | 说明                                                                                       |
+| :---------------- | :----------------------------------------------------------------------------------------- |
+| `total`           | 槽位总数（与 `ExtensionSlot` 联合类型一致）                                                |
+| `withPropsSchema` | 有 props 字段契约的槽位数                                                                  |
+| `domains`         | 槽位域列表（id 第一段，如 `classroom` / `gradebook`）                                      |
+| `declarativeKeys` | 非槽位的声明式 `contributes` 键（`palette.items` 等，**不能**按槽位注册）                  |
+| `slots[]`         | `{ id, domain, manifestDeclarable, since?, deprecated?, removedIn?, replacement?, props }` |
+
+`props` 形如 `{ propsType, extends?, fields: [{ name, type, optional, description? }] }`，
+由 `node scripts/generate-slot-contracts.mjs` 从 `src/plugin-host/types.ts` 的 `*SlotProps`
+接口生成（生成物：`packages/core/extension-registry/slot-contracts.generated.ts`）；
+没有 props 契约的槽位为 `null`。
+
+约定：给新槽位的 props 接口写 JSDoc `Props passed to <slot> extensions` —— 脚本靠这行注释完成
+「槽位 ↔ 接口」配对。改动 `types.ts` 后必须重新生成，`audit-tools/run.sh` 会以 `--check` 校验
+生成物是否最新。
+
 ### API 使用示例
 
 ```typescript

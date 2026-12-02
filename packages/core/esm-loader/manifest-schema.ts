@@ -1192,6 +1192,25 @@ const contributesSchema = z
  */
 export const CONTRIBUTES_SLOT_KEYS: ReadonlyArray<string> = Object.keys(contributesSchema.unwrap().shape);
 
+/**
+ * 非槽位的声明式 `contributes` 键（Issue IKZWW7 · P0-3）。
+ *
+ * 这些键在 manifest 里合法，但不对应 `src/plugin-host/types.ts` 的 `ExtensionSlot`，
+ * 也没有渲染调用点 —— 它们由各自领域消费（语言包 / 题型注册表 / 备课画板 / 视图路由等）。
+ * 槽位目录 API 依据本清单把它们与真正的 UI 槽位分开，避免第三方按槽位注册后界面空白。
+ */
+export const DECLARATIVE_CONTRIBUTES_KEYS: ReadonlyArray<string> = [
+  'locales',
+  'timeline.segments',
+  'palette.items',
+  'teacher.cockpit.widget',
+  'workspace.view',
+  'assessment.question_type',
+  'learning.surface',
+  'mode.pack',
+  'ai.persona.provider',
+];
+
 const deploySchema = z
   .object({
     script: z.string().min(1, { error: 'deploy.script 不能为空' }).optional(),

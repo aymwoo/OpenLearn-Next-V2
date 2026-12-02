@@ -5,11 +5,20 @@ import { SemesterGradeManager } from '../SemesterGradeManager';
 import { PluginHostProvider } from '../../plugin-host/plugin-host-context';
 import { FrontendPluginHost } from '../../plugin-host/plugin-host';
 import { usePluginHostStore } from '../../plugin-host/plugin-host-store';
+import type {
+  GradebookColumnAddonSlotProps,
+  GradebookToolbarActionSlotProps,
+  SemesterGradeRowView,
+} from '../../plugin-host/types';
 
-function createLazyComponent(Component: React.ComponentType<any>) {
+function createLazyComponent<P>(Component: React.ComponentType<P>) {
   const factory = () => Promise.resolve({ default: Component });
   (factory as unknown as { __isLazyFactory?: boolean }).__isLazyFactory = true;
   return factory;
+}
+
+function mockResponse(body: unknown): Response {
+  return { ok: true, json: async () => body } as unknown as Response;
 }
 
 const REPORT_ROW = {
@@ -27,6 +36,18 @@ const REPORT_ROW = {
   isArchived: false,
 };
 
+const SEMESTER_GRADE_ROW: SemesterGradeRowView = {
+  studentId: 'stu_1',
+  studentName: '张三',
+  studentNumber: 'S001',
+  attendanceScore: 90,
+  progressScore: 80,
+  assignmentScore: 85,
+  examScore: 88,
+  totalScore: 86,
+  gradeLevel: 'B',
+};
+
 describe('学期总评扩展槽（gradebook.*）', () => {
   const originalFetch = global.fetch;
 
@@ -34,9 +55,8 @@ describe('学期总评扩展槽（gradebook.*）', () => {
     usePluginHostStore.setState({ extensionPoints: new Map(), activePlugins: [] });
     global.fetch = vi.fn().mockImplementation((url: string) => {
       if (String(url).includes('/semester-grades')) {
-        return Promise.resolve({
-          ok: true,
-          json: async () => ({
+        return Promise.resolve(
+          mockResponse({
             success: true,
             students: [REPORT_ROW],
             weights: {
@@ -46,9 +66,9 @@ describe('学期总评扩展槽（gradebook.*）', () => {
               exam_weight: 0.25,
             },
           }),
-        } as any);
+        );
       }
-      return Promise.resolve({ ok: true, json: async () => ({ success: true, exams: [] }) } as any);
+      return Promise.resolve(mockResponse({ success: true, exams: [] }));
     });
   });
 
@@ -58,8 +78,8 @@ describe('学期总评扩展槽（gradebook.*）', () => {
   });
 
   it('渲染 gradebook.toolbar.action 并下发班级与权重上下文', async () => {
-    let captured: any = null;
-    const ToolbarPlugin = (props: any) => {
+    let captured: GradebookToolbarActionSlotProps | null = null;
+    const ToolbarPlugin = (props: GradebookToolbarActionSlotProps) => {
       captured = props;
       return <button data-testid="gradebook-toolbar-btn">导出教务格式</button>;
     };
@@ -77,11 +97,14 @@ describe('学期总评扩展槽（gradebook.*）', () => {
     );
 
     await waitFor(() => expect(screen.getByTestId('gradebook-toolbar-btn')).toBeTruthy());
-    expect(captured.classId).toBe('cls_1');
-    expect(captured.className).toBe('高一(1)班');
-    expect(captured.semesterName).toBe('2026年春季学期');
-    expect(captured.weights).toEqual({ attendance: 0.15, progress: 0.25, assignment: 0.35, exam: 0.25 });
-    expect(typeof captured.refresh).toBe('function');
+    expect(captured).toMatchObject({
+      classId: 'cls_1',
+      className: '高一(1)班',
+      semesterName: '2026年春季学期',
+      weights: { attendance: 0.15, progress: 0.25, assignment: 0.35, exam: 0.25 },
+      lang: 'zh',
+    });
+    expect(typeof captured?.refresh).toBe('function');
   });
 
   it('无贡献时不出扩展列，有贡献时逐行渲染 gradebook.column.addon', async () => {
@@ -96,9 +119,9 @@ describe('学期总评扩展槽（gradebook.*）', () => {
     expect(screen.queryByText('扩展列')).toBeNull();
     unmount();
 
-    let captured: any = null;
-    const ColumnPlugin = (props: any) => {
-      captured = props;
+    const captured: GradebookColumnAddonSlotProps[] = [];
+    const ColumnPlugin = (props: GradebookColumnAddonSlotProps) => {
+      captured.push(props);
       return <span data-testid={`gradebook-col-${props.row.studentId}`}>素养 {props.row.totalScore}</span>;
     };
     usePluginHostStore.getState().registerExtensionPoint('gradebook.column.addon', {
@@ -116,20 +139,8 @@ describe('学期总评扩展槽（gradebook.*）', () => {
 
     await waitFor(() => expect(screen.getByTestId('gradebook-col-stu_1')).toBeTruthy());
     expect(screen.getByText('扩展列')).toBeTruthy();
-    expect(captured.row).toEqual({
-      studentId: 'stu_1',
-      studentName: '张三',
-      studentNumber: 'S001',
-      attendanceScore: 90,
-      progressScore: 80,
-      assignmentScore: 85,
-      examScore: 88,
-      totalScore: 86,
-      gradeLevel: 'B',
-    });
+    expect(captured[0].row).toEqual(SEMESTER_GRADE_ROW);
     // 白名单投影：评语与档案状态不外泄
-    expect(captured.row.teacherEvaluation).toBeUndefined();
-    expect(captured.row.aiEvaluation).toBeUndefined();
-    expect(captured.row.isArchived).toBeUndefined();
+    expect(Object.keys(captured[0].row)).toHaveLength(9);
   });
 });
