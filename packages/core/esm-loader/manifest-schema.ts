@@ -889,6 +889,52 @@ const frontendSlotsShape = {
   'xuean.activity.student.addon': z.array(xueanActivityRendererSchema).optional(),
   'xuean.progress.summary': z.array(frontendSlotEntrySchema).optional(),
   'xuean.home.block': z.array(frontendSlotEntrySchema).optional(),
+  // ── Issue IKZWW7：宿主编译期已有、manifest 白名单漏登记的槽位 ──
+  // 这些槽位在 `src/plugin-host/types.ts` 的 ExtensionSlot 联合类型里已存在，
+  // 但没进本白名单 —— 后果是第三方声明时安装期不校验，且注册链在
+  // `assertSlotExists` 里被判为「未知 slot」：warn 模式只告警，
+  // OPENLEARN_EXTENSION_STRICT_SLOTS=strict 下直接抛错。
+  // 与既有前端槽位同样走宽松兜底（id 必填，其余字段透传）。
+  // 作业批改
+  'assignment.grade.toolbar.action': z.array(frontendSlotEntrySchema).optional(),
+  'assignment.grade.item.addon': z.array(frontendSlotEntrySchema).optional(),
+  'assignment.grade.rubric.addon': z.array(frontendSlotEntrySchema).optional(),
+  // 课堂主工作区 / 备课 / 大纲
+  'classroom.active_segment.main': z.array(frontendSlotEntrySchema).optional(),
+  'classroom.active_segment.student_main': z.array(frontendSlotEntrySchema).optional(),
+  'classroom.prep': z.array(frontendSlotEntrySchema).optional(),
+  'classroom.prep.addon': z.array(frontendSlotEntrySchema).optional(),
+  'classroom.outline': z.array(frontendSlotEntrySchema).optional(),
+  'classroom.outline.page_action': z.array(frontendSlotEntrySchema).optional(),
+  'classroom.outline.activity_action': z.array(frontendSlotEntrySchema).optional(),
+  // 互动课堂顶栏与课中高级弹窗
+  'classroom.toolbar.quick_action': z.array(frontendSlotEntrySchema).optional(),
+  'classroom.monitor.header_action': z.array(frontendSlotEntrySchema).optional(),
+  'classroom.submissions.toolbar': z.array(frontendSlotEntrySchema).optional(),
+  'classroom.top_performers.action': z.array(frontendSlotEntrySchema).optional(),
+  'classroom.showcase_diff.action': z.array(frontendSlotEntrySchema).optional(),
+  'classroom.macro_runner.action': z.array(frontendSlotEntrySchema).optional(),
+  'classroom.hardware_bridge.addon': z.array(frontendSlotEntrySchema).optional(),
+  'classroom.sessions.action': z.array(frontendSlotEntrySchema).optional(),
+  // 备课端环节与画板
+  'editor.palette_item': z.array(frontendSlotEntrySchema).optional(),
+  'editor.timeline_segment': z.array(frontendSlotEntrySchema).optional(),
+  'editor.segment.type_config': z.array(frontendSlotEntrySchema).optional(),
+  'editor.timeline.node_badge': z.array(frontendSlotEntrySchema).optional(),
+  // 学生端环节与学业对比
+  'student.segment.badge': z.array(frontendSlotEntrySchema).optional(),
+  'student.segment.gate_fallback': z.array(frontendSlotEntrySchema).optional(),
+  'student.academic_year.metric_card': z.array(frontendSlotEntrySchema).optional(),
+  // 课表与课程向导
+  'timetable.import.source': z.array(frontendSlotEntrySchema).optional(),
+  'timetable.entry.action': z.array(frontendSlotEntrySchema).optional(),
+  'course.wizard.quick_apply': z.array(frontendSlotEntrySchema).optional(),
+  // 全局壳层
+  'header.async_task.item': z.array(frontendSlotEntrySchema).optional(),
+  // 学案教师端实时视图（按 activityType 分发，与 editor / student 同一渲染器形状）
+  'xuean.activity.teacher': z.array(xueanActivityRendererSchema).optional(),
+  // 互评
+  'peer_review.work.preview': z.array(frontendSlotEntrySchema).optional(),
 } as const;
 
 export const pluginLocalesSchema = z
