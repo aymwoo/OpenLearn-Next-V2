@@ -1083,6 +1083,10 @@ function wrapProgressReadService(
       assert('listActivityProgress');
       return service.listActivityProgress(input);
     }),
+    listLessonAttempts: safe(async (input: Parameters<IProgressReadService['listLessonAttempts']>[0]) => {
+      assert('listLessonAttempts');
+      return service.listLessonAttempts(input);
+    }),
     getMyProgress: safe(async (input: Parameters<IProgressReadService['getMyProgress']>[0]) => {
       return service.getMyProgress(input);
     }),

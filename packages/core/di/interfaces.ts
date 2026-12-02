@@ -952,6 +952,37 @@ export interface ActivityProgressView {
   revision: number;
 }
 
+/**
+ * attempt 聚合只读视图（P5，逐生一行）。
+ *
+ * 契约 §5.4 的「聚合量 + 最新一次」：不返回 `state_json` / 答题正文，
+ * 需要内容请走 `courseware_attempt` 的既有成绩入口。
+ */
+export interface AttemptProgressView {
+  lessonId: string;
+  studentId: string;
+  /** 课件 attempt 次数（`courseware_attempt`，排除 teacher / guest 等哨兵身份） */
+  coursewareAttempts: number;
+  /** LearningSurface attempt 次数（`learning_surface_attempts`，排除 `is_preview = 1`） */
+  surfaceAttempts: number;
+  /** 两表合计次数 */
+  totalAttempts: number;
+  /** 最新一次来自哪张表；两表都没有记录时为 null */
+  latestSource: 'courseware' | 'learning_surface' | null;
+  /** 最新一次的 attempt id（插件可据此跳详情，不含作答内容） */
+  latestAttemptId: string | null;
+  /** 最新一次的状态 */
+  latestStatus: string | null;
+  /** 最新一次的得分（仅 LearningSurface 带分；未评分或无记录为 null） */
+  latestScore: number | null;
+  /** 最新一次的满分（同上） */
+  latestMaxScore: number | null;
+  /** 最新一次的发生时刻（毫秒） */
+  latestAt: number | null;
+  /** 历史最高分（两表取大者；均未评分为 null） */
+  bestScore: number | null;
+}
+
 /** 学生本人的进度汇总视图。 */
 export interface MyProgressView {
   lessonId: string;
@@ -993,6 +1024,13 @@ export interface IProgressReadService {
 
   /** 任意登录角色：本人进度（学生上下文只允许此方法） */
   getMyProgress(input: { lessonId: string }): Promise<MyProgressView>;
+
+  /**
+   * 教师/管理员：某课节的 attempt 聚合（逐生一行，含「聚合量 + 最新一次」）。
+   * 预览一律排除（`is_preview = 1`、课件侧的 teacher / guest 占位身份）；
+   * attempt 表没有 `revision` 列，因此不提供 `sinceRevision` 增量。
+   */
+  listLessonAttempts(input: { lessonId: string; classId?: string | null }): Promise<AttemptProgressView[]>;
 }
 
 export const IProgressReadServiceToken = new Token<IProgressReadService>('@openlearn/core:IProgressReadService');

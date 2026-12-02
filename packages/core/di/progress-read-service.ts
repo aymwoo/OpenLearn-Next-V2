@@ -14,7 +14,13 @@
  * 可见性：只统计 `visible = 1` 且已到 `release_at` 的活动，与学案学生端同一口径。
  */
 import type { Database } from 'better-sqlite3';
-import type { ActivityProgressView, IProgressReadService, LessonProgressView, MyProgressView } from './interfaces.js';
+import type {
+  ActivityProgressView,
+  AttemptProgressView,
+  IProgressReadService,
+  LessonProgressView,
+  MyProgressView,
+} from './interfaces.js';
 import { canSeeLesson } from './lesson-visibility.js';
 import { currentLessonViewer, normalizeViewerRole, studentIdFromViewer, type LessonViewer } from './lesson-viewer.js';
 
@@ -67,6 +73,24 @@ interface MyActivityRow {
   progress_percent: number | null;
   verified: number | null;
   score: number | null;
+}
+
+/** `courseware_attempt` 侧的哨兵身份：教师预览 / 游客试玩不算学生作答。 */
+const COURSEWARE_SENTINEL_STUDENTS = "('guest','teacher','teacher_preview','')";
+
+interface AttemptAggRow {
+  student_id: string;
+  attempts: number | null;
+  best_score: number | null;
+}
+
+interface LatestAttemptRow {
+  student_id: string;
+  attempt_id: string;
+  status: string | null;
+  score: number | null;
+  max_score: number | null;
+  ts: number | null;
 }
 
 export class ProgressReadService implements IProgressReadService {
@@ -217,6 +241,186 @@ export class ProgressReadService implements IProgressReadService {
     };
   }
 
+  async listLessonAttempts(input: { lessonId: string; classId?: string | null }): Promise<AttemptProgressView[]> {
+    const viewer = this.requireStaff();
+    const lessonId = trimId(input?.lessonId);
+    if (!lessonId) return [];
+    const classId = trimId(input?.classId);
+
+    if (classId) this.assertClassOwned(viewer, classId);
+    this.assertLessonVisible(viewer, lessonId);
+
+    const merged = new Map<string, AttemptProgressView>();
+    const ensure = (studentId: string): AttemptProgressView => {
+      const existing = merged.get(studentId);
+      if (existing) return existing;
+      const view: AttemptProgressView = {
+        lessonId,
+        studentId,
+        coursewareAttempts: 0,
+        surfaceAttempts: 0,
+        totalAttempts: 0,
+        latestSource: null,
+        latestAttemptId: null,
+        latestStatus: null,
+        latestScore: null,
+        latestMaxScore: null,
+        latestAt: null,
+        bestScore: null,
+      };
+      merged.set(studentId, view);
+      return view;
+    };
+
+    // 课件侧：`courseware_attempt` 没有 lesson_id，课节↔课件只能靠元素 / 学案块里的 uuid 反查。
+    const coursewareUuids = this.resolveLessonCoursewareUuids(lessonId);
+    if (coursewareUuids.length > 0) {
+      const placeholders = coursewareUuids.map(() => '?').join(',');
+      const where = `cw.uuid IN (${placeholders}) AND a.student_id NOT IN ${COURSEWARE_SENTINEL_STUDENTS}`;
+      const aggRows = this.db
+        .prepare(
+          `SELECT a.student_id,
+                  COUNT(DISTINCT a.id) AS attempts,
+                  MAX(r.score) AS best_score
+             FROM courseware_attempt a
+             JOIN courseware cw ON cw.id = a.courseware_id
+             LEFT JOIN submission_result r ON r.attempt_id = a.id
+            WHERE ${where}
+            GROUP BY a.student_id`,
+        )
+        .all(...coursewareUuids) as AttemptAggRow[];
+      for (const row of aggRows) {
+        const view = ensure(row.student_id);
+        view.coursewareAttempts = Number(row.attempts) || 0;
+        view.bestScore = maxScore(view.bestScore, row.best_score);
+      }
+
+      const latestRows = this.db
+        .prepare(
+          `WITH ranked AS (
+             SELECT a.student_id,
+                    a.id AS attempt_id,
+                    a.status,
+                    COALESCE(a.finished_at, a.started_at) AS ts,
+                    ROW_NUMBER() OVER (
+                      PARTITION BY a.student_id
+                      ORDER BY COALESCE(a.finished_at, a.started_at) DESC, a.id DESC
+                    ) AS rn
+               FROM courseware_attempt a
+               JOIN courseware cw ON cw.id = a.courseware_id
+              WHERE ${where}
+           )
+           SELECT student_id, attempt_id, status, NULL AS score, NULL AS max_score, ts
+             FROM ranked WHERE rn = 1`,
+        )
+        .all(...coursewareUuids) as LatestAttemptRow[];
+      for (const row of latestRows) mergeLatestAttempt(ensure(row.student_id), 'courseware', row);
+    }
+
+    // Surface 侧：`learning_surface_attempts.lesson_id` 是直接列，预览必须显式排除。
+    try {
+      const aggRows = this.db
+        .prepare(
+          `SELECT student_id, COUNT(*) AS attempts, MAX(score) AS best_score
+             FROM learning_surface_attempts
+            WHERE lesson_id = ? AND is_preview = 0
+            GROUP BY student_id`,
+        )
+        .all(lessonId) as AttemptAggRow[];
+      for (const row of aggRows) {
+        const view = ensure(row.student_id);
+        view.surfaceAttempts = Number(row.attempts) || 0;
+        view.bestScore = maxScore(view.bestScore, row.best_score);
+      }
+
+      const latestRows = this.db
+        .prepare(
+          `WITH ranked AS (
+             SELECT student_id, id AS attempt_id, status, score, max_score,
+                    COALESCE(submitted_at, updated_at, created_at) AS ts,
+                    ROW_NUMBER() OVER (
+                      PARTITION BY student_id
+                      ORDER BY COALESCE(submitted_at, updated_at, created_at) DESC, id DESC
+                    ) AS rn
+               FROM learning_surface_attempts
+              WHERE lesson_id = ? AND is_preview = 0
+           )
+           SELECT student_id, attempt_id, status, score, max_score, ts
+             FROM ranked WHERE rn = 1`,
+        )
+        .all(lessonId) as LatestAttemptRow[];
+      // Surface 是新模型：与课件 attempt 时刻相同时以它为准（后写覆盖）。
+      for (const row of latestRows) mergeLatestAttempt(ensure(row.student_id), 'learning_surface', row);
+    } catch {
+      // 迁移尚未执行的库没有该表：只给课件侧聚合，不整体失败
+    }
+
+    let allowed: Set<string> | null = null;
+    if (classId) {
+      const rows = this.db.prepare('SELECT student_id FROM class_students WHERE class_id = ?').all(classId) as Array<{
+        student_id: string;
+      }>;
+      allowed = new Set(rows.map((row) => row.student_id));
+    }
+
+    return [...merged.values()]
+      .filter((view) => !allowed || allowed.has(view.studentId))
+      .map((view) => ({ ...view, totalAttempts: view.coursewareAttempts + view.surfaceAttempts }))
+      .sort((a, b) => a.studentId.localeCompare(b.studentId));
+  }
+
+  /**
+   * 收集课节真实关联的课件 UUID：Surface 引用、旧 `html-applet` 元素、学案首页块。
+   *
+   * 与 `server/utils/auto-record-score.ts` 的 `collectLessonCoursewareUuids` 同口径，
+   * 但内核层不能反向依赖 `server/`（分层审计不允许），因此在这里独立实现一份；
+   * 两处若调整关联口径需同步修改。
+   */
+  private resolveLessonCoursewareUuids(lessonId: string): string[] {
+    const uuids = new Set<string>();
+    const add = (value: unknown) => {
+      if (typeof value === 'string' && value.trim()) uuids.add(value.trim());
+    };
+
+    try {
+      const rows = this.db
+        .prepare('SELECT content_ref_json FROM learning_surfaces WHERE lesson_id = ? AND deleted_at IS NULL')
+        .all(lessonId) as Array<{ content_ref_json: string | null }>;
+      for (const row of rows) {
+        const ref = parseSurfaceCoursewareRef(row.content_ref_json);
+        if (ref) add(ref);
+      }
+    } catch {
+      // 表或列缺失（旧库）时降级到元素路径
+    }
+
+    try {
+      const rows = this.db
+        .prepare("SELECT data FROM whiteboard_elements WHERE lesson_id = ? AND type = 'html-applet'")
+        .all(lessonId) as Array<{ data: string | null }>;
+      for (const row of rows) {
+        const parsed = safeParseObject(row.data);
+        add(parsed?.coursewareUuid ?? parsed?.uuid);
+      }
+    } catch {
+      // 忽略损坏的旧元素
+    }
+
+    try {
+      const rows = this.db
+        .prepare('SELECT content_json FROM lesson_activity_blocks WHERE lesson_id = ?')
+        .all(lessonId) as Array<{ content_json: string | null }>;
+      for (const row of rows) {
+        const parsed = safeParseObject(row.content_json);
+        add(parsed?.coursewareUuid);
+      }
+    } catch {
+      // 忽略损坏的学案块
+    }
+
+    return Array.from(uuids);
+  }
+
   private requireViewer(): LessonViewer {
     const viewer = currentLessonViewer();
     if (!viewer) throw new ProgressReadAccessError('no_viewer');
@@ -284,6 +488,53 @@ function toActivityProgressView(row: ActivityProgressRow): ActivityProgressView 
 
 function trimId(value: unknown): string {
   return typeof value === 'string' ? value.trim() : '';
+}
+
+/** 取两者中较大的分数；`null` 表示「还没评分」，不与 0 混淆。 */
+function maxScore(current: number | null, incoming: number | null | undefined): number | null {
+  if (incoming === null || incoming === undefined) return current;
+  const num = Number(incoming);
+  if (!Number.isFinite(num)) return current;
+  return current === null ? num : Math.max(current, num);
+}
+
+/** 跨两张 attempt 表取「最新一次」：时刻更晚才覆盖，相同时后写（Surface）优先。 */
+function mergeLatestAttempt(
+  view: AttemptProgressView,
+  source: 'courseware' | 'learning_surface',
+  row: LatestAttemptRow,
+): void {
+  const ts = Number(row.ts) || 0;
+  if (view.latestAt !== null && view.latestAt > ts) return;
+  view.latestSource = source;
+  view.latestAttemptId = row.attempt_id;
+  view.latestStatus = row.status ?? null;
+  view.latestScore = row.score === null || row.score === undefined ? null : Number(row.score);
+  view.latestMaxScore = row.max_score === null || row.max_score === undefined ? null : Number(row.max_score);
+  view.latestAt = ts > 0 ? ts : null;
+}
+
+/** `learning_surfaces.content_ref_json` 里的课件引用：`{ rendererId: 'html_courseware', source: { kind, id } }`。 */
+function parseSurfaceCoursewareRef(contentRefJson: string | null): string | null {
+  const parsed = safeParseObject(contentRefJson) as {
+    rendererId?: string;
+    source?: { kind?: string; id?: string };
+  } | null;
+  if (!parsed) return null;
+  if (parsed.rendererId !== 'html_courseware') return null;
+  if (parsed.source?.kind !== 'courseware') return null;
+  return typeof parsed.source.id === 'string' && parsed.source.id ? parsed.source.id : null;
+}
+
+/** 旧数据里 `data` / `content_json` 可能是空串或非 JSON，损坏一律当空对象。 */
+function safeParseObject(raw: string | null | undefined): Record<string, unknown> | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
 }
 
 /** 入参允许带 `xuean:` 前缀（与视图输出同一命名空间），查库前统一剥掉。 */

@@ -45,6 +45,33 @@ function createDb(): Database.Database {
       revision INTEGER NOT NULL DEFAULT 0,
       PRIMARY KEY (activity_id, student_id)
     );
+    CREATE TABLE courseware (id TEXT PRIMARY KEY, uuid TEXT, name TEXT);
+    CREATE TABLE courseware_attempt (
+      id TEXT PRIMARY KEY,
+      courseware_id TEXT NOT NULL,
+      student_id TEXT NOT NULL,
+      started_at INTEGER,
+      finished_at INTEGER,
+      status TEXT
+    );
+    CREATE TABLE submission_result (id TEXT PRIMARY KEY, attempt_id TEXT, score INTEGER, completion REAL);
+    CREATE TABLE learning_surfaces (id TEXT PRIMARY KEY, lesson_id TEXT, content_ref_json TEXT, deleted_at INTEGER);
+    CREATE TABLE learning_surface_attempts (
+      id TEXT PRIMARY KEY,
+      surface_id TEXT NOT NULL,
+      lesson_id TEXT NOT NULL,
+      student_id TEXT NOT NULL,
+      attempt_no INTEGER,
+      is_preview INTEGER NOT NULL DEFAULT 0,
+      status TEXT,
+      score INTEGER,
+      max_score INTEGER,
+      submitted_at INTEGER,
+      updated_at INTEGER,
+      created_at INTEGER
+    );
+    CREATE TABLE whiteboard_elements (id TEXT PRIMARY KEY, lesson_id TEXT, type TEXT, data TEXT);
+    CREATE TABLE lesson_activity_blocks (id TEXT PRIMARY KEY, lesson_id TEXT, content_json TEXT);
   `);
 
   // 两个班：cls-a 归 teacher-a，cls-b 归 teacher-b；课节 les-a 同属两个班。
@@ -117,6 +144,55 @@ function createDb(): Database.Database {
        (activity_id, student_id, status, progress_percent, verified, score, graded_at, last_activity_at, revision)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run('act-hidden', 'stu-a', 'submitted', 100, 0, null, null, 2600, 800);
+
+  // ── attempt 关联：课节 ↔ 课件靠白板元素 / Surface 引用里的 uuid 反查 ──
+  db.prepare('INSERT INTO courseware (id, uuid, name) VALUES (?, ?, ?)').run('cw-1', 'uuid-cw-1', '课件一');
+  db.prepare('INSERT INTO courseware (id, uuid, name) VALUES (?, ?, ?)').run('cw-2', 'uuid-cw-2', '课件二');
+  db.prepare('INSERT INTO whiteboard_elements (id, lesson_id, type, data) VALUES (?, ?, ?, ?)').run(
+    'we-1',
+    'les-a',
+    'html-applet',
+    JSON.stringify({ coursewareUuid: 'uuid-cw-1' }),
+  );
+  db.prepare('INSERT INTO whiteboard_elements (id, lesson_id, type, data) VALUES (?, ?, ?, ?)').run(
+    'we-2',
+    'les-b',
+    'html-applet',
+    JSON.stringify({ coursewareUuid: 'uuid-cw-2' }),
+  );
+
+  const insertAttempt = db.prepare(
+    'INSERT INTO courseware_attempt (id, courseware_id, student_id, started_at, finished_at, status) VALUES (?, ?, ?, ?, ?, ?)',
+  );
+  insertAttempt.run('ca-1', 'cw-1', 'stu-a', 1000, 2000, 'completed');
+  insertAttempt.run('ca-2', 'cw-1', 'stu-a', 3000, 5000, 'completed');
+  // 教师预览 / 游客试玩是哨兵身份，不参与学生统计
+  insertAttempt.run('ca-3', 'cw-1', 'teacher', 3500, 3600, 'completed');
+  insertAttempt.run('ca-4', 'cw-1', 'stu-b', 4000, null, 'started');
+  // 别的课节的课件作答，不得串到 les-a
+  insertAttempt.run('ca-5', 'cw-2', 'stu-x', 4100, 4200, 'completed');
+  db.prepare('INSERT INTO submission_result (id, attempt_id, score, completion) VALUES (?, ?, ?, ?)').run(
+    'sr-1',
+    'ca-1',
+    70,
+    1,
+  );
+  db.prepare('INSERT INTO submission_result (id, attempt_id, score, completion) VALUES (?, ?, ?, ?)').run(
+    'sr-2',
+    'ca-2',
+    88,
+    1,
+  );
+
+  const insertSurfaceAttempt = db.prepare(
+    `INSERT INTO learning_surface_attempts
+       (id, surface_id, lesson_id, student_id, attempt_no, is_preview, status, score, max_score, submitted_at, updated_at, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  );
+  insertSurfaceAttempt.run('sa-1', 'surf-1', 'les-a', 'stu-a', 1, 0, 'graded', 60, 100, 4500, 4500, 4400);
+  // 教师预览：必须被显式排除（否则会顶掉最新一次并虚增次数）
+  insertSurfaceAttempt.run('sa-2', 'surf-1', 'les-a', 'stu-a', 2, 1, 'graded', 100, 100, 9000, 9000, 8900);
+  insertSurfaceAttempt.run('sa-3', 'surf-1', 'les-a', 'stu-x', 1, 0, 'submitted', 30, 100, 6000, 6000, 5900);
   return db;
 }
 
@@ -265,5 +341,84 @@ describe('ProgressReadService', () => {
     await expect(
       runWithLessonViewer(STUDENT_A, () => service.getMyProgress({ lessonId: 'les-b' })),
     ).rejects.toMatchObject({ reason: 'forbidden' });
+  });
+
+  describe('listLessonAttempts（P5 attempt 聚合）', () => {
+    it('逐生给出次数、最高分与最新一次，且显式排除教师预览', async () => {
+      const rows = await runWithLessonViewer(TEACHER_A, () => service.listLessonAttempts({ lessonId: 'les-a' }));
+      expect(rows.map((row) => row.studentId)).toEqual(['stu-a', 'stu-b', 'stu-x']);
+
+      const stuA = rows[0];
+      // 预览 sa-2（9000）不应出现在任何计数或最新一次里
+      expect(stuA).toMatchObject({
+        lessonId: 'les-a',
+        coursewareAttempts: 2,
+        surfaceAttempts: 1,
+        totalAttempts: 3,
+        bestScore: 88,
+        latestSource: 'courseware',
+        latestAttemptId: 'ca-2',
+        latestStatus: 'completed',
+        latestAt: 5000,
+      });
+      // 课件侧没有分数（分数在 submission_result 里只算最高分）
+      expect(stuA.latestScore).toBeNull();
+
+      const stuB = rows[1];
+      expect(stuB).toMatchObject({
+        coursewareAttempts: 1,
+        surfaceAttempts: 0,
+        totalAttempts: 1,
+        bestScore: null,
+        latestSource: 'courseware',
+        latestAttemptId: 'ca-4',
+        latestStatus: 'started',
+        latestAt: 4000,
+      });
+
+      const stuX = rows[2];
+      // 只算 Surface 侧：ca-5 属于别的课节
+      expect(stuX).toMatchObject({
+        coursewareAttempts: 0,
+        surfaceAttempts: 1,
+        totalAttempts: 1,
+        bestScore: 30,
+        latestSource: 'learning_surface',
+        latestAttemptId: 'sa-3',
+        latestScore: 30,
+        latestMaxScore: 100,
+        latestAt: 6000,
+      });
+    });
+
+    it('classId 收窄到该班学生，越权传别班 classId 被拒', async () => {
+      const rows = await runWithLessonViewer(TEACHER_A, () =>
+        service.listLessonAttempts({ lessonId: 'les-a', classId: 'cls-a' }),
+      );
+      expect(rows.map((row) => row.studentId)).toEqual(['stu-a', 'stu-b']);
+
+      await expect(
+        runWithLessonViewer(TEACHER_A, () => service.listLessonAttempts({ lessonId: 'les-a', classId: 'cls-b' })),
+      ).rejects.toMatchObject({ reason: 'forbidden' });
+    });
+
+    it('学生调用 403，看不到的课节也 403', async () => {
+      await expect(
+        runWithLessonViewer(STUDENT_A, () => service.listLessonAttempts({ lessonId: 'les-a' })),
+      ).rejects.toMatchObject({ code: 'PROGRESS_READ_FORBIDDEN', reason: 'not_staff' });
+
+      await expect(
+        runWithLessonViewer(TEACHER_A, () => service.listLessonAttempts({ lessonId: 'les-b' })),
+      ).rejects.toMatchObject({ reason: 'forbidden' });
+    });
+
+    it('课节没有任何 attempt 时返回空数组（不伪造零值行）', async () => {
+      const rows = await runWithLessonViewer(ADMIN, () => service.listLessonAttempts({ lessonId: 'les-b' }));
+      // les-b 只有 stu-x 的 ca-5 一次课件作答（同一 uuid 反查命中）
+      expect(rows.map((row) => `${row.studentId}:${row.totalAttempts}`)).toEqual(['stu-x:1']);
+      db.prepare('DELETE FROM whiteboard_elements WHERE lesson_id = ?').run('les-b');
+      const after = await runWithLessonViewer(ADMIN, () => service.listLessonAttempts({ lessonId: 'les-b' }));
+      expect(after).toEqual([]);
+    });
   });
 });

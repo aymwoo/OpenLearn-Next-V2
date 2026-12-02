@@ -1,6 +1,6 @@
 # Progress Extension Contract（进度链路插件扩展契约）
 
-> **状态：已落地（P0–P4）**
+> **状态：已落地（P0–P5）**
 >
 > - **事件契约（P0/P1/P3）**：`activity.progress_updated` / `student.progress_updated` 带统一信封；
 >   socket 面已收敛（活动进度只投课节教师 + 班主任房间；课节进度收敛为本人 + 教师/班主任）；
@@ -11,6 +11,9 @@
 >   进度事件返回 `PROGRESS_SUBSCRIPTION_DENIED`；单插件进度事件回调 ≤ 50 次/秒，超限丢弃并告警。
 > - **槽位 props（P4）**：`xuean.activity.teacher` / `classroom.outline.page_action` /
 >   `student.segment.badge` 三个既有槽位补齐可空进度 props（见 §7），不新增槽位。
+> - **attempt 粒度（P5）**：`IProgressReadService.listLessonAttempts` 开放
+>   `courseware_attempt` / `learning_surface_attempts` 的**聚合量与最新一次**
+>   （逐次记录与答题正文仍不开放），教师预览在第 5 步显式排除。
 > - **仍未落地**：§4.5 的**写库侧**去抖（当前每次上报都落库并各自取版本号，只在事件侧合并）。
 >
 > 本文定义第三方插件在「学生课堂进度采集 → 教师端同步」链路上可用的扩展能力。
@@ -157,6 +160,9 @@ export interface IProgressReadService {
 
   /** 任意登录角色：本人进度（学生上下文只允许此方法） */
   getMyProgress(input: { lessonId: string }): Promise<MyProgressView>;
+
+  /** 教师/管理员：某课节的 attempt 聚合（逐生一行，只给聚合量与最新一次） */
+  listLessonAttempts(input: { lessonId: string; classId?: string | null }): Promise<AttemptProgressView[]>;
 }
 ```
 
@@ -199,6 +205,21 @@ interface MyProgressView {
     score: number | null;
   }>;
 }
+
+interface AttemptProgressView {
+  lessonId: string;
+  studentId: string;
+  coursewareAttempts: number; // 排除 teacher / guest 等哨兵身份
+  surfaceAttempts: number; // 排除 is_preview = 1
+  totalAttempts: number;
+  latestSource: 'courseware' | 'learning_surface' | null;
+  latestAttemptId: string | null;
+  latestStatus: string | null;
+  latestScore: number | null; // 只有 Surface 带分
+  latestMaxScore: number | null;
+  latestAt: number | null;
+  bestScore: number | null; // 两表取大者
+}
 ```
 
 ### 5.3 可见性与鉴权
@@ -210,18 +231,32 @@ interface MyProgressView {
 - 传 `classId` 时还要校验**该班归属**：同一课节常被多个班共用，只按 `classId` 过滤会让
   教师读到别人班级的逐生进度。
 - 只返回 `visible = 1` 且已到 `release_at` 的活动，与学案学生端口径一致。
-- 教师预览（`is_preview = 1`）不计入任何统计视图。当前视图只读课节 / 活动两张进度表，
-  不读 `learning_surface_attempts`，因此预览天然被排除；attempt 粒度开放时必须在
-  SQL 层显式排除 `is_preview = 1`。
+- 教师预览（`is_preview = 1`）不计入任何统计视图。课节 / 活动两张进度表本身没有预览行，
+  天然被排除；attempt 粒度（`listLessonAttempts`）在 SQL 层显式排除 `is_preview = 1`
+  与课件侧的 `teacher` / `guest` 占位身份，见 §5.4。
 
 ### 5.4 粒度
 
-| 粒度                                                          | 本期       | 说明                              |
-| ------------------------------------------------------------- | ---------- | --------------------------------- |
-| 课节（`student_lesson_progress`）                             | 开放       | 百分比 + 完成态 + 验证态          |
-| 学案活动（`activity_progress`）                               | 开放       | 状态 + 百分比 + 得分              |
-| attempt（`courseware_attempt` / `learning_surface_attempts`） | 待开放     | 计划只给聚合量与最新一次          |
-| 环节（`segment_visits`）                                      | **不开放** | `completed_segments` 无独立生产方 |
+| 粒度                                                          | 本期   | 说明                                                                         |
+| ------------------------------------------------------------- | ------ | ---------------------------------------------------------------------------- |
+| 课节（`student_lesson_progress`）                             | 开放   | 百分比 + 完成态 + 验证态                                                     |
+| 学案活动（`activity_progress`）                               | 开放   | 状态 + 百分比 + 得分                                                         |
+| attempt（`courseware_attempt` / `learning_surface_attempts`） | 开放   | 只给聚合量（次数 / 最高分）+ 最新一次（来源 / 状态 / 得分 / 时刻），不含正文 |
+| 环节（`segment_visits`）                                      | 不开放 | `completed_segments` 无独立生产方                                            |
+
+attempt 粒度的实现口径（`listLessonAttempts`）：
+
+- **逐生一行，不返回逐次记录**：`coursewareAttempts` / `surfaceAttempts` 为两表次数，
+  `bestScore` 取两表最高分的大者；`latest*` 是「两表里时刻最晚的那一次」，
+  时刻相同时以 Surface 为准（新模型优先）。不返回 `state_json` / 提交正文。
+- **课节 ↔ 课件需要反查**：`courseware_attempt` 没有 `lesson_id`，宿主按
+  「Surface 引用（`learning_surfaces.content_ref_json`）+ 旧 `html-applet` 元素 +
+  学案首页块」三处 uuid 收口（与 `auto-record-score` 的补录口径一致），
+  因此跨课节串分的旧缺陷不会复现在读取侧。
+- **预览显式排除**：课件侧排除 `student_id IN ('guest','teacher','teacher_preview','')`，
+  Surface 侧排除 `is_preview = 1`。教师预览既不计次数，也不参与「最新一次」。
+- **不提供 `sinceRevision`**：两张 attempt 表没有 `revision` 列，本期不做增量游标；
+  插件按需轮询即可（attempt 数据量按课节收敛，且事件侧仍只有失效通知）。
 
 ### 5.5 补偿语义
 
@@ -314,6 +349,7 @@ interface MyProgressView {
 | 10  | `server/progress-event-coalescer.ts`：1 秒窗口合并                                         | ✅ P3                                |
 | 11  | `src/plugin-host/types.ts` + 三个渲染点：§7 槽位 props 增量                                | ✅ P4                                |
 | 12  | `docs/reference/plugin-ui-extension-slots.md`：三个槽位的 props 说明同步                   | ✅ P4                                |
+| 13  | `packages/core/di/progress-read-service.ts`：`listLessonAttempts`（attempt 聚合）          | ✅ P5                                |
 
 验证命令：
 

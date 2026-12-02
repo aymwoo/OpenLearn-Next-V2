@@ -121,6 +121,7 @@ async function setupRegistry(): Promise<ServiceRegistry> {
   const mockProgressRead = {
     listLessonProgress: vi.fn().mockResolvedValue([]),
     listActivityProgress: vi.fn().mockResolvedValue([]),
+    listLessonAttempts: vi.fn().mockResolvedValue([]),
     getMyProgress: vi
       .fn()
       .mockResolvedValue({ lessonId: 'les-1', progressPercent: 0, completed: false, activities: [] }),
