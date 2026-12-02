@@ -22,10 +22,10 @@ export interface SlotPropsContract {
 }
 
 /** 槽位总数（`ExtensionSlot` 联合类型成员数，用于目录 API 的自描述）。 */
-export const SLOT_TOTAL = 183;
+export const SLOT_TOTAL = 184;
 
 /** 有 props 契约的槽位数。 */
-export const SLOT_WITH_PROPS_CONTRACT = 86;
+export const SLOT_WITH_PROPS_CONTRACT = 87;
 
 export const SLOT_PROPS_CONTRACTS: Readonly<Record<string, SlotPropsContract>> = {
   'admin.dashboard.card': {
@@ -790,6 +790,18 @@ export const SLOT_PROPS_CONTRACTS: Readonly<Record<string, SlotPropsContract>> =
       { name: 'isAnonymous', type: 'boolean', optional: true },
       { name: 'lang', type: 'string', optional: true },
       { name: 'dispatcher', type: 'IHostActionDispatcher', optional: true },
+    ],
+  },
+  'plugin.center.tab': {
+    propsType: 'PluginCenterTabSlotProps',
+    fields: [
+      {
+        name: 'activeTab',
+        type: 'string',
+        optional: false,
+        description: '当前激活的 tab id（内建 tab 不会走到这里，只有贡献 tab 才渲染）',
+      },
+      { name: 'lang', type: "'zh' | 'en'", optional: true },
     ],
   },
   'stage.display.action': {

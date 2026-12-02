@@ -321,7 +321,9 @@ export type ExtensionSlot =
   | 'gradebook.column.addon' // 学期总评成绩表追加列（逐行渲染，宿主按贡献存在性决定是否出列）
   | 'notification.item' // 通知条目附加区（插件长任务结果 / 外发状态）
   | 'assignment.list.toolbar.action' // 教师班级作业列表工具栏（批量布置 / 模板 / 同步外部系统）
-  | 'assignment.card.action'; // 教师作业卡片操作区（卡片底部动作，与「模拟提交」并排）
+  | 'assignment.card.action' // 教师作业卡片操作区（卡片底部动作，与「模拟提交」并排）
+  // ── 插件中心（Issue IKZWW7 · P2）──
+  | 'plugin.center.tab'; // 插件中心自定义子标签页（私有源市场 / 许可证 / 企业签名）
 
 /**
  * Anchor slot — 锚点扩展槽（v0.2.6）。
@@ -2023,4 +2025,11 @@ export interface AssignmentCardActionSlotProps {
   refresh: () => void | Promise<void>;
   lang?: 'zh' | 'en';
   dispatcher?: IHostActionDispatcher;
+}
+
+/** Props passed to plugin.center.tab extensions（插件中心自定义子标签页） */
+export interface PluginCenterTabSlotProps {
+  /** 当前激活的 tab id（内建 tab 不会走到这里，只有贡献 tab 才渲染） */
+  activeTab: string;
+  lang?: 'zh' | 'en';
 }

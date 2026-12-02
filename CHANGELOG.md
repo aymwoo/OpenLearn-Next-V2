@@ -12,6 +12,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Features
 
+- **插件中心自定义子标签页（Issue IKZWW7 · P2）**：新增 `plugin.center.tab` 槽位，插件可在插件中心标签栏末尾追加自己的入口（私有源市场、许可证管理、企业签名、市场评分）。`PluginStoreTab` 由封闭联合类型改为 `BuiltinPluginStoreTab | (string & {})`，贡献 tab 的 id 直接作为 `storeTab` 流转；宿主只渲染当前激活的贡献 tab（按 `excludeExtensionIds` 排除其余），避免所有插件页同时挂载。贡献 tab 不参与「发现 / 社区」的更新计数与数据加载，且刷新后回到「发现」（不做持久化）。文档见 `docs/reference/plugin-ui-extension-slots.md` §12.13。
+
 - **声明式服务端扩展：`schedules` / `automations` / `ai_tools`（Issue IKZWW7 · P1）**：manifest `contributes` 新增三个纯数据键，由宿主在插件激活期接管并按 `commandType` 派发命令，inline / worker / process 三种隔离模式行为一致。`schedules` 支持 `intervalMs`（1s ~ 24h，`cron` 目前只做 schema 占位并在激活时告警跳过）；`automations` 支持事件名 + `if` 浅匹配后派发命令，订阅进度类事件仍受 `subscribes` + `progress:read` 闸门约束；`ai_tools` 把命令暴露给 AI Agent（`agent:tool` 能力门禁、`id` 命名空间化为 `<manifest.id>:<id>`）。全部经 `buildContext` 的包装层注册，停用时由 `ResourceTracker` 自动回收，插件不必再手写 `subscribe`/`registerInterval`/`actionRegistry.register`。前端通用贡献循环显式跳过这三个键，避免注册出幽灵槽位；`DECLARATIVE_CONTRIBUTES_KEYS` 同步扩到 12 项。文档见 `docs/plugin/plugin-manifest-spec.md` §2.4.1。
 
 - **学习分析引擎类型化与按 owner 回收（Issue IKZWW7 · P1）**：`ILearningAnalyticsService.getAnalyticsEngine()` 由 `Promise<unknown>` 收敛为类型化的 `IAnalyticsEngine`（register / unregister 指标、指标项、洞察规则与采集器），SDK 侧同步声明，插件不再需要自行断言。内核补 `unregisterMetric / unregisterIndicator / unregisterInsight / unregisterCollector`（幂等，返回是否真的撤销），解决「插件停用后自定义指标仍在参与计算、只有全局 `dispose()` 能清空」的问题。文档见 `docs/analytics/learning-analytics-engine.md` 末节。

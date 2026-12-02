@@ -123,6 +123,7 @@
     "peer_review.rubric.dimension",
     "peer_review.showcase.widget",
     "peer_review.work.preview",
+    "plugin.center.tab",
     "quick_insert.item",
     "stage.display.action",
     "stage.display.card",
@@ -196,5 +197,5 @@
     "anchor:whiteboard-toolbar:presentation",
     "anchor:whiteboard-toolbar:rollcall"
   ],
-  "total": 183
+  "total": 184
 }

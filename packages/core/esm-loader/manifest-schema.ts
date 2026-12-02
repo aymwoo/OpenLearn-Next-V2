@@ -977,6 +977,8 @@ const frontendSlotsShape = {
   'notification.item': z.array(frontendSlotEntrySchema).optional(),
   'assignment.list.toolbar.action': z.array(frontendSlotEntrySchema).optional(),
   'assignment.card.action': z.array(frontendSlotEntrySchema).optional(),
+  // ── P2：插件中心自定义子标签页（同 Issue IKZWW7）──
+  'plugin.center.tab': z.array(frontendSlotEntrySchema).optional(),
 } as const;
 
 export const pluginLocalesSchema = z

@@ -198,10 +198,11 @@
     "gradebook.column.addon",
     "notification.item",
     "assignment.list.toolbar.action",
-    "assignment.card.action"
+    "assignment.card.action",
+    "plugin.center.tab"
   ],
   "a_total": 90,
-  "b_total": 105,
+  "b_total": 106,
   "a_not_in_extension_slot": [
     "ai.persona.provider",
     "ai_tools",
