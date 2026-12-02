@@ -394,8 +394,7 @@ export const LoginPage = React.memo(function LoginPage({ onLoginSuccess, lang }:
         return;
       }
       setRegError(
-        data?.error ||
-          (lang === 'zh' ? '提交失败，请稍后重试' : 'Submission failed. Please try again later.'),
+        data?.error || (lang === 'zh' ? '提交失败，请稍后重试' : 'Submission failed. Please try again later.'),
       );
     } catch {
       setRegError(lang === 'zh' ? '网络连接异常，请重试' : 'Network connection failure. Please try again.');
