@@ -798,6 +798,42 @@ const assessmentQuestionTypeSchema = z
   })
   .passthrough();
 
+/** 声明式周期任务（Issue IKZWW7 · P1）：宿主按 `commandType` 派发，跨隔离模式可用。 */
+const pluginScheduleSchema = z
+  .object({
+    id: z.string().min(1).max(128),
+    commandType: z.string().min(1).max(200),
+    intervalMs: z
+      .number()
+      .int()
+      .min(1000)
+      .max(24 * 60 * 60 * 1000)
+      .optional(),
+    /** 预留：本轮只支持 `intervalMs`，声明 `cron` 会在激活时告警并跳过。 */
+    cron: z.string().min(1).max(64).optional(),
+    payload: z.record(z.string(), z.unknown()).optional(),
+  })
+  .refine((value) => Boolean(value.intervalMs || value.cron), {
+    message: 'schedules 条目必须声明 intervalMs 或 cron',
+  });
+
+/** 声明式事件触发器：事件名 + 可选浅匹配条件 + 要执行的命令。 */
+const pluginAutomationSchema = z.object({
+  id: z.string().min(1).max(128),
+  on: z.string().min(1).max(120),
+  run: z.string().min(1).max(200),
+  if: z.record(z.string(), z.unknown()).optional(),
+  payload: z.record(z.string(), z.unknown()).optional(),
+});
+
+/** 声明式 AI 工具：把一条命令暴露给 AI Agent（能力门禁 `agent:tool`）。 */
+const pluginAiToolSchema = z.object({
+  id: z.string().min(1).max(128),
+  commandType: z.string().min(1).max(200),
+  description: z.string().min(1).max(500),
+  inputSchema: z.record(z.string(), z.unknown()).optional(),
+});
+
 const frontendSlotsShape = {
   'header.action': z.array(frontendSlotEntrySchema).optional(),
   'statusbar.item': z.array(frontendSlotEntrySchema).optional(),
@@ -1111,6 +1147,10 @@ const contributesSchema = z
     'ai.prompt.template': z.array(aiPromptTemplateSchema).optional(),
     'ai.skill.provider': z.array(aiSkillProviderSchema).optional(),
     'ai.persona.provider': z.array(aiPersonaProviderSchema).optional(),
+    // 声明式服务端扩展（Issue IKZWW7 · P1）：不是 UI 槽位，由宿主在激活期接管。
+    schedules: z.array(pluginScheduleSchema).optional(),
+    automations: z.array(pluginAutomationSchema).optional(),
+    ai_tools: z.array(pluginAiToolSchema).optional(),
     // 补齐宿主 UI 槽位
     'class.tab': z.array(classTabSchema).optional(),
     'class.batch.action': z.array(classBatchActionSchema).optional(),
@@ -1209,6 +1249,9 @@ export const DECLARATIVE_CONTRIBUTES_KEYS: ReadonlyArray<string> = [
   'learning.surface',
   'mode.pack',
   'ai.persona.provider',
+  'schedules',
+  'automations',
+  'ai_tools',
 ];
 
 const deploySchema = z

@@ -256,7 +256,7 @@ export type AnyExtensionSlot = ExtensionSlot | AnchorSlot | (string & {});
 
 ### 后端 manifest `contributes` 键（`packages/core/plugin-host/contribution-registry.ts`，镜像 `packages/plugin-sdk/openlearn.d.ts`）
 
-> **一致性不变量（Issue IKZWW7）**：`CONTRIBUTES_SLOT_KEYS` 现为 **192** 个键 —— 其中 **183** 个是与上文 `ExtensionSlot` 同名的槽位键（A 组严格 87 + B 组宽松 105，两组不相交），另有 **9** 个非槽位声明键：`locales`、`timeline.segments`、`palette.items`、`teacher.cockpit.widget`、`workspace.view`、`assessment.question_type`、`learning.surface`、`mode.pack`、`ai.persona.provider`。
+> **一致性不变量（Issue IKZWW7）**：`CONTRIBUTES_SLOT_KEYS` 现为 **195** 个键 —— 其中 **183** 个是与上文 `ExtensionSlot` 同名的槽位键（A 组严格 87 + B 组宽松 105，两组不相交），另有 **12** 个非槽位声明键：`locales`、`timeline.segments`、`palette.items`、`teacher.cockpit.widget`、`workspace.view`、`assessment.question_type`、`learning.surface`、`mode.pack`、`ai.persona.provider`、`schedules`、`automations`、`ai_tools`。
 > 此前有 31 个槽位只存在于联合类型、未进 manifest 白名单：第三方声明后安装期不校验，且注册链在 `assertSlotExists` 中判为未知 slot（`OPENLEARN_EXTENSION_STRICT_SLOTS=strict` 下直接抛错）。现已全部补齐，并由 `scripts/__tests__/extension-points-parity.test.ts` 直接解析 `types.ts` 联合类型与 `CONTRIBUTES_SLOT_KEYS` 比对，漂移即红。分组明细见 `docs/agent/contracts/contributes-groups.json`。
 
 - `classroom.tool` → `ClassroomToolConfig`
@@ -1817,4 +1817,4 @@ inline 插件则拿到下表列出的上下文。
 > 2026-11-28 复核（`a8e5440`）：并入 !40 / !44 / !45 后，`ExtensionSlot` 成员数 **177**、渲染调用点 **169**（含 8 个锚点共 **185**）；此前 165 / 157 是 !37 合并时的口径。
 > 2026-12-02 更新（IKZHVA · P4）：**不新增槽位**，只给三个既有槽位补可空进度 props —— `xuean.activity.teacher` 加 `progress` / `revision`，`classroom.outline.page_action` 加 `segmentProgress`（环节级班级完成度），`student.segment.badge` 加 `progressPercent`。契约见 `docs/architecture/progress-plugin-extension-contract.md` §7。
 > 2026-12-03 更新（Issue IKZWW7）：**不新增槽位**，把 31 个「联合类型已有、manifest 白名单未登记」的槽位补进 `frontendSlotsShape`（`assignment.grade.*`、`classroom.active_segment.*`、`classroom.outline.*`、`classroom.prep*`、互动课堂顶栏 8 项、备课端 4 项、学生端 3 项、课表与向导 3 项、`header.async_task.item`、`xuean.activity.teacher`、`peer_review.work.preview`）。manifest 的槽位键与 `ExtensionSlot` **178** 项现已一一对应（另有 9 个非槽位声明键），并新增 `scripts/__tests__/extension-points-parity.test.ts` 防漂移护栏。
-> 2026-12-03 更新（IKZWW7 · P0-2）：新增 5 个业务闭环槽位 —— `gradebook.toolbar.action`、`gradebook.column.addon`、`notification.item`、`assignment.list.toolbar.action`、`assignment.card.action`，`ExtensionSlot` 成员数增至 **183**，manifest 槽位键同步对齐为 183（合计 192 个 contributes 键），契约见 §12.12。
+> 2026-12-03 更新（IKZWW7 · P0-2）：新增 5 个业务闭环槽位 —— `gradebook.toolbar.action`、`gradebook.column.addon`、`notification.item`、`assignment.list.toolbar.action`、`assignment.card.action`，`ExtensionSlot` 成员数增至 **183**，manifest 槽位键同步对齐为 183（合计 195 个 contributes 键），契约见 §12.12。
