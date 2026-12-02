@@ -65,10 +65,6 @@ function validateRegistrationBody(body: RegistrationBody): ValidationResult {
         '用户名需为 3–32 位字母、数字、下划线、点或短横线 / Username must be 3-32 characters (letters, digits, _, ., -)',
     };
   }
-  if (RESERVED_USERNAMES.has(username.toLowerCase())) {
-    // 与重复用户名同一句话，避免暴露保留名单
-    return { ok: false, error: '用户名不可用 / Username is not available' };
-  }
 
   const name = readString(body.name).trim();
   if (!name || name.length > MAX_NAME_LEN) {
@@ -100,7 +96,10 @@ function validateRegistrationBody(body: RegistrationBody): ValidationResult {
 
   const rawNote = readString(body.note).trim();
   if (rawNote.length > MAX_NOTE_LEN) {
-    return { ok: false, error: `申请说明不能超过 ${MAX_NOTE_LEN} 个字符 / Application note must not exceed ${MAX_NOTE_LEN} characters` };
+    return {
+      ok: false,
+      error: `申请说明不能超过 ${MAX_NOTE_LEN} 个字符 / Application note must not exceed ${MAX_NOTE_LEN} characters`,
+    };
   }
 
   return { ok: true, username, name, email: rawEmail || null, password, note: rawNote || null };
@@ -142,6 +141,16 @@ export function registerRegistrationRoutes(ctx: ServerContext) {
       const parsed = validateRegistrationBody(body);
       if (!parsed.ok) {
         return res.status(400).json({ error: parsed.error });
+      }
+
+      // 保留名单与重复用户名同一状态码同一句话，避免暴露哪些名字被系统预留
+      if (RESERVED_USERNAMES.has(parsed.username.toLowerCase())) {
+        recordSecurityAudit('auth.registration_submitted', {
+          requestId: requestIdOf(req as { requestId?: string }),
+          username: parsed.username,
+          outcome: 'reserved_username',
+        });
+        return res.status(409).json({ error: '用户名不可用 / Username is not available' });
       }
 
       // 大小写不敏感地占用用户名：users.username 的 UNIQUE 是大小写敏感的，
