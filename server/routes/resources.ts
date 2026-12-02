@@ -1,3 +1,4 @@
+import type { NextFunction, Request, Response } from 'express';
 import type { ServerContext } from '../context.js';
 import { requireAuth } from '../middleware/auth.js';
 import { requireScopedAuth } from '../middleware/data-scope.js';
@@ -5,6 +6,26 @@ import { injectLmsSdk, setCoursewareDocumentCsp } from './shared.js';
 import { sendSafeError } from '../utils/error-handler.js';
 import { resourceService } from '../services/resource-service.js';
 import { kernelContainer } from '../../packages/core/kernel/index.js';
+import { verifyCoursewareTokenClaims } from '../utils/courseware-access.js';
+
+/**
+ * 资源文件读取鉴权：正常页面请求仍走登录态；沙箱 iframe（credentialless、
+ * 无 allow-same-origin）不携带 Cookie，允许两种受控放行：
+ * 1. 父页面铸造的短时 `?ct=` token（与 /runtime 同一套签发/验签）；
+ * 2. 浏览器自动附加的 Sec-Fetch-Dest（img/script/style/iframe 等子资源请求）。
+ * 普通 fetch/XHR（Dest 为空）与地址栏直连（Dest=document）仍要求登录态。
+ */
+function authorizeResourceRead(req: Request, res: Response, next: NextFunction) {
+  const token = typeof req.query.ct === 'string' ? req.query.ct : null;
+  if (token && verifyCoursewareTokenClaims(req.params.id, token)) {
+    (req as Request & { coursewareTokenAccess?: boolean }).coursewareTokenAccess = true;
+    return next();
+  }
+  const dest = req.headers['sec-fetch-dest'];
+  const browserSubresource = typeof dest === 'string' && dest !== '' && dest !== 'document' && dest !== 'empty';
+  if (browserSubresource) return next();
+  return requireScopedAuth('authenticated')(req, res, next);
+}
 
 export function registerResourcesRoutes(ctx: ServerContext) {
   const { app } = ctx;
@@ -18,7 +39,7 @@ export function registerResourcesRoutes(ctx: ServerContext) {
     }
   });
 
-  app.get('/api/resources/:id', requireScopedAuth('authenticated'), (req, res) => {
+  app.get('/api/resources/:id', authorizeResourceRead, (req, res) => {
     try {
       const resource = resourceService.getResource(req.params.id);
       if (!resource) return res.status(404).send('Resource not found');
@@ -46,12 +67,13 @@ export function registerResourcesRoutes(ctx: ServerContext) {
     }
   });
 
-  app.get('/api/resources/:id/*', requireScopedAuth('authenticated'), (req, res) => {
+  app.get('/api/resources/:id/*', authorizeResourceRead, (req, res) => {
     try {
       const resource = resourceService.getResource(req.params.id);
       if (!resource) return res.status(404).send('Resource not found');
 
-      const subpath = req.params[0] || '';
+      const params = req.params as unknown as Record<string, string | undefined>;
+      const subpath = params[0] || '';
       const resolved = resourceService.resolveResourceContent(resource, subpath);
 
       res.setHeader('Content-Type', resolved.contentType);

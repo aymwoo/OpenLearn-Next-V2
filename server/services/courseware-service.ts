@@ -242,6 +242,24 @@ export class CoursewareService {
       }
     }
 
+    // 幂等：宿主网络重试会复用同一 messageId，避免过程日志重复入库。
+    const idempotencyKey =
+      payload && typeof payload === 'object' && typeof (payload as Record<string, unknown>).messageId === 'string'
+        ? ((payload as Record<string, unknown>).messageId as string)
+        : '';
+    if (idempotencyKey) {
+      try {
+        const duplicate = this.db
+          .prepare(
+            "SELECT 1 FROM submission_raw WHERE attempt_id = ? AND json_extract(payload_json, '$.messageId') = ? LIMIT 1",
+          )
+          .get(attemptId, idempotencyKey);
+        if (duplicate) return;
+      } catch {
+        // JSON1 不可用等边缘情况：继续按正常路径落库
+      }
+    }
+
     const rawId = 'raw_' + crypto.randomBytes(8).toString('hex');
     this.db
       .prepare(
