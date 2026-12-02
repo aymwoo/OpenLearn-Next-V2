@@ -74,3 +74,47 @@ export function resolveCoursewarePolicy(db: Database.Database, coursewareIdOrUui
     return resolveCoursewarePolicyFromRow(key, null);
   }
 }
+
+export interface CoursewarePolicyPatch {
+  autoSubmit?: unknown;
+  network?: unknown;
+}
+
+/** 管理员更新课件策略。非法值 400，课件不存在 404；返回更新后的策略。 */
+export function updateCoursewarePolicy(
+  db: Database.Database,
+  coursewareIdOrUuid: string,
+  patch: CoursewarePolicyPatch,
+): CoursewarePolicy {
+  const sets: string[] = [];
+  const args: string[] = [];
+  if (patch.autoSubmit !== undefined) {
+    const value = parseAutoSubmit(typeof patch.autoSubmit === 'string' ? patch.autoSubmit : null);
+    if (!value) throw policyError(400, 'autoSubmit must be "on" or "off"');
+    sets.push('auto_submit_policy = ?');
+    args.push(value);
+  }
+  if (patch.network !== undefined) {
+    const value = parseNetwork(typeof patch.network === 'string' ? patch.network : null);
+    if (!value) throw policyError(400, 'network must be "self" or "https"');
+    sets.push('network_policy = ?');
+    args.push(value);
+  }
+  if (!sets.length) throw policyError(400, 'Nothing to update: provide autoSubmit and/or network');
+
+  const key = typeof coursewareIdOrUuid === 'string' ? coursewareIdOrUuid.trim() : '';
+  const row = key
+    ? (db.prepare('SELECT id FROM courseware WHERE id = ? OR uuid = ? LIMIT 1').get(key, key) as
+        { id: string } | undefined)
+    : undefined;
+  if (!row) throw policyError(404, 'Courseware not found');
+
+  db.prepare(`UPDATE courseware SET ${sets.join(', ')} WHERE id = ?`).run(...args, row.id);
+  return resolveCoursewarePolicy(db, row.id);
+}
+
+function policyError(status: number, message: string): Error & { status: number } {
+  const err = new Error(message) as Error & { status: number };
+  err.status = status;
+  return err;
+}

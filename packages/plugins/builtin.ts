@@ -2276,7 +2276,9 @@ export const BuiltinPlugin = {
     await commandBus.registerHandler(listCoursewareCmdType, {
       async execute() {
         const rows = db
-          .prepare('SELECT id, uuid, name, type, entry, created_at FROM courseware ORDER BY created_at DESC LIMIT 500')
+          .prepare(
+            'SELECT id, uuid, name, type, entry, created_at, auto_submit_policy, network_policy FROM courseware ORDER BY created_at DESC LIMIT 500',
+          )
           .all() as any[];
         const dataDir = resolveDataDir();
         return rows.map((row) => {

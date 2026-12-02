@@ -23,12 +23,19 @@ describe('courseware bridge events ingest', () => {
 
   const studentId = 'stu-cbe-0001';
   const studentToken = 'tok-cbe-0001';
+  const teacherId = 'teacher-cbe-0001';
+  const teacherToken = 'tok-cbe-t-0001';
+  const adminId = 'admin-cbe-0001';
+  const adminToken = 'tok-cbe-a-0001';
   const classId = 'cls-cbe-0001';
+  const otherClassId = 'cls-cbe-other';
   const lessonId = 'lesson-cbe-0001';
   const coursewareId = 'cw-cbe-0001';
   const ownAttemptId = 'att-cbe-own-0001';
   const otherAttemptId = 'att-cbe-other-0001';
   const cookie = { Cookie: `edu_os_token=${studentToken}` };
+  const teacherCookie = { Cookie: `edu_os_token=${teacherToken}` };
+  const adminCookie = { Cookie: `edu_os_token=${adminToken}` };
 
   const postEvent = (body: unknown, headers: Record<string, string> = cookie) =>
     fetch(`${baseUrl}/api/courseware/bridge-events`, {
@@ -42,14 +49,20 @@ describe('courseware bridge events ingest', () => {
       'INSERT OR REPLACE INTO users (id, username, password_hash, role, name, created_at) VALUES (?, ?, ?, ?, ?, ?)',
     ).run(studentId, 'cbe_student', 'placeholder', 'student', '诊断学生', now);
     db.prepare(
+      'INSERT OR REPLACE INTO users (id, username, password_hash, role, name, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+    ).run(teacherId, 'cbe_teacher', 'placeholder', 'teacher', '诊断教师', now);
+    db.prepare(
+      'INSERT OR REPLACE INTO users (id, username, password_hash, role, name, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+    ).run(adminId, 'cbe_admin', 'placeholder', 'administrator', '诊断管理员', now);
+    db.prepare(
       'INSERT OR REPLACE INTO students (id, student_number, name, email, created_at) VALUES (?, ?, ?, ?, ?)',
     ).run(studentId, 'stu-cbe-0001-num', '诊断学生', 'cbe@test', now);
-    db.prepare('INSERT OR REPLACE INTO classes (id, name, class_passcode, created_at) VALUES (?, ?, ?, ?)').run(
-      classId,
-      '诊断班',
-      'pass-cbe',
-      now,
-    );
+    db.prepare(
+      'INSERT OR REPLACE INTO classes (id, name, class_passcode, owner_user_id, created_at) VALUES (?, ?, ?, ?, ?)',
+    ).run(classId, '诊断班', 'pass-cbe', teacherId, now);
+    db.prepare(
+      'INSERT OR REPLACE INTO classes (id, name, class_passcode, owner_user_id, created_at) VALUES (?, ?, ?, ?, ?)',
+    ).run(otherClassId, '别的班', 'pass-other', 'teacher-other', now);
     db.prepare('INSERT OR REPLACE INTO class_students (class_id, student_id, joined_at) VALUES (?, ?, ?)').run(
       classId,
       studentId,
@@ -57,7 +70,7 @@ describe('courseware bridge events ingest', () => {
     );
     db.prepare(
       'INSERT OR REPLACE INTO classroom_sessions (id, lesson_id, class_id, teacher_id, stage, created_at) VALUES (?, ?, ?, ?, ?, ?)',
-    ).run('cs-cbe-0001', lessonId, classId, 'teacher-cbe', 'IN_CLASS_TEACHING', now);
+    ).run('cs-cbe-0001', lessonId, classId, teacherId, 'IN_CLASS_TEACHING', now);
     db.prepare(
       'INSERT OR REPLACE INTO courseware (id, uuid, name, type, entry, created_at) VALUES (?, ?, ?, ?, ?, ?)',
     ).run(coursewareId, coursewareId, '诊断课件', 'html', 'index.html', now);
@@ -74,6 +87,21 @@ describe('courseware bridge events ingest', () => {
       now,
       now + 60 * 60 * 1000,
     );
+    const insertSession = db.prepare(
+      'INSERT OR REPLACE INTO client_sessions (id, session_data, updated_at, expires_at) VALUES (?, ?, ?, ?)',
+    );
+    insertSession.run(
+      teacherToken,
+      JSON.stringify({ userId: teacherId, role: 'teacher', username: 'cbe_teacher' }),
+      now,
+      now + 60 * 60 * 1000,
+    );
+    insertSession.run(
+      adminToken,
+      JSON.stringify({ userId: adminId, role: 'administrator', username: 'cbe_admin' }),
+      now,
+      now + 60 * 60 * 1000,
+    );
 
     const app = express();
     app.use(express.json());
@@ -85,15 +113,15 @@ describe('courseware bridge events ingest', () => {
 
   afterAll(async () => {
     await new Promise<void>((resolve) => server.close(() => resolve()));
-    db.prepare('DELETE FROM courseware_bridge_events WHERE courseware_id = ?').run(coursewareId);
+    db.prepare('DELETE FROM courseware_bridge_events WHERE courseware_id IN (?, ?)').run(coursewareId, 'cw-cbe-other');
     db.prepare('DELETE FROM courseware_attempt WHERE id IN (?, ?)').run(ownAttemptId, otherAttemptId);
     db.prepare('DELETE FROM courseware WHERE id = ?').run(coursewareId);
     db.prepare('DELETE FROM classroom_sessions WHERE id = ?').run('cs-cbe-0001');
     db.prepare('DELETE FROM class_students WHERE class_id = ?').run(classId);
-    db.prepare('DELETE FROM classes WHERE id = ?').run(classId);
-    db.prepare('DELETE FROM client_sessions WHERE id = ?').run(studentToken);
+    db.prepare('DELETE FROM classes WHERE id IN (?, ?)').run(classId, otherClassId);
+    db.prepare('DELETE FROM client_sessions WHERE id IN (?, ?, ?)').run(studentToken, teacherToken, adminToken);
     db.prepare('DELETE FROM students WHERE id = ?').run(studentId);
-    db.prepare('DELETE FROM users WHERE id = ?').run(studentId);
+    db.prepare('DELETE FROM users WHERE id IN (?, ?, ?)').run(studentId, teacherId, adminId);
   });
 
   it('未登录上报 → 401', async () => {
@@ -152,6 +180,56 @@ describe('courseware bridge events ingest', () => {
       .get(studentId) as { attempt_id: string | null; student_id: string };
     expect(row.attempt_id).toBeNull();
     expect(row.student_id).toBe(studentId);
+  });
+
+  it('诊断查询：教师只看自己班级，管理员看全部，学生 403', async () => {
+    recordCoursewareBridgeEvent(db, {
+      eventType: 'legacy_fallback',
+      coursewareId: 'cw-cbe-other',
+      classId: otherClassId,
+    });
+
+    const teacherRes = await fetch(`${baseUrl}/api/courseware/bridge-events?days=7&pageSize=200`, {
+      headers: teacherCookie,
+    });
+    const teacherBodyText = await teacherRes.text();
+    expect(teacherRes.status, teacherBodyText).toBe(200);
+    const teacherBody = JSON.parse(teacherBodyText);
+    expect(teacherBody.data.length).toBeGreaterThan(0);
+    expect(teacherBody.data.every((row: { class_id: string | null }) => row.class_id === classId)).toBe(true);
+
+    const adminRes = await fetch(`${baseUrl}/api/courseware/bridge-events?days=7&pageSize=200`, {
+      headers: adminCookie,
+    });
+    const adminBody = await adminRes.json();
+    expect(adminBody.total).toBeGreaterThan(teacherBody.total);
+
+    const studentRes = await fetch(`${baseUrl}/api/courseware/bridge-events`, { headers: cookie });
+    expect(studentRes.status).toBe(403);
+  });
+
+  it('PATCH policy：仅管理员可改，非法值 400，落库后可读回', async () => {
+    const patch = (headers: Record<string, string>, body: unknown) =>
+      fetch(`${baseUrl}/api/courseware/${coursewareId}/policy`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', ...headers },
+        body: JSON.stringify(body),
+      });
+
+    expect((await patch(cookie, { autoSubmit: 'on' })).status).toBe(403);
+    expect((await patch(adminCookie, { network: 'all' })).status).toBe(400);
+    expect((await patch(adminCookie, {})).status).toBe(400);
+
+    const ok = await patch(adminCookie, { autoSubmit: 'on', network: 'https' });
+    const okText = await ok.text();
+    expect(ok.status, okText).toBe(200);
+    const body = JSON.parse(okText);
+    expect(body.data).toMatchObject({ coursewareId, autoSubmit: 'on', network: 'https' });
+
+    const row = db
+      .prepare('SELECT auto_submit_policy, network_policy FROM courseware WHERE id = ?')
+      .get(coursewareId) as { auto_submit_policy: string; network_policy: string };
+    expect(row).toEqual({ auto_submit_policy: 'on', network_policy: 'https' });
   });
 
   it('sanitize：只保留白名单键与标量，空详情返回 null', () => {

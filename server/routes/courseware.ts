@@ -7,7 +7,7 @@ import { sendSafeError } from '../utils/error-handler.js';
 import { mintCoursewareToken, verifyCoursewareTokenClaims } from '../utils/courseware-access.js';
 import { resolveOrCreateCoursewareAttempt, resolveLaunchIdentity } from '../utils/courseware-attempt.js';
 import { CoursewareService, type CoursewareSessionInfo } from '../services/courseware-service.js';
-import { resolveCoursewarePolicy } from '../services/courseware-policy.js';
+import { resolveCoursewarePolicy, updateCoursewarePolicy } from '../services/courseware-policy.js';
 import { cleanupCoursewareIdempotency } from '../services/courseware-idempotency.js';
 import {
   cleanupCoursewareBridgeEvents,
@@ -15,6 +15,7 @@ import {
   recordCoursewareBridgeEvent,
 } from '../services/courseware-bridge-events.js';
 import { findActiveLessonForStudent } from '../utils/auto-record-score.js';
+import { accessibleClassIds } from '../services/class-access.js';
 import { buildCoursewareScoreView } from '../services/courseware-score-view.js';
 import { parsePagination } from '../utils/pagination.js';
 import { resolveCoursewareHost } from '../services/courseware-host-catalog.js';
@@ -208,7 +209,100 @@ export function registerCoursewareRoutes(ctx: ServerContext) {
         errorCode: typeof body.errorCode === 'string' ? body.errorCode : null,
         detail: body.detail,
       });
+      // 课堂内实时提示（教师抽屉无需轮询）；只有落在具体课节的事件才广播。
+      if (recorded && active?.lessonId) {
+        const io = ctx.io as unknown as { to?: (room: string) => { emit: (event: string, payload: unknown) => void } };
+        io?.to?.(active.lessonId).emit('courseware-bridge-event', {
+          id: recorded.id,
+          eventType,
+          coursewareId: typeof body.coursewareId === 'string' ? body.coursewareId : null,
+          attemptId: attemptId || null,
+          studentId,
+          lessonId: active.lessonId,
+          classId: active.classId ?? null,
+          errorCode: typeof body.errorCode === 'string' ? body.errorCode : null,
+          createdAt: Date.now(),
+        });
+      }
       res.status(202).json({ success: true, id: recorded?.id ?? null });
+    } catch (e: any) {
+      sendSafeError(res, e);
+    }
+  });
+
+  // 管理员修改课件策略（自动提交 / 网络范围）。网络策略只能在这里改，
+  // 课件 HTML 自身无法放大。
+  app.patch('/api/courseware/:id/policy', requireAuth('administrator'), (req, res) => {
+    const policy = updateCoursewarePolicy(kernelContainer.db, req.params.id, {
+      autoSubmit: req.body?.autoSubmit,
+      network: req.body?.network,
+    });
+    res.json({
+      ok: true,
+      data: {
+        coursewareId: policy.coursewareId,
+        autoSubmit: policy.autoSubmit,
+        network: policy.network,
+      },
+    });
+  });
+
+  // 诊断事件查询：管理员看全部；教师只看自己班级；默认最近 7 天（与清理窗口一致）。
+  app.get('/api/courseware/bridge-events', requireScopedAuth('class-staff'), (req, res) => {
+    try {
+      const session = (req as any).session as CoursewareSessionInfo | null;
+      const requestedDays = Number.parseInt(String(req.query.days ?? '7'), 10) || 7;
+      const days = Math.min(Math.max(requestedDays, 1), 7);
+      const pageSize = Math.min(Math.max(Number.parseInt(String(req.query.pageSize ?? '50'), 10) || 50, 1), 200);
+      const page = Math.max(Number.parseInt(String(req.query.page ?? '1'), 10) || 1, 1);
+      const since = Date.now() - days * 24 * 60 * 60 * 1000;
+
+      const clauses: string[] = ['e.created_at >= ?'];
+      const args: Array<string | number> = [since];
+      for (const [column, value] of [
+        ['e.event_type', req.query.eventType],
+        ['e.courseware_id', req.query.coursewareId],
+        ['e.lesson_id', req.query.lessonId],
+        ['e.student_id', req.query.studentId],
+      ] as const) {
+        if (typeof value === 'string' && value.trim()) {
+          clauses.push(`${column} = ?`);
+          args.push(value.trim());
+        }
+      }
+
+      // 教师只看自己班级的事件；null = 管理员不受限。无班级归属的历史事件只对管理员可见。
+      const scopedClassIds = accessibleClassIds(kernelContainer.db, session);
+      if (scopedClassIds) {
+        if (!scopedClassIds.length) {
+          return res.json({ data: [], total: 0, page, pageSize, retentionDays: days });
+        }
+        clauses.push(`e.class_id IN (${scopedClassIds.map(() => '?').join(',')})`);
+        args.push(...scopedClassIds);
+      }
+
+      const where = `WHERE ${clauses.join(' AND ')}`;
+      const total = (
+        kernelContainer.db.prepare(`SELECT COUNT(*) AS c FROM courseware_bridge_events e ${where}`).get(...args) as {
+          c: number;
+        }
+      ).c;
+      const rows = kernelContainer.db
+        .prepare(
+          `SELECT e.id, e.courseware_id, e.attempt_id, e.student_id, e.lesson_id, e.class_id,
+                  e.event_type, e.error_code, e.detail_json, e.created_at,
+                  c.name AS courseware_name, cl.name AS class_name, l.title AS lesson_name
+             FROM courseware_bridge_events e
+             LEFT JOIN courseware c ON c.id = e.courseware_id
+             LEFT JOIN classes cl ON cl.id = e.class_id
+             LEFT JOIN lessons l ON l.id = e.lesson_id
+             ${where}
+            ORDER BY e.created_at DESC
+            LIMIT ? OFFSET ?`,
+        )
+        .all(...args, pageSize, (page - 1) * pageSize);
+
+      res.json({ data: rows, total, page, pageSize, retentionDays: days });
     } catch (e: any) {
       sendSafeError(res, e);
     }
