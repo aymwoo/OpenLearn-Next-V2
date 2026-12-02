@@ -156,6 +156,39 @@
 
 ---
 
+### 2.3.1 事件订阅白名单 (`subscribes`)
+
+```json
+{
+  "id": "ext-progress-dashboard",
+  "capabilitiesProposed": ["progress:read"],
+  "subscribes": ["activity.progress_updated", "student.progress_updated"]
+}
+```
+
+字符串数组，列出插件要订阅的事件类型。**目前只对进度/成绩类事件生效**：
+
+- 受控事件：`activity.progress_updated`、`student.progress_updated`。
+- 订阅受控事件需要**同时**声明 `progress:read` 与对应事件名，否则
+  `ctx.services.eventBus.subscribe(...)` 直接拒绝：
+
+  ```ts
+  try {
+    await ctx.services.eventBus.subscribe('student.progress_updated', handler);
+  } catch (e) {
+    // e.code === 'PROGRESS_SUBSCRIPTION_DENIED'
+    // e.reason === 'missing-capability' | 'not-declared'
+  }
+  ```
+
+- 拒绝发生在注册进总线之前，不会出现「订阅成功但永远收不到」的静默失败。
+- 其它事件的订阅行为不变（不声明也能订阅），避免一次收紧打掉存量插件。
+- 配额：单条进度事件载荷 ≤ 8 KB（超出拒绝并告警）；单插件进度事件回调 ≤ 50 次/秒
+  （超出丢弃后续事件并按秒告警一次）。事件本身已按 `dedupeKey` 做 1 秒窗口合并，
+  回调频率通常远低于该上限。
+
+---
+
 ### 2.4 声明式 UI 贡献点 (`contributes`)
 
 声明插件插入主应用 UI 的插槽与组件元数据：

@@ -45,6 +45,8 @@ interface Manifest {
   requires?: string[];
   optional?: string[];
   capabilitiesProposed?: string[];
+  /** 事件订阅白名单：进度类事件需同时声明 `progress:read`（见进度扩展契约 §8） */
+  subscribes?: string[];
   engines?: { openlearn: string };
   pluginDependencies?: string[];
   provides?: string[];

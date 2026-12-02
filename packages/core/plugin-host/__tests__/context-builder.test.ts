@@ -281,6 +281,45 @@ describe('buildContext', () => {
     });
   });
 
+  describe('services.eventBus 进度订阅门禁', () => {
+    it('只声明能力、未在 subscribes 里列出事件时拒绝', async () => {
+      const ctx = await setupContext({
+        manifest: { ...testManifest, capabilitiesProposed: ['progress:read'] },
+      });
+      await expect(ctx.services.eventBus!.subscribe('activity.progress_updated', () => {})).rejects.toMatchObject({
+        code: 'PROGRESS_SUBSCRIPTION_DENIED',
+        reason: 'not-declared',
+      });
+    });
+
+    it('只声明 subscribes、没有 progress:read 能力时拒绝', async () => {
+      const ctx = await setupContext({
+        manifest: { ...testManifest, subscribes: ['student.progress_updated'] },
+      });
+      await expect(ctx.services.eventBus!.subscribe('student.progress_updated', () => {})).rejects.toMatchObject({
+        code: 'PROGRESS_SUBSCRIPTION_DENIED',
+        reason: 'missing-capability',
+      });
+    });
+
+    it('能力 + 白名单同时满足才放行，且不波及其它事件', async () => {
+      const ctx = await setupContext({
+        manifest: {
+          ...testManifest,
+          capabilitiesProposed: ['progress:read'],
+          subscribes: ['student.progress_updated'],
+        },
+      });
+      await expect(ctx.services.eventBus!.subscribe('student.progress_updated', () => {})).resolves.toBeUndefined();
+      // 非进度事件不受白名单约束（存量插件行为不变）
+      await expect(ctx.services.eventBus!.subscribe('lesson.created', () => {})).resolves.toBeUndefined();
+      // 未列进白名单的另一个进度事件仍拒绝
+      await expect(ctx.services.eventBus!.subscribe('activity.progress_updated', () => {})).rejects.toMatchObject({
+        reason: 'not-declared',
+      });
+    });
+  });
+
   // ── Test 2 ──────────────────────────────────────────────────────────
 
   it('Test 2: PluginContext.services 被 Object.freeze() 冻结', async () => {

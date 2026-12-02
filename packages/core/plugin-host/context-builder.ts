@@ -33,6 +33,11 @@ import {
   hasCapability,
 } from './method-policy.js';
 import { PluginCapabilityDeniedError } from './errors.js';
+import {
+  assertProgressSubscription,
+  createProgressCallbackRateLimiter,
+  isProgressEventType,
+} from './progress-event-policy.js';
 import { createGuardedPluginDatabase, isSqlGuardAllModesEnabled } from './inline-db-guard.js';
 import { warnDeprecation } from '../extension-points/index.js';
 import {
@@ -331,14 +336,30 @@ function wrapCommandBus(
 /**
  * 包装 IEventBusService：对 subscribe 自动调用 tracker.track()。
  *
+ * 另外两道进度类事件闸（契约 §4.4 / §8，见 progress-event-policy.ts）：
+ * - 订阅 `activity.progress_updated` / `student.progress_updated` 需 manifest 同时声明
+ *   `subscribes` 与 `progress:read`，否则 `PROGRESS_SUBSCRIPTION_DENIED`；
+ * - 单插件对进度事件的回调 ≤ 50 次/秒，超限丢弃并告警（不影响宿主写路径）。
+ *
  * 迁移自 PluginRuntime lines 266-296。
  */
-function wrapEventBus(eventBus: IEventBusService, tracker: ResourceTracker, pluginId: string): IEventBusService {
+function wrapEventBus(
+  eventBus: IEventBusService,
+  tracker: ResourceTracker,
+  pluginId: string,
+  manifest?: Pick<Manifest, 'capabilitiesProposed' | 'subscribes'>,
+): IEventBusService {
   const subscriberMap = new WeakMap<any, any>();
+  const allowProgressCallback = createProgressCallbackRateLimiter(pluginId);
 
   return {
-    subscribe: createSafeFunction((eventType: string, subscriber: any) => {
-      const safeSubscriber = (event: any) => {
+    subscribe: createSafeFunction(async (eventType: string, subscriber: any) => {
+      // 在注册进总线之前先拒绝，避免「订阅成功但永远收不到」这种更难排查的形态
+      assertProgressSubscription(pluginId, manifest, eventType);
+      const gatedSubscriber = (event: any) => {
+        // 配额只作用于进度类事件：其它事件（如课件 attempt）的突发量由总线自身的
+        // 超时与错误隔离兜底，不能在这里一刀切，否则大班课堂会误伤存量插件。
+        if (isProgressEventType(eventType) && !allowProgressCallback(eventType)) return;
         try {
           return subscriber(event);
         } catch (e) {
@@ -346,14 +367,13 @@ function wrapEventBus(eventBus: IEventBusService, tracker: ResourceTracker, plug
         }
       };
       if (typeof subscriber === 'function') {
-        subscriberMap.set(subscriber, safeSubscriber);
+        subscriberMap.set(subscriber, gatedSubscriber);
       }
-      return Promise.resolve(eventBus.subscribe(eventType, safeSubscriber)).then(() => {
-        tracker.track(pluginId, {
-          dispose: () => {
-            Promise.resolve(eventBus.unsubscribe(eventType, safeSubscriber)).catch(() => {});
-          },
-        });
+      await eventBus.subscribe(eventType, gatedSubscriber);
+      tracker.track(pluginId, {
+        dispose: () => {
+          Promise.resolve(eventBus.unsubscribe(eventType, gatedSubscriber)).catch(() => {});
+        },
       });
     }),
     unsubscribe: createSafeFunction((eventType: string, subscriber: any) => {
@@ -1374,7 +1394,7 @@ export async function buildContext(
 
   // 2. 逐个包装 IService — 应用 createSafeFunction + ResourceTracker 集成
   const wrappedCommandBus = wrapCommandBus(commandBusService, tracker, pluginId, manifest.id, actionRegistryService);
-  const wrappedEventBus = wrapEventBus(eventBusService, tracker, pluginId);
+  const wrappedEventBus = wrapEventBus(eventBusService, tracker, pluginId, manifest);
   const wrappedProcessManager = wrapProcessManager(
     processService,
     tracker,

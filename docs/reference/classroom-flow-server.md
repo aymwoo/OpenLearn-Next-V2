@@ -56,6 +56,7 @@ Manifest 贡献键：`contributes['mode.pack']`（见 `@openlearn/plugin-sdk` �
 - 服务端注册共享通道 `xuean:task` 与 SubmissionAdapter `xuean-adapter`（只读投影 `activity_progress` 进统一成绩面板；`modeId=xuean`）。
 - 作答真值仍写 `POST /api/lesson-activities/:id/progress`（旧 `/api/activities/:id/progress` 为 307 兼容别名）；工作区在写库成功后 `flow.sendMessage({ channel: 'xuean:task' })` 通知。
 - 进度事件与只读对账：`activity.progress_updated` / `student.progress_updated` 带 `revision`（与写库同一版本号，迁移 `084`），第三方插件经 `ctx.services.progressRead`（`progress:read`）按 `sinceRevision` 拉增量，见[进度扩展契约](../architecture/progress-plugin-extension-contract.md) §5。
+- 事件节流与投递面：进度类事件在 `server/classroom-events.ts` 按 `dedupeKey` 做 1 秒窗口合并（`server/progress-event-coalescer.ts`，`revision` 取窗口内最大者），单条载荷 > 8 KB 拒绝并告警；socket 面 `activity-progress-updated` 只投课节教师 + 班主任房间，`student-progress-updated` 收敛为本人 + 教师/班主任房间（同班学生不再收到他人进度）。插件订阅进度事件需在 manifest 同时声明 `subscribes` 与 `progress:read`，否则 `PROGRESS_SUBSCRIPTION_DENIED`。
 - **不变式**：环节门禁仍由 lesson-engine 裁决；学案自报进度**不会**自动放行 timeline。
 
 flag 关闭时行为与既有平行 tab / 无适配器路径一致。
