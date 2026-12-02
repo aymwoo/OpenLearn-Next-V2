@@ -1,6 +1,6 @@
 # Progress Extension Contract（进度链路插件扩展契约）
 
-> **状态：已落地（P0–P3）**
+> **状态：已落地（P0–P4）**
 >
 > - **事件契约（P0/P1/P3）**：`activity.progress_updated` / `student.progress_updated` 带统一信封；
 >   socket 面已收敛（活动进度只投课节教师 + 班主任房间；课节进度收敛为本人 + 教师/班主任）；
@@ -9,6 +9,8 @@
 >   `revision` 为持久化列（迁移 `084_progress_revision.sql`），写入路径与事件共用同一版本号。
 > - **订阅门禁（P3）**：manifest 支持 `subscribes` 白名单；未声明（或未声明 `progress:read`）时订阅
 >   进度事件返回 `PROGRESS_SUBSCRIPTION_DENIED`；单插件进度事件回调 ≤ 50 次/秒，超限丢弃并告警。
+> - **槽位 props（P4）**：`xuean.activity.teacher` / `classroom.outline.page_action` /
+>   `student.segment.badge` 三个既有槽位补齐可空进度 props（见 §7），不新增槽位。
 > - **仍未落地**：§4.5 的**写库侧**去抖（当前每次上报都落库并各自取版本号，只在事件侧合并）。
 >
 > 本文定义第三方插件在「学生课堂进度采集 → 教师端同步」链路上可用的扩展能力。
@@ -244,13 +246,27 @@ interface MyProgressView {
 
 ## 7. 槽位 props 增量（不新增槽位）
 
-| 槽位                            | 新增 props                                             | 说明                     |
-| ------------------------------- | ------------------------------------------------------ | ------------------------ |
-| `xuean.activity.teacher`        | `progress: ActivityProgressView[]`、`revision: number` | 教师展开活动时的实时明细 |
-| `classroom.outline.page_action` | `lessonProgress?: LessonProgressView`                  | 大纲/页列表上的进度角标  |
-| `student.segment.badge`         | `progressPercent?: number`                             | 学生端环节徽标           |
+| 槽位                            | 新增 props                                                           | 说明                                    |
+| ------------------------------- | -------------------------------------------------------------------- | --------------------------------------- |
+| `xuean.activity.teacher`        | `progress?: ActivityProgressView[]`、`revision?: number`             | 教师展开活动时的逐生明细 + 最大版本号   |
+| `classroom.outline.page_action` | `segmentProgress?: { segmentId; completed; total; percent } \| null` | 该页所在环节的班级完成度（教师视角）    |
+| `student.segment.badge`         | `progressPercent?: number`                                           | 学生本人课节进度（白板壳 / 学案壳一致） |
 
 槽位原有 `rolesAllowed` 语义不变；新增字段一律可空，避免存量插件渲染崩溃。
+
+几点实现口径：
+
+- `xuean.activity.teacher` 的 `progress` 与只读服务 `listActivityProgress` **同构**
+  （前端另有镜像类型 `ActivityProgressSlotView`，插件包不直接依赖 core 的 DI 类型）。
+  宿主已为未上报学生补 `status: 'not_started'` 的空行，插件不必自己对齐班级名单；
+  `revision` 取该活动的最大版本号，用于跳过重复渲染。
+- `classroom.outline.page_action` **不再计划注入单生 `LessonProgressView`**：课堂大纲是教师侧
+  唯一渲染点，没有「当前学生」上下文，注入单生视图只能恒为 `undefined`。改为注入环节级
+  班级完成度（`completed / total / percent`，取自 `student_lesson_progress.completed_segments`），
+  页行角标才有真实语义；需要逐生明细的插件走 `progressRead.listLessonProgress`。
+  班级进度尚未拉取时传 `null`（不是 `undefined`），插件可据此区分「无数据」与「宿主未开启」。
+- `student.segment.badge` 的 `progressPercent` 取学生端本地进度（与页内进度条同源，
+  即 `student_lesson_progress.progress_percent`），白板壳与学案壳两处渲染点一致。
 
 ## 8. 能力与 manifest 声明
 
@@ -296,6 +312,8 @@ interface MyProgressView {
 | 8   | `CHANGELOG.md` 的 `## [Unreleased]`                                                        | ✅ P2/P3                             |
 | 9   | `packages/core/plugin-host/progress-event-policy.ts`：订阅白名单 + 回调配额                | ✅ P3                                |
 | 10  | `server/progress-event-coalescer.ts`：1 秒窗口合并                                         | ✅ P3                                |
+| 11  | `src/plugin-host/types.ts` + 三个渲染点：§7 槽位 props 增量                                | ✅ P4                                |
+| 12  | `docs/reference/plugin-ui-extension-slots.md`：三个槽位的 props 说明同步                   | ✅ P4                                |
 
 验证命令：
 
