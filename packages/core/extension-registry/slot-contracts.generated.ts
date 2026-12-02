@@ -22,10 +22,10 @@ export interface SlotPropsContract {
 }
 
 /** 槽位总数（`ExtensionSlot` 联合类型成员数，用于目录 API 的自描述）。 */
-export const SLOT_TOTAL = 184;
+export const SLOT_TOTAL = 186;
 
 /** 有 props 契约的槽位数。 */
-export const SLOT_WITH_PROPS_CONTRACT = 87;
+export const SLOT_WITH_PROPS_CONTRACT = 89;
 
 export const SLOT_PROPS_CONTRACTS: Readonly<Record<string, SlotPropsContract>> = {
   'admin.dashboard.card': {
@@ -697,6 +697,21 @@ export const SLOT_PROPS_CONTRACTS: Readonly<Record<string, SlotPropsContract>> =
       { name: 'lang', type: 'string', optional: true },
       { name: 'onRefresh', type: '() => void', optional: true },
       { name: 'dispatcher', type: 'IHostActionDispatcher', optional: true },
+    ],
+  },
+  'courseware.card.action': {
+    propsType: 'CoursewareCardActionSlotProps',
+    fields: [
+      { name: 'courseware', type: 'CoursewareCardView', optional: false },
+      { name: 'refresh', type: '() => void | Promise<void>', optional: false },
+      { name: 'lang', type: "'zh' | 'en'", optional: true },
+    ],
+  },
+  'courseware.hub.toolbar': {
+    propsType: 'CoursewareHubToolbarSlotProps',
+    fields: [
+      { name: 'refresh', type: '() => void | Promise<void>', optional: false, description: '宿主课件列表重载入口。' },
+      { name: 'lang', type: "'zh' | 'en'", optional: true },
     ],
   },
   'editor.segment.action': {

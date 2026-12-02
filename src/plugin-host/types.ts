@@ -323,7 +323,10 @@ export type ExtensionSlot =
   | 'assignment.list.toolbar.action' // 教师班级作业列表工具栏（批量布置 / 模板 / 同步外部系统）
   | 'assignment.card.action' // 教师作业卡片操作区（卡片底部动作，与「模拟提交」并排）
   // ── 插件中心（Issue IKZWW7 · P2）──
-  | 'plugin.center.tab'; // 插件中心自定义子标签页（私有源市场 / 许可证 / 企业签名）
+  | 'plugin.center.tab' // 插件中心自定义子标签页（私有源市场 / 许可证 / 企业签名）
+  // ── 课件库（Issue IKZWW7 · P2）──
+  | 'courseware.hub.toolbar' // 课件库顶栏操作（批量导入 / 转码状态 / 版权登记）
+  | 'courseware.card.action'; // 课件卡片操作区（单条课件的扩展动作）
 
 /**
  * Anchor slot — 锚点扩展槽（v0.2.6）。
@@ -2031,5 +2034,29 @@ export interface AssignmentCardActionSlotProps {
 export interface PluginCenterTabSlotProps {
   /** 当前激活的 tab id（内建 tab 不会走到这里，只有贡献 tab 才渲染） */
   activeTab: string;
+  lang?: 'zh' | 'en';
+}
+
+/** 课件库的一项课件（白名单投影）。 */
+export interface CoursewareCardView {
+  id: string;
+  title: string;
+  /** `draft` / `published` / `archived` */
+  status: string;
+  version: string;
+  description?: string;
+}
+
+/** Props passed to courseware.hub.toolbar extensions（课件库顶栏操作区） */
+export interface CoursewareHubToolbarSlotProps {
+  /** 宿主课件列表重载入口。 */
+  refresh: () => void | Promise<void>;
+  lang?: 'zh' | 'en';
+}
+
+/** Props passed to courseware.card.action extensions（课件卡片操作区） */
+export interface CoursewareCardActionSlotProps {
+  courseware: CoursewareCardView;
+  refresh: () => void | Promise<void>;
   lang?: 'zh' | 'en';
 }

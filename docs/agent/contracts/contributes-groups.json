@@ -199,10 +199,12 @@
     "notification.item",
     "assignment.list.toolbar.action",
     "assignment.card.action",
-    "plugin.center.tab"
+    "plugin.center.tab",
+    "courseware.hub.toolbar",
+    "courseware.card.action"
   ],
   "a_total": 90,
-  "b_total": 106,
+  "b_total": 108,
   "a_not_in_extension_slot": [
     "ai.persona.provider",
     "ai_tools",
