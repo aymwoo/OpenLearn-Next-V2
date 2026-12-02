@@ -3110,7 +3110,7 @@ export const InteractiveWhiteboard = forwardRef<WhiteboardHandle, InteractiveWhi
                 >
                   <WidgetFrame
                     {...getWidgetTitleBarProps(
-                      '互动组件',
+                      typeof data.title === 'string' && data.title.trim() ? data.title : '互动组件',
                       <Layers size={13} className="text-primary-theme" />,
                       'indigo',
                     )}
