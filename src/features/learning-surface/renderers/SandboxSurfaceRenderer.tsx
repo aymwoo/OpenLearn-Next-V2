@@ -65,6 +65,11 @@ export function SandboxSurfaceRenderer({
     onSubmit({
       autoScore: nonNegative(payload.autoScore ?? payload.score),
       maxScore: nonNegative(payload.maxScore ?? payload.total),
+      completion: normalizeCompletion(payload.completion ?? payload.progress),
+      coursewareAttemptId:
+        typeof payload.coursewareAttemptId === 'string' && payload.coursewareAttemptId
+          ? payload.coursewareAttemptId
+          : undefined,
       data: payload.data ?? payload,
     });
   };

@@ -185,7 +185,7 @@ export function LearningSurfaceBindingPanel({
   return (
     <div className="bg-surface p-3 rounded-xl border border-theme shadow-sm space-y-3">
       <h4 className="font-bold text-main text-xs border-b border-theme pb-1.5 flex items-center justify-between">
-        <span>学习面内容绑定</span>
+        <span>互动组件内容绑定</span>
         <span className="text-[10px] bg-indigo-500/10 text-indigo-600 px-1.5 py-0.5 rounded-full font-bold">
           {surfaceId ? '已绑定' : '未绑定'}
         </span>
