@@ -350,6 +350,32 @@ describe('courseware-score helpers', () => {
       expect(rows.map((row) => row.seq)).toEqual([1, 2]);
     });
 
+    it.each([
+      ['LATEST', 70],
+      ['MAX', 80],
+      ['AVERAGE', 70],
+      ['FIRST', 60],
+    ] as const)('四种策略在 Surface 事件与旧链上结果一致（%s）', (policy, expected) => {
+      const key = policy.toLowerCase();
+      seedAttempt(`att-${key}-e`, `cw-${key}-e`);
+      linkSurfaceAttempt(`att-${key}-e`, `sa-${key}-e`);
+      saveScoreConfig(db, { coursewareId: `cw-${key}-e`, scorePolicy: policy });
+      [60, 80, 70].forEach((value, index) =>
+        seedSurfaceEvent(`sa-${key}-e`, index + 1, { score: value }, 1000 * (index + 1)),
+      );
+      const fromEvents = aggregateAttemptScore(db, `att-${key}-e`);
+
+      seedAttempt(`att-${key}-r`, `cw-${key}-r`);
+      saveScoreConfig(db, { coursewareId: `cw-${key}-r`, scorePolicy: policy });
+      [60, 80, 70].forEach((value, index) => seedSample(`att-${key}-r`, { score: value }, 1000 * (index + 1)));
+      const fromRaw = aggregateAttemptScore(db, `att-${key}-r`);
+
+      expect(fromEvents.dataSource).toBe('surface_events');
+      expect(fromRaw.dataSource).toBe('submission_raw');
+      expect(fromEvents.finalScore).toBe(expected);
+      expect(fromRaw.finalScore).toBe(expected);
+    });
+
     it('describeAggregation 输出可序列化摘要', () => {
       seedAttempt('att-6', 'cw-6');
       seedSample('att-6', { score: 60 }, 1000);
