@@ -345,24 +345,24 @@
 因此 inline / worker / process 三种隔离模式行为一致，插件不需要在 `activate` 里手写
 `subscribe` / `registerInterval` / `actionRegistry.register`。停用时由 `ResourceTracker` 自动回收。
 
-```jsonc
+```json
 {
   "contributes": {
     "schedules": [
-      { "id": "daily-sync", "commandType": "ext-demo.sync", "intervalMs": 3600000, "payload": { "scope": "all" } },
+      { "id": "daily-sync", "commandType": "ext-demo.sync", "intervalMs": 3600000, "payload": { "scope": "all" } }
     ],
     "automations": [
-      { "id": "on-submit", "on": "assignment.submitted", "if": { "classId": "c1" }, "run": "ext-demo.notify" },
+      { "id": "on-submit", "on": "assignment.submitted", "if": { "classId": "c1" }, "run": "ext-demo.notify" }
     ],
     "ai_tools": [
       {
         "id": "sync",
         "commandType": "ext-demo.sync",
         "description": "同步外部名单",
-        "inputSchema": { "type": "object" },
-      },
-    ],
-  },
+        "inputSchema": { "type": "object" }
+      }
+    ]
+  }
 }
 ```
 
