@@ -12,6 +12,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Features
 
+- **课前广播与课后作业通知接通学生端实时推送（Issue IL02M5）**：教师端两处入口共用 `teacher-broadcast-notice` → `classroom:notice_broadcast` 单向通道，服务端校验任课教师/管理员与班级归属、写入 `classroom_feed` 后按「课节 + 班级」房间投递；教师端动态流改读真实落库事件（不再本地伪造），toast 显示服务端按在场 socket 统计的实际送达人数；学生端收到非阻断通知 toast，重进课节时按当前活动会话补发最近一条。本期只做单向文本通知，不做富媒体与已读回执。
+
 - **题库导入支持题干/选项图片与 Markdown（Issue IL01UJ）**：题干与选项可用 `![alt](url)` 写多张图片并支持 http/https 外链，教师端编辑器与逐题新建表单同步提供 Markdown 编辑/预览与图片插入；XLSX 嵌入图片在确认导入时按锚点行提取并写为题目私有资产（预览只给数量，不写库）。新增迁移 `090_question_image_import.sql`：`site_settings.question_import_max_file_mb`（默认 10MB、范围 1–20，管理后台可配）与 `question_asset_links`；`file_assets` 新增 `question` 访问域，图片按题主私有，仅题主、管理员、school 题目教师及被布置该题的班级学生可读。图片引用保留在题干/选项字符串里，组卷快照自动继承；CSP `img-src` 放开 http/https（外链图片存在追踪像素/隐私泄漏风险）。
 
 - **学案活动编辑弹窗新增两个插件扩展槽（IL00IP 后续）**：`xuean.activity.editor.section` 把编辑弹窗的 6 个分组（`basic` / `config` / `schedule` / `flags` / `grading` / `surface`）开放为可插槽区域，按 `sectionId` 分发、`activityType` 可选（不声明即全类型通用），插件可往指定分组追加字段而不替换宿主字段；`xuean.courseware.card.action` 给「已选课件卡」加动作区（紧邻更换/解绑，`commandPayload` 带 `coursewareUuid` / `activityId` / `lessonId`，声明式 `{ id, label, commandType }` 即可渲染成按钮，适合 AI 分析课件、换封面等）。两者均进 manifest 白名单与 `ExtensionSlot` 联合类型，`CONTRIBUTES_SLOT_KEYS` 198 → 200、槽位 186 → 188、props 契约 89 → 91，文档见 `docs/reference/plugin-ui-extension-slots.md` §12.15。
