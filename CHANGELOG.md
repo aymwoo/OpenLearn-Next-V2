@@ -31,6 +31,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Fixes
 
+- **大屏展台 `stage.display.card` 槽位上下文补齐（Issue IL08EQ 后续）**：该槽位原先只收到 `{ lessonId, stage }`，插件无法按课题、实时课堂数据或语言渲染卡片；现与 `stage.display.overlay` 对齐，注入 `{ lessonId, lessonTitle, stage, data, isFullscreen, lang }`。新增 `StageDisplayCardSlotProps` 具名接口并重新生成 props 契约（92 → 93），槽位文档同步更新。
+
 - **插件命令命名空间不一致导致的 default-deny 误拒（Issue IL08EQ / 台账 F-0027）**：上课大屏自动签到派发的 `@ext/attendance-record.attendance.sync_present` 因 ActionDescriptor 注册键与派发键的命名空间形态不同而查不到，内核 default-deny 以 403 `COMMAND_NOT_REGISTERED` 拒绝，签到数据不落库。`ActionRegistry` 新增派发专用解析 `resolveActionForDispatch()`：精确匹配优先，未命中时对插件形态命名空间（`@scope/name.` / UUID v7）剥前缀后只接受插件自己登记的 `__raw_alias` 描述符，不回退到平台命令描述符（防止插件借权），default-deny 语义不变。内核拒绝文案补上裸名与注册方式提示；`/api/plugins/execute-command` 的 404 与 `sandbox-command` 统一为 `code: COMMAND_HANDLER_NOT_REGISTERED`（台账 F-0022 错误文案分裂）。回归测试见 `kernel-command-deny.test.ts` / `plugin-namespace.test.ts`。
 
 - **课件运行时脚本此前从未被注入（Issue IL07DM 附带修复）**：`server/routes/shared.ts` 的 `collectCoursewareRuntimeScripts` 同步调用了 `ServiceRegistry.resolve()`，而该方法是 `async` 签名 —— 拿到的 Promise 上 `list` 不存在，函数恒定早退返回空。后果是「课件运行时脚本扩展点」自上线起就没有生效过（平台自带的分数变量监视器也没真正跑起来）。改为走注册表的同步内省 API `list()` 按 token 名查实例，并补 `server/__tests__/courseware-runtime-script-arbitration.test.ts` 回归守卫。
@@ -192,6 +194,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 - **插件中心隐藏系统核心插件**：发现、社区、开发者三个子视图的已安装列表只保留用户自行安装的扩展，内核预加载的 `@openlearn/*` 核心插件（builtin / vfs / process / management / ai-planner 等）不再展示——它们随宿主启动注册，用户既不能停用也不能卸载；更新角标与旧格式迁移提示同步按可见插件统计。此前发现页的「显示系统核心插件」开关一并移除，ZIP 安装入口保持不变。
 - **只读白板按视口挂载插件渲染器**：`whiteboard.renderer` 的每个图元都会创建插件前端实例（含 iframe），全班专注锁定的只读演示态下这些实例原本全量挂载。新增 `DeferredMountWhenVisible`：可编辑态仍立即挂载（首屏零延迟），只读态改为进入视口（含 800px 预取边距）后才挂载且挂载后不再卸载；环境无 `IntersectionObserver` 时回退为立即挂载。
+
+### Docs
+
+- **文档统一到 `openlearn-next-skill` 技能合集口径**：`openlearn-next-plugin-dev` 已升级为合集形态（部署与启动 + 插件开发与仓库协作 + 外部贡献者 Fork 贡献三个子技能，SkillHub v1.0.0）。安装指南「方式五」、部署指南「方式四」、插件开发完全指南 §2.8、快速上手手册 §4、贡献者指南，以及两份 HTML 指南（`plugin-skill-guide` / `platform-plugin-onboarding-guide`）统一把 SkillHub 提示词作为首选安装通道；skills 仓库中的 `openlearn-next-plugin-dev` 目录明确为插件开发单技能版（历史名称，命令仍可用）。
 
 ### Breaking Changes
 
