@@ -1,6 +1,7 @@
 import { EventBus } from '../event-bus/index.js';
 import { CommandBus } from '../command-bus/index.js';
 import { ActionRegistry } from '../registry/index.js';
+import { stripPluginNamespaceForLookup } from '../plugin-host/plugin-namespace.js';
 import { CapabilityGuard } from '../capability/index.js';
 import { ProcessManager } from '../process-manager/index.js';
 import { NodeEsmLoader } from '../esm-loader/index.js';
@@ -62,6 +63,7 @@ import {
   IAuthSessionBridgeToken,
   ICoursewareRuntimeScriptRegistryToken,
   IFileStorageExtensionRegistryToken,
+  ICoursewareAdapterRegistryToken,
   ICreditAwardServiceToken,
   IRewardCatalogServiceToken,
   ICreditRedemptionServiceToken,
@@ -98,6 +100,7 @@ import { DbSideEffectEnqueuer } from '../di/pending-side-effect-enqueuer.js';
 import { AuthSessionBridgeService } from '../di/auth-session-bridge-service.js';
 import { CoursewareRuntimeScriptRegistry } from '../di/courseware-runtime-script-registry.js';
 import { FileStorageExtensionRegistry } from '../di/file-storage-extension-registry.js';
+import { CoursewareAdapterRegistry } from '../di/courseware-adapter-registry.js';
 import { PluginHost } from '../plugin-host/index.js';
 import { setPluginNamespaceResolver } from '../observability/plugin-metrics.js';
 import { WorkerManager } from '../worker-runtime/worker-manager.js';
@@ -371,6 +374,8 @@ export class Kernel {
     // （iframe 为 credentialless + 无 allow-same-origin，父窗口无法注入，只能由服务端渲染时拼接）
     this.serviceRegistry.register(ICoursewareRuntimeScriptRegistryToken, new CoursewareRuntimeScriptRegistry());
     this.serviceRegistry.register(IFileStorageExtensionRegistryToken, new FileStorageExtensionRegistry());
+    // 课件协议适配器注册表（IL07DM · P3）：插件可接管某个课件协议的翻译层
+    this.serviceRegistry.register(ICoursewareAdapterRegistryToken, new CoursewareAdapterRegistry());
 
     // 教学环节流转门禁（插件可注册守卫，如「随堂测验达标」「前置实验已提交」）。
     // 必须注册**单例** `defaultStageGuardPipeline`：LessonRuntime 在未显式注入时
@@ -407,7 +412,11 @@ export class Kernel {
 
     // Capability check interceptor
     this.commandBus.setInterceptor(async (command) => {
-      const action = this.actionRegistry.getActionByCommandType(command.type);
+      // IL08EQ: resolve via the dispatch-aware lookup so a plugin command declared
+      // under its bare name still matches when dispatched under <manifest.id>.<name>.
+      // Exact matches are unchanged; the bare-name fallback only accepts the
+      // plugin's own '__raw_alias' descriptor, so default-deny stays intact.
+      const action = this.actionRegistry.resolveActionForDispatch(command.type);
       if (action) {
         // Validate payload using inputSchema if available
         if (action.inputSchema) {
@@ -502,10 +511,17 @@ export class Kernel {
         // 该拒绝是**授权失败**而非服务端故障：携带 status=403 + code，
         // 让 /api/commands 返回 403 而不是 500（此前 500 会被前端当作崩溃上报，
         // 也会掩盖「插件忘了注册描述符」这一真实的升级兼容问题）。
+        // F-0022 / IL08EQ: 让错误文案自带可执行的修复线索（裸名 + 注册方式），
+        // 而不是让前端只拿到一句「denied by default」无从归因。
+        const bareHint = stripPluginNamespaceForLookup(command.type);
         const err = new Error(
           `[Security] Command "${command.type}" has no registered action descriptor and is denied by default. ` +
             `Only commands registered via actionRegistry.register() may be dispatched. ` +
-            `If you own this command, register an ActionDescriptor (capabilityRequired + inputSchema).`,
+            (bareHint
+              ? `If you own this plugin command, register an ActionDescriptor for "${bareHint}" via ` +
+                `ctx.services.actionRegistry.register({ commandType: "${bareHint}", capabilityRequired, inputSchema }) ` +
+                `(the host adds the namespace prefix automatically). `
+              : `If you own this command, register an ActionDescriptor (capabilityRequired + inputSchema). `),
         ) as any;
         err.status = 403;
         err.code = 'COMMAND_NOT_REGISTERED';
