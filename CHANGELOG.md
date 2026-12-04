@@ -33,6 +33,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 - **课后「一键下发到学生端」只写教师本地内存态（Issue IL0ASA）**：`PostClassWrapupView` 此前仅拼字符串、调用 `onBroadcastNotice` 并弹「已记录」toast，没有创建任何作业实体；教师离开页面即丢失，学生端通知铃铛与作业列表均无新增。现在该按钮通过统一写入口 `POST /api/learning-surface-assignments`（`kind=traditional`）真实创建班级作业并落 `assignments`，学生下次打开即可看到「新发布作业」并正常提交；标题为空走原生必填校验与明确 toast，班级/请求失败一律报错 toast，不再出现「学生端实时推送尚未接通，请口头同步」的假成功文案。IL02M5 的实时提醒保留为落库成功后的补充通知，失败不影响作业创建结果。新增 `server/__tests__/learning-surface-assignment-traditional.test.ts` 与教师端交互回归测试。
 
+- **课件策略列表超过 500 条不再静默截断（Issue IL0BHV / P0-2）**：`courseware.list` 默认仍返回裸数组，新增可选 `includeTotal`；`GET /api/courseware?include=total` 返回 `{ data, total, limit: 500, hasMore }`。管理页据此显示课件库总数与「仅加载最近 N 条、搜索/筛选仅覆盖已加载范围」的警示，空结果状态也保留该提示；恰好 500 条且 `hasMore=false` 时不误报，旧服务端无元数据时按达到 500 条保守提示。完整分页仍由父单 P1 跟踪。
+
 - **大屏展台 `stage.display.card` 槽位上下文补齐（Issue IL08EQ 后续）**：该槽位原先只收到 `{ lessonId, stage }`，插件无法按课题、实时课堂数据或语言渲染卡片；现与 `stage.display.overlay` 对齐，注入 `{ lessonId, lessonTitle, stage, data, isFullscreen, lang }`。新增 `StageDisplayCardSlotProps` 具名接口并重新生成 props 契约（92 → 93），槽位文档同步更新。
 
 - **插件命令命名空间不一致导致的 default-deny 误拒（Issue IL08EQ / 台账 F-0027）**：上课大屏自动签到派发的 `@ext/attendance-record.attendance.sync_present` 因 ActionDescriptor 注册键与派发键的命名空间形态不同而查不到，内核 default-deny 以 403 `COMMAND_NOT_REGISTERED` 拒绝，签到数据不落库。`ActionRegistry` 新增派发专用解析 `resolveActionForDispatch()`：精确匹配优先，未命中时对插件形态命名空间（`@scope/name.` / UUID v7）剥前缀后只接受插件自己登记的 `__raw_alias` 描述符，不回退到平台命令描述符（防止插件借权），default-deny 语义不变。内核拒绝文案补上裸名与注册方式提示；`/api/plugins/execute-command` 的 404 与 `sandbox-command` 统一为 `code: COMMAND_HANDLER_NOT_REGISTERED`（台账 F-0022 错误文案分裂）。回归测试见 `kernel-command-deny.test.ts` / `plugin-namespace.test.ts`。
@@ -184,6 +186,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 - **课堂「学生提交数据」列表周期性闪动**：`useLiveClassroomSubmissions` 的 2s 轮询此前把每轮结果直接写入状态，列表在「与上次一致」与「重新拉取」之间反复翻转；改为内容去重后**静默刷新**（引用不变即不触发渲染），`LiveSubmissionsPanel` 首屏占位只在真正没有数据且尚未返回时出现，不再随轮询忽隐忽现。
 
 ### Refactor / Performance
+
+- **全量测试增加跨 worktree 全局锁与资源保护**：`pnpm test` / `pnpm test:coverage` 统一经 `scripts/run-vitest.mjs` 启动，以 UID 级 `/tmp` flock 串行化主工作区与所有 `.worktrees` / `.codebuddy` 工作树，展示持锁 PID、worktree、等待时长及 Vitest 实际耗时；根据可用内存、Swap 余量与 1 分钟负载自动收敛 worker，避免多 Agent 同时全量测试导致 Swap 抖动和 `Timeout waiting for worker to respond`。显式文件/目录参数及日常 `pnpm vitest run <file>` 不等待全量锁；基线对照约定只跑失败用例。与此同时，`OPENLEARN_DATA_DIR` 与 `OPENLEARN_PLUGINS_DIR` 从仅按 `VITEST_POOL_ID` 命名改为 run/pool/PID 唯一目录，消除不同 worktree 共用 `/tmp/openlearn_test_data_*`、`/tmp/openlearn-plugins-run-*` 的跨分支污染，并在 worker 退出时清理自身目录。
 
 - **全局轮询数据统一按内容去重**：新增 `src/utils/contentEqual.ts`（`contentEqual` / `toContentKey`），把机房、今日课表、班级课表与考勤、插件 / 事件 / 审批、VFS / 进程 / 注册命令、班级名册 / 进度 / 看板等每 2s 轮询的集合全部改为「内容不变就保留原引用」，并统一了此前散落在 `lessonSlice` / `classSlice` / `useLessonCrud` / `useLessonTimeline` / `useWhiteboardPages` 里的 5 处内联 `JSON.stringify` 比对。实测 9 个教师页签空闲 10s（5 轮轮询）共产生 35 次「内容相同」写入（约 3.5 次/秒），改动后全部收敛为返回旧引用；同窗口 `#root` DOM 变更记录为 0，页面外观无任何变化。顺带移除每 2 秒翻转且无任何消费方的 `loadingLabs` / `setLoadingLabs`，以及 `systemDataSlice` 中没有写入方的死字段 `computerLabs` / `todaySchedules`（真源在 `useLabAndSchedule`）。同一轮补齐课堂侧三处：进行中会话列表（15s）、学生端 `activeSession`（20s）、点名计数 `rollcall-counts`（15s，Map 用快照键比对）不再每轮换引用。
 
