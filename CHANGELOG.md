@@ -12,6 +12,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Features
 
+- **课件策略页支持搜索与策略筛选（Issue IL0BHU / P0-1）**：管理员可按课件名称、`id`、`uuid` 搜索，并筛选自动提交开启、允许 https 外网或非默认策略；页面显示当前结果数与已加载总数，无匹配时提供空状态与一键清除筛选。筛选只作用于已保存策略，未保存的逐行草稿在切换关键词后保留；本次不改列表接口与默认策略，500 条截断提示、元数据补充和分页分别由 IL0BHV / IL0BHW / 父单 P1 跟踪。
+
 - **课前广播与课后作业通知接通学生端实时推送（Issue IL02M5）**：教师端两处入口共用 `teacher-broadcast-notice` → `classroom:notice_broadcast` 单向通道，服务端校验任课教师/管理员与班级归属、写入 `classroom_feed` 后按「课节 + 班级」房间投递；教师端动态流改读真实落库事件（不再本地伪造），toast 显示服务端按在场 socket 统计的实际送达人数；学生端收到非阻断通知 toast，重进课节时按当前活动会话补发最近一条。本期只做单向文本通知，不做富媒体与已读回执。
 
 - **互动课件逐题作答明细采集（Issue IL07DM）**：新增平台原生探针 `packages/plugins/answer-detail-probe.ts`，在课件 iframe 内采集**逐题作答明细**（每题选择值 / 文本 / 改答次数 / 耗时 / 能否判定对错），以 `window.LMS.log('answer_detail', …)` 上报，载荷契约为 `openlearn.answer_detail.v1`，键名刻意避开 `score` / `points` / `text` / `completion` 等成绩抽取词表。`data-lms-correct="true"` 标在选项上表示「该选项是正确答案」，探针据此比对；课件未标注时 `isCorrect` 恒为 `null`（平台不猜判分）。探针默认让位于 SCORM / xAPI / H5P 适配器，可用 `window.__LMS_ANSWER_PROBE_DISABLED__` 或 `__LMS_ANSWER_PROBE_HANDLES__[i].stop()` 退出。
@@ -30,6 +32,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 ### Fixes
 
 - **课后「一键下发到学生端」只写教师本地内存态（Issue IL0ASA）**：`PostClassWrapupView` 此前仅拼字符串、调用 `onBroadcastNotice` 并弹「已记录」toast，没有创建任何作业实体；教师离开页面即丢失，学生端通知铃铛与作业列表均无新增。现在该按钮通过统一写入口 `POST /api/learning-surface-assignments`（`kind=traditional`）真实创建班级作业并落 `assignments`，学生下次打开即可看到「新发布作业」并正常提交；标题为空走原生必填校验与明确 toast，班级/请求失败一律报错 toast，不再出现「学生端实时推送尚未接通，请口头同步」的假成功文案。IL02M5 的实时提醒保留为落库成功后的补充通知，失败不影响作业创建结果。新增 `server/__tests__/learning-surface-assignment-traditional.test.ts` 与教师端交互回归测试。
+
+- **大屏展台 `stage.display.card` 槽位上下文补齐（Issue IL08EQ 后续）**：该槽位原先只收到 `{ lessonId, stage }`，插件无法按课题、实时课堂数据或语言渲染卡片；现与 `stage.display.overlay` 对齐，注入 `{ lessonId, lessonTitle, stage, data, isFullscreen, lang }`。新增 `StageDisplayCardSlotProps` 具名接口并重新生成 props 契约（92 → 93），槽位文档同步更新。
 
 - **插件命令命名空间不一致导致的 default-deny 误拒（Issue IL08EQ / 台账 F-0027）**：上课大屏自动签到派发的 `@ext/attendance-record.attendance.sync_present` 因 ActionDescriptor 注册键与派发键的命名空间形态不同而查不到，内核 default-deny 以 403 `COMMAND_NOT_REGISTERED` 拒绝，签到数据不落库。`ActionRegistry` 新增派发专用解析 `resolveActionForDispatch()`：精确匹配优先，未命中时对插件形态命名空间（`@scope/name.` / UUID v7）剥前缀后只接受插件自己登记的 `__raw_alias` 描述符，不回退到平台命令描述符（防止插件借权），default-deny 语义不变。内核拒绝文案补上裸名与注册方式提示；`/api/plugins/execute-command` 的 404 与 `sandbox-command` 统一为 `code: COMMAND_HANDLER_NOT_REGISTERED`（台账 F-0022 错误文案分裂）。回归测试见 `kernel-command-deny.test.ts` / `plugin-namespace.test.ts`。
 
@@ -192,6 +196,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 - **插件中心隐藏系统核心插件**：发现、社区、开发者三个子视图的已安装列表只保留用户自行安装的扩展，内核预加载的 `@openlearn/*` 核心插件（builtin / vfs / process / management / ai-planner 等）不再展示——它们随宿主启动注册，用户既不能停用也不能卸载；更新角标与旧格式迁移提示同步按可见插件统计。此前发现页的「显示系统核心插件」开关一并移除，ZIP 安装入口保持不变。
 - **只读白板按视口挂载插件渲染器**：`whiteboard.renderer` 的每个图元都会创建插件前端实例（含 iframe），全班专注锁定的只读演示态下这些实例原本全量挂载。新增 `DeferredMountWhenVisible`：可编辑态仍立即挂载（首屏零延迟），只读态改为进入视口（含 800px 预取边距）后才挂载且挂载后不再卸载；环境无 `IntersectionObserver` 时回退为立即挂载。
+
+### Docs
+
+- **文档统一到 `openlearn-next-skill` 技能合集口径**：`openlearn-next-plugin-dev` 已升级为合集形态（部署与启动 + 插件开发与仓库协作 + 外部贡献者 Fork 贡献三个子技能，SkillHub v1.0.0）。安装指南「方式五」、部署指南「方式四」、插件开发完全指南 §2.8、快速上手手册 §4、贡献者指南，以及两份 HTML 指南（`plugin-skill-guide` / `platform-plugin-onboarding-guide`）统一把 SkillHub 提示词作为首选安装通道；skills 仓库中的 `openlearn-next-plugin-dev` 目录明确为插件开发单技能版（历史名称，命令仍可用）。
 
 ### Breaking Changes
 
