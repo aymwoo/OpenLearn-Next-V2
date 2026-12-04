@@ -29,6 +29,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Fixes
 
+- **课后「一键下发到学生端」只写教师本地内存态（Issue IL0ASA）**：`PostClassWrapupView` 此前仅拼字符串、调用 `onBroadcastNotice` 并弹「已记录」toast，没有创建任何作业实体；教师离开页面即丢失，学生端通知铃铛与作业列表均无新增。现在该按钮通过统一写入口 `POST /api/learning-surface-assignments`（`kind=traditional`）真实创建班级作业并落 `assignments`，学生下次打开即可看到「新发布作业」并正常提交；标题为空走原生必填校验与明确 toast，班级/请求失败一律报错 toast，不再出现「学生端实时推送尚未接通，请口头同步」的假成功文案。IL02M5 的实时提醒保留为落库成功后的补充通知，失败不影响作业创建结果。新增 `server/__tests__/learning-surface-assignment-traditional.test.ts` 与教师端交互回归测试。
+
 - **插件命令命名空间不一致导致的 default-deny 误拒（Issue IL08EQ / 台账 F-0027）**：上课大屏自动签到派发的 `@ext/attendance-record.attendance.sync_present` 因 ActionDescriptor 注册键与派发键的命名空间形态不同而查不到，内核 default-deny 以 403 `COMMAND_NOT_REGISTERED` 拒绝，签到数据不落库。`ActionRegistry` 新增派发专用解析 `resolveActionForDispatch()`：精确匹配优先，未命中时对插件形态命名空间（`@scope/name.` / UUID v7）剥前缀后只接受插件自己登记的 `__raw_alias` 描述符，不回退到平台命令描述符（防止插件借权），default-deny 语义不变。内核拒绝文案补上裸名与注册方式提示；`/api/plugins/execute-command` 的 404 与 `sandbox-command` 统一为 `code: COMMAND_HANDLER_NOT_REGISTERED`（台账 F-0022 错误文案分裂）。回归测试见 `kernel-command-deny.test.ts` / `plugin-namespace.test.ts`。
 
 - **课件运行时脚本此前从未被注入（Issue IL07DM 附带修复）**：`server/routes/shared.ts` 的 `collectCoursewareRuntimeScripts` 同步调用了 `ServiceRegistry.resolve()`，而该方法是 `async` 签名 —— 拿到的 Promise 上 `list` 不存在，函数恒定早退返回空。后果是「课件运行时脚本扩展点」自上线起就没有生效过（平台自带的分数变量监视器也没真正跑起来）。改为走注册表的同步内省 API `list()` 按 token 名查实例，并补 `server/__tests__/courseware-runtime-script-arbitration.test.ts` 回归守卫。
