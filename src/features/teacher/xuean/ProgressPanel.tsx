@@ -87,7 +87,7 @@ function formatSubmission(json: string): string {
   }
 }
 
-export function ProgressPanel() {
+export function ProgressPanel({ activityType }: { activityType?: string | null } = {}) {
   const appData = useOptionalAppData();
   const lessonId = appData?.selectedLesson ?? '';
   const students = appData?.students ?? [];
@@ -171,11 +171,17 @@ export function ProgressPanel() {
     setExpanded((prev) => ({ ...prev, [activityId]: !prev[activityId] }));
   };
 
+  // 课中「环节工作区」只呈现本环节对应的活动：学案环节与活动按类型一一对应
+  // （预习 → 阅读、研读 → 作品提交、练习 → 测验），不传 activityType 时保持整节课全景（备课面）。
+  const activities = activityType
+    ? (data?.activities ?? []).filter((a) => a.type === activityType)
+    : (data?.activities ?? []);
+
   const overallRate =
-    data && data.activities.length > 0 && data.totalStudents > 0
+    data && activities.length > 0 && data.totalStudents > 0
       ? Math.round(
-          (data.activities.reduce((acc, a) => acc + a.summary.done, 0) /
-            (data.activities.reduce((acc, a) => acc + a.summary.total, 0) || 1)) *
+          (activities.reduce((acc, a) => acc + a.summary.done, 0) /
+            (activities.reduce((acc, a) => acc + a.summary.total, 0) || 1)) *
             100,
         )
       : 0;
@@ -259,12 +265,24 @@ export function ProgressPanel() {
       </div>
     );
 
+  // 当前环节没有对应类型的活动：整节课有活动，但都不属于这个环节。
+  if (activities.length === 0)
+    return (
+      <div className="text-center text-muted py-16 border-2 border-dashed border-theme rounded-xl text-sm">
+        <p>本环节还没有对应的活动</p>
+        <p className="text-xs mt-1">
+          本环节演示 {ACTIVITY_TYPE_LABELS[activityType ?? ''] ?? activityType}{' '}
+          类活动，到「活动编排」添加后即可在此演示。
+        </p>
+      </div>
+    );
+
   return (
     <div className="flex flex-col h-full overflow-y-auto">
       {/* 顶部概览卡 */}
       <div className="px-4 py-3 border-b border-theme bg-surface/75 backdrop-blur-sm sticky top-0 z-10">
         <div className="grid grid-cols-3 gap-3 text-center">
-          <OverviewCell label="活动数" value={data.activities.length} />
+          <OverviewCell label="活动数" value={activities.length} />
           <OverviewCell label="学生数" value={data.totalStudents} />
           <OverviewCell label="整体完成率" value={`${overallRate}%`} accent />
         </div>
@@ -283,7 +301,7 @@ export function ProgressPanel() {
           <button
             type="button"
             onClick={handleSyncAll}
-            disabled={syncing || data.activities.length === 0}
+            disabled={syncing || activities.length === 0}
             className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg border border-primary-theme/30 text-primary-theme font-bold hover:bg-primary-theme/10 disabled:opacity-50"
           >
             <RefreshCw size={12} className={syncing ? 'animate-spin' : ''} />
@@ -302,7 +320,7 @@ export function ProgressPanel() {
 
       {/* 活动列表 */}
       <div className="p-3 space-y-3">
-        {data.activities.map((a, i) => {
+        {activities.map((a, i) => {
           const doneRate = a.summary.total > 0 ? Math.round((a.summary.done / a.summary.total) * 100) : 0;
           const isOpen = expanded[a.id];
           // 面板接口已经是「活动 × 学生」的行集，直接投影成契约 §5.2 的逐生视图，

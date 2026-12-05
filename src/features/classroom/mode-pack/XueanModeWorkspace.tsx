@@ -6,6 +6,7 @@
  * 通知 `xuean:task` 通道。成绩面板经 xuean-adapter 投影聚合。
  */
 import type { ClassroomActiveSegmentMainSlotProps } from '../../../plugin-host/types';
+import { xueanActivityTypeForSegment } from '../../../../packages/core/plugin-host/course-delivery-mode';
 import { ProgressPanel } from '../../teacher/xuean/ProgressPanel';
 import { StudentXueanView } from '../../student/xuean/StudentXueanView';
 
@@ -16,6 +17,9 @@ export function XueanModeWorkspace(props: ClassroomActiveSegmentMainSlotProps & 
   const title = segment.title || segment.id;
   const segmentType = typeof segment.type === 'string' ? segment.type : 'xuean';
   const effectiveLessonId = lessonId || '';
+  // 学案环节与活动按类型一一对应（预习 → 阅读、研读 → 作品提交、练习 → 测验）：
+  // 课中环节工作区只呈现本环节的活动，不再把整节课的全部环节一并铺开。
+  const segmentActivityType = segmentType.startsWith('xuean') ? xueanActivityTypeForSegment(segmentType) : null;
 
   return (
     <div
@@ -65,7 +69,7 @@ export function XueanModeWorkspace(props: ClassroomActiveSegmentMainSlotProps & 
             <p className="text-xs text-muted p-3">缺少课节 id，无法加载学案。</p>
           )
         ) : (
-          <ProgressPanel />
+          <ProgressPanel activityType={segmentActivityType} />
         )}
       </div>
     </div>

@@ -53,6 +53,7 @@ Manifest 贡献键：`contributes['mode.pack']`（见 `@openlearn/plugin-sdk` �
 
 - timeline 注册 `xuean` 与 `xuean:preview|study|drill`；扩展点 `targetType` 经 `extensionCoversSegmentType` 做前缀匹配（与 Mode Pack 契约一致）。
 - 教师 `active_segment.main` → `ProgressPanel`；学生 `student_main` primary → `StudentXueanView`；隐藏学生平行「学案」tab。
+- 教师环节工作区按**本环节**收窄活动：环节类型经 `xueanActivityTypeForSegment` 推导出唯一活动类型（`xuean:preview` → `reading`、`xuean` / `xuean:study` → `submission`、`xuean:drill` → `quiz`），`ProgressPanel` 只统计与呈现该类型活动；本环节没有对应类型的活动时给出环节级空态，不回落到整节课全景。备课面的「进度面板」（`XueanEditor`）不传该参数，仍是整节课全景；非学案环节（白板 / 第三方模式包）不做收窄。
 - 服务端注册共享通道 `xuean:task` 与 SubmissionAdapter `xuean-adapter`（只读投影 `activity_progress` 进统一成绩面板；`modeId=xuean`）。
 - 作答真值仍写 `POST /api/lesson-activities/:id/progress`（旧 `/api/activities/:id/progress` 为 307 兼容别名）；工作区在写库成功后 `flow.sendMessage({ channel: 'xuean:task' })` 通知。
 - 进度事件与只读对账：`activity.progress_updated` / `student.progress_updated` 带 `revision`（与写库同一版本号，迁移 `087`），第三方插件经 `ctx.services.progressRead`（`progress:read`）按 `sinceRevision` 拉增量，见[进度扩展契约](../architecture/progress-plugin-extension-contract.md) §5。

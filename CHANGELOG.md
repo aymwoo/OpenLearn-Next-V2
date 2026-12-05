@@ -40,6 +40,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Fixes
 
+- **学案课「演示」把整节课的教学环节一并铺开（Issue IL0PCV）**：学案课中栏的「环节工作区」（点环节广播、环节卡显示「演示中」后自动切入）此前直接渲染 `ProgressPanel` 的整节课全景，右侧会同时列出预习、练习、调查、讨论、课件、创作、表单等全部活动，看起来像把整节课的所有环节一起展开。现在按「环节即活动」的既有类型约定收窄（复用 `packages/core/plugin-host/course-delivery-mode` 的 `xueanActivityTypeForSegment`）：`xuean:preview` → 阅读、`xuean`（含 `xuean:study`）→ 作品提交、`xuean:drill` → 测验。`ProgressPanel` 新增可选 `activityType`，只在传入时按类型过滤，活动数、整体完成率与列表都只统计本环节；本环节没有对应类型活动时给出「本环节还没有对应的活动」环节级空态，而不是回落到全量列表。备课面的「进度面板」不传该参数，仍保持整节课全景；非学案环节（白板 / 第三方模式包）同样不做类型收窄。
+
 - **管理后台「主题管理」入口常驻高亮（Issue IL0P8O）**：`AdminPanel` 顶部模块条中 `kind: 'action'` 的入口（当前为「主题管理」）此前固定带 `text-primary-theme` 与 `hover:bg-primary-theme/10`，即使主题中心未打开、鼠标停在别的页签上也保持主色，看起来像一直处于激活态。现改为与未激活页签一致的 `text-gray-500 hover:text-gray-800`，只在悬停时变深，不再常驻主色。`AdminPanel.test.tsx` 增加回归断言，锁定 action 入口不使用主色高亮类。
 
 ## [0.8.1] - 2026-12-04
