@@ -97,6 +97,12 @@ function makeRows(count: number) {
   }));
 }
 
+// 500 行场景在 jsdom 里渲染较慢，全量并发跑时给首屏断言留足时间。
+const FIND_TIMEOUT = { timeout: 10_000 };
+function findByText(text: string) {
+  return screen.findByText(text, undefined, FIND_TIMEOUT);
+}
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -130,7 +136,7 @@ describe('AdminCoursewarePolicyPanel（服务端分页）', () => {
   it('首屏按分页参数请求，并展示总数、区间与页数', async () => {
     const fetchMock = mockCoursewareServer(makeRows(120));
     render(<AdminCoursewarePolicyPanel lang="zh" />);
-    await screen.findByText('课件 119');
+    await findByText('课件 119');
 
     const url = lastListUrl(fetchMock);
     expect(url).toContain('limit=50');
@@ -142,7 +148,7 @@ describe('AdminCoursewarePolicyPanel（服务端分页）', () => {
   it('关键词去抖后带 query 请求，并回到第一页', async () => {
     const fetchMock = mockCoursewareServer(makeRows(120));
     render(<AdminCoursewarePolicyPanel lang="zh" />);
-    await screen.findByText('课件 119');
+    await findByText('课件 119');
 
     fireEvent.click(screen.getByRole('button', { name: '下一页' }));
     await waitFor(() => expect(lastListUrl(fetchMock)).toContain('offset=50'));
@@ -155,14 +161,14 @@ describe('AdminCoursewarePolicyPanel（服务端分页）', () => {
       expect(url).toContain('query=');
       expect(url).toContain('offset=0');
     });
-    expect(await screen.findByText('课件 12')).toBeTruthy();
+    expect(await findByText('课件 12')).toBeTruthy();
     expect(screen.queryByText('课件 119')).toBeNull();
   });
 
   it('策略筛选带 policyFilter 请求，清除筛选回到全部', async () => {
     const fetchMock = mockCoursewareServer();
     render(<AdminCoursewarePolicyPanel lang="zh" />);
-    await screen.findByText('数学闯关.html');
+    await findByText('数学闯关.html');
 
     fireEvent.change(screen.getByRole('combobox', { name: '策略筛选' }), {
       target: { value: 'nonDefault' },
@@ -173,28 +179,28 @@ describe('AdminCoursewarePolicyPanel（服务端分页）', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '清除筛选' }));
     await waitFor(() => expect(lastListUrl(fetchMock)).not.toContain('policyFilter='));
-    expect(await screen.findByText('共 3 条，当前第 1-3 条')).toBeTruthy();
+    expect(await findByText('共 3 条，当前第 1-3 条')).toBeTruthy();
   });
 
   it('翻页请求 offset 并按页渲染，上一页回到第一页', async () => {
     const fetchMock = mockCoursewareServer(makeRows(120));
     render(<AdminCoursewarePolicyPanel lang="zh" />);
-    await screen.findByText('课件 119');
+    await findByText('课件 119');
 
     fireEvent.click(screen.getByRole('button', { name: '下一页' }));
     await waitFor(() => expect(lastListUrl(fetchMock)).toContain('offset=50'));
-    expect(await screen.findByText('第 2 / 3 页')).toBeTruthy();
+    expect(await findByText('第 2 / 3 页')).toBeTruthy();
     expect(screen.queryByText('课件 119')).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: '上一页' }));
     await waitFor(() => expect(lastListUrl(fetchMock)).toContain('offset=0'));
-    expect(await screen.findByText('课件 119')).toBeTruthy();
+    expect(await findByText('课件 119')).toBeTruthy();
   });
 
   it('未保存的草稿在翻页后保留，且仍可提交保存', async () => {
     const fetchMock = mockCoursewareServer(makeRows(120));
     render(<AdminCoursewarePolicyPanel lang="zh" />);
-    await screen.findByText('课件 119');
+    await findByText('课件 119');
 
     const firstRow = screen.getByText('课件 119').closest('li') as HTMLElement;
     fireEvent.change(within(firstRow).getByRole('combobox', { name: '自动提交' }), {
@@ -202,9 +208,9 @@ describe('AdminCoursewarePolicyPanel（服务端分页）', () => {
     });
 
     fireEvent.click(screen.getByRole('button', { name: '下一页' }));
-    await screen.findByText('第 2 / 3 页');
+    await findByText('第 2 / 3 页');
     fireEvent.click(screen.getByRole('button', { name: '上一页' }));
-    await screen.findByText('课件 119');
+    await findByText('课件 119');
 
     const backRow = screen.getByText('课件 119').closest('li') as HTMLElement;
     expect(within(backRow).getByRole('combobox', { name: '自动提交' })).toHaveProperty('value', 'off');
@@ -224,16 +230,16 @@ describe('AdminCoursewarePolicyPanel（服务端分页）', () => {
   it('无匹配结果时显示空状态，并可一键清除搜索与筛选', async () => {
     mockCoursewareServer();
     render(<AdminCoursewarePolicyPanel lang="zh" />);
-    await screen.findByText('数学闯关.html');
+    await findByText('数学闯关.html');
 
     fireEvent.change(screen.getByRole('searchbox', { name: '搜索课件' }), {
       target: { value: '不存在的课件' },
     });
-    expect(await screen.findByText('没有匹配的课件。请检查关键词或调整策略筛选。')).toBeTruthy();
+    expect(await findByText('没有匹配的课件。请检查关键词或调整策略筛选。')).toBeTruthy();
     expect(screen.getByText('共 0 条')).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: '清除搜索与筛选' }));
-    expect(await screen.findByText('数学闯关.html')).toBeTruthy();
+    expect(await findByText('数学闯关.html')).toBeTruthy();
     expect(screen.getByRole('searchbox', { name: '搜索课件' })).toHaveProperty('value', '');
   });
 
@@ -246,7 +252,7 @@ describe('AdminCoursewarePolicyPanel（服务端分页）', () => {
     vi.stubGlobal('fetch', fetchMock);
 
     render(<AdminCoursewarePolicyPanel lang="zh" />);
-    await screen.findByText('课件 499');
+    await findByText('课件 499');
 
     const warning = await screen.findByTestId('courseware-list-truncation-warning');
     expect(warning.textContent).toContain('更早的课件可能无法在这里访问');
