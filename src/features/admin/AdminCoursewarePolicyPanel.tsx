@@ -8,12 +8,38 @@
  * `node scripts/backfill-courseware-policies.mjs --apply --auto-submit on --network https`。
  */
 import React, { useCallback, useEffect, useId, useState } from 'react';
-import { AlertTriangle, BookOpen, Check, ChevronLeft, ChevronRight, Loader2, RefreshCw, Search, X } from 'lucide-react';
+import {
+  AlertTriangle,
+  BookOpen,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Loader2,
+  RefreshCw,
+  Search,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { listFromEnvelope } from '../../utils/listEnvelope';
 
 type Lang = 'zh' | 'en';
 type AutoSubmit = 'on' | 'off';
 type Network = 'self' | 'https';
+
+interface CoursewareUsage {
+  lessonCount: number;
+  classCount: number;
+  attemptCount: number;
+  lastAttemptAt: number | null;
+  cleanable: boolean;
+  lessonRefs?: Array<{ lessonId: string; lessonTitle: string | null; classNames: string[] }>;
+}
+
+interface CoursewareDuplicateInfo {
+  groupKey: string;
+  basis: 'hash' | 'name_size';
+  hashConflict: boolean;
+}
 
 interface CoursewareRow {
   id: string;
@@ -25,6 +51,8 @@ interface CoursewareRow {
   uploader_name?: string | null;
   auto_submit_policy?: string;
   network_policy?: string;
+  usage?: CoursewareUsage;
+  duplicate?: CoursewareDuplicateInfo;
 }
 
 interface PolicyDraft {
@@ -39,7 +67,7 @@ interface CoursewareListMeta {
   hasMore: boolean;
 }
 
-export type CoursewarePolicyFilter = 'all' | 'autoSubmitOn' | 'networkHttps' | 'nonDefault';
+export type CoursewarePolicyFilter = 'all' | 'autoSubmitOn' | 'networkHttps' | 'nonDefault' | 'duplicatesOnly';
 
 /** 管理页单页条数：搜索、策略筛选与分页全部下沉到服务端，前端不再一次性渲染全部行。 */
 export const COURSEWARE_PAGE_SIZE = 50;
@@ -89,12 +117,15 @@ export function AdminCoursewarePolicyPanel({ lang }: { lang: Lang }) {
   const [drafts, setDrafts] = useState<Record<string, PolicyDraft>>({});
   const [loading, setLoading] = useState(true);
   const [savingId, setSavingId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
   const [policyFilter, setPolicyFilter] = useState<CoursewarePolicyFilter>('all');
   const [offset, setOffset] = useState(0);
+  // P3-b：疑似重复汇总（只做建议，不自动合并）
+  const [duplicateSummary, setDuplicateSummary] = useState<{ totalGroups: number; totalRows: number } | null>(null);
   const [resultAnnouncement, setResultAnnouncement] = useState('');
   const searchId = useId();
   const filterId = useId();
@@ -129,18 +160,36 @@ export function AdminCoursewarePolicyPanel({ lang }: { lang: Lang }) {
     setOffset(0);
   };
 
+  /** 疑似重复汇总只在首屏/回到第一页时拉取，翻页不重复全表扫描。 */
+  const loadDuplicateSummary = useCallback(async () => {
+    try {
+      const res = await fetch('/api/courseware/duplicates');
+      if (!res.ok) return;
+      const body = (await res.json()) as { totalGroups?: number; totalRows?: number };
+      setDuplicateSummary({
+        totalGroups: Number(body.totalGroups ?? 0),
+        totalRows: Number(body.totalRows ?? 0),
+      });
+    } catch {
+      // 汇总失败不影响主列表
+    }
+  }, []);
+
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
       const params = new URLSearchParams({
-        include: 'total',
+        include: 'usage',
         limit: String(COURSEWARE_PAGE_SIZE),
         offset: String(offset),
       });
       const keyword = debouncedQuery.trim();
       if (keyword) params.set('query', keyword);
-      if (policyFilter !== 'all') params.set('policyFilter', policyFilter);
+      // P3-b：疑似重复是独立维度，与策略筛选互斥（由同一个下拉表达）。
+      if (policyFilter === 'duplicatesOnly') params.set('duplicatesOnly', 'true');
+      else if (policyFilter !== 'all') params.set('policyFilter', policyFilter);
+      if (offset === 0) void loadDuplicateSummary();
       const res = await fetch(`/api/courseware?${params.toString()}`);
       const body = res.ok ? await res.json() : null;
       if (!res.ok) throw new Error(zh ? '课件列表加载失败' : 'Failed to load courseware');
@@ -174,7 +223,7 @@ export function AdminCoursewarePolicyPanel({ lang }: { lang: Lang }) {
     } finally {
       setLoading(false);
     }
-  }, [debouncedQuery, policyFilter, offset, zh]);
+  }, [debouncedQuery, policyFilter, offset, zh, loadDuplicateSummary]);
 
   useEffect(() => {
     void load();
@@ -218,6 +267,38 @@ export function AdminCoursewarePolicyPanel({ lang }: { lang: Lang }) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
       setSavingId(null);
+    }
+  };
+
+  const remove = async (row: CoursewareRow) => {
+    const usage = row.usage;
+    if (usage && !usage.cleanable) return; // 后端会硬拦截，前端不提供入口
+    const confirmed = window.confirm(
+      zh
+        ? `确认删除「${row.name}」？\n\n将同时删除课件记录与 storage/courseware/${row.uuid} 目录，且不可恢复。该课件当前无课节引用、无真实作答。`
+        : `Delete "${row.name}"?\n\nThis removes the courseware row and storage/courseware/${row.uuid} recursively. It cannot be undone. This item has no lesson references and no real attempts.`,
+    );
+    if (!confirmed) return;
+    setDeletingId(row.id);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await fetch(`/api/courseware/${encodeURIComponent(row.id)}`, { method: 'DELETE' });
+      const body = await res.json().catch(() => null);
+      if (!res.ok) {
+        throw new Error(body?.error || (zh ? '删除失败' : 'Failed to delete'));
+      }
+      setNotice(zh ? `已删除：${row.name}` : `Deleted: ${row.name}`);
+      // 删除后总数与当前页都可能变化，重新拉取；若当前页已空则退回上一页。
+      if (rows.length === 1 && offset > 0) {
+        setOffset(Math.max(0, offset - COURSEWARE_PAGE_SIZE));
+      } else {
+        await load();
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setDeletingId(null);
     }
   };
 
@@ -315,9 +396,38 @@ export function AdminCoursewarePolicyPanel({ lang }: { lang: Lang }) {
                   <option value="autoSubmitOn">{zh ? '仅看自动提交开启' : 'Auto-submit on'}</option>
                   <option value="networkHttps">{zh ? '仅看允许 https 外网' : 'External https allowed'}</option>
                   <option value="nonDefault">{zh ? '仅看非默认策略' : 'Non-default policy'}</option>
+                  <option value="duplicatesOnly">{zh ? '仅看疑似重复' : 'Possible duplicates'}</option>
                 </select>
               </label>
             </div>
+
+            {duplicateSummary && duplicateSummary.totalGroups > 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                <span>
+                  {zh
+                    ? `疑似重复 ${duplicateSummary.totalGroups} 组 / ${duplicateSummary.totalRows} 个课件（只做建议，不自动合并）`
+                    : `${duplicateSummary.totalGroups} possible duplicate group(s) / ${duplicateSummary.totalRows} items (suggestions only, never auto-merged)`}
+                </span>
+                {policyFilter !== 'duplicatesOnly' ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPolicyFilter('duplicatesOnly');
+                      setOffset(0);
+                    }}
+                    className="font-semibold text-amber-900 underline cursor-pointer"
+                  >
+                    {zh ? '仅看疑似重复' : 'Show duplicates'}
+                  </button>
+                ) : (
+                  <span>
+                    {zh
+                      ? '清理前请确认引用，本页不提供合并'
+                      : 'Check references before cleanup; merging is not offered here'}
+                  </span>
+                )}
+              </div>
+            )}
 
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p id={resultCountId} className="text-xs text-gray-500" aria-live="off">
@@ -394,9 +504,12 @@ export function AdminCoursewarePolicyPanel({ lang }: { lang: Lang }) {
                 draft.autoSubmit !== toAutoSubmit(row.auto_submit_policy) ||
                 draft.network !== toNetwork(row.network_policy);
               const saving = savingId === row.id;
+              const deleting = deletingId === row.id;
               const uploader = coursewareUploaderLabel(row);
               const createdAt = formatCoursewareCreatedAt(row.created_at, lang);
               const originalName = coursewareOriginalName(row);
+              const usage = row.usage;
+              const lastAttemptAt = usage?.lastAttemptAt ? formatCoursewareCreatedAt(usage.lastAttemptAt, lang) : null;
               return (
                 <li key={row.id} className="border border-gray-100 rounded-lg p-4 space-y-3">
                   <div className="flex items-start justify-between gap-3">
@@ -431,15 +544,32 @@ export function AdminCoursewarePolicyPanel({ lang }: { lang: Lang }) {
                         )}
                       </dl>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => void save(row)}
-                      disabled={saving || !dirty}
-                      className="shrink-0 px-3 py-1.5 text-xs font-semibold rounded-lg text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer flex items-center gap-1.5"
-                    >
-                      {saving ? <Loader2 size={12} className="animate-spin" /> : <Check size={12} />}
-                      {zh ? '保存' : 'Save'}
-                    </button>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      {usage?.cleanable && (
+                        <button
+                          type="button"
+                          onClick={() => void remove(row)}
+                          disabled={deleting || saving}
+                          aria-label={zh ? `删除课件 ${row.name}` : `Delete courseware ${row.name}`}
+                          title={
+                            zh ? '无引用、无真实作答，可安全删除' : 'No references or real attempts; safe to delete'
+                          }
+                          className="px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-rose-200 text-rose-600 hover:bg-rose-50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer flex items-center gap-1"
+                        >
+                          {deleting ? <Loader2 size={12} className="animate-spin" /> : <Trash2 size={12} />}
+                          {zh ? '删除' : 'Delete'}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => void save(row)}
+                        disabled={saving || !dirty}
+                        className="px-3 py-1.5 text-xs font-semibold rounded-lg text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer flex items-center gap-1.5"
+                      >
+                        {saving ? <Loader2 size={12} className="animate-spin" /> : <Check size={12} />}
+                        {zh ? '保存' : 'Save'}
+                      </button>
+                    </div>
                   </div>
 
                   <div className="grid gap-3 sm:grid-cols-2">
@@ -493,6 +623,67 @@ export function AdminCoursewarePolicyPanel({ lang }: { lang: Lang }) {
                         ? '该课件的 CSP 会放行 https 外网请求，学生作答数据可能离开本平台。'
                         : 'This courseware CSP allows external https requests; student data may leave the platform.'}
                     </p>
+                  )}
+
+                  {row.duplicate && (
+                    <p data-testid={`courseware-duplicate-${row.id}`} className="text-xs text-amber-700">
+                      {row.duplicate.basis === 'hash'
+                        ? zh
+                          ? '疑似重复 · 依据内容哈希'
+                          : 'Possible duplicate · same content hash'
+                        : zh
+                          ? '疑似重复 · 依据文件名+大小'
+                          : 'Possible duplicate · same file name and size'}
+                      {row.duplicate.hashConflict
+                        ? zh
+                          ? '（哈希不一致，证据较弱）'
+                          : ' (hash mismatch, weaker evidence)'
+                        : ''}
+                    </p>
+                  )}
+
+                  {usage && (
+                    <div
+                      data-testid={`courseware-usage-${row.id}`}
+                      className="rounded-lg border border-gray-100 bg-gray-50 px-3 py-2 text-xs text-gray-600 space-y-1.5"
+                    >
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                        <span>{zh ? `课节引用 ${usage.lessonCount}` : `Lesson refs ${usage.lessonCount}`}</span>
+                        <span>{zh ? `历史班级 ${usage.classCount}` : `Classes ${usage.classCount}`}</span>
+                        <span>{zh ? `真实作答 ${usage.attemptCount} 次` : `Attempts ${usage.attemptCount}`}</span>
+                        <span>
+                          {lastAttemptAt
+                            ? `${zh ? '最近作答' : 'Last attempt'} ${lastAttemptAt}`
+                            : zh
+                              ? '暂无作答'
+                              : 'No attempts'}
+                        </span>
+                        {usage.cleanable ? (
+                          <span className="font-semibold text-emerald-700">
+                            {zh ? '无引用与作答，可清理' : 'Unused and cleanable'}
+                          </span>
+                        ) : (
+                          <span className="font-semibold text-amber-700">
+                            {zh ? '有引用 / 作答，禁止物理删除' : 'In use; physical deletion blocked'}
+                          </span>
+                        )}
+                      </div>
+                      {usage.lessonRefs && usage.lessonRefs.length > 0 && (
+                        <p className="leading-relaxed text-gray-500 break-words">
+                          {zh ? '引用课节' : 'Lessons'}：
+                          {usage.lessonRefs
+                            .slice(0, 5)
+                            .map(
+                              (ref) =>
+                                `${ref.lessonTitle || ref.lessonId}${
+                                  ref.classNames.length > 0 ? `（${ref.classNames.join('、')}）` : ''
+                                }`,
+                            )
+                            .join('；')}
+                          {usage.lessonCount > 5 ? ` … +${usage.lessonCount - 5}` : ''}
+                        </p>
+                      )}
+                    </div>
                   )}
                 </li>
               );

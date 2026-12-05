@@ -32,6 +32,7 @@
 | POST   | `/api/courseware/upload`                       | 教师/管理员            | 上传课件（base64）→ 落 VFS                |
 | POST   | `/api/courseware/confirm`                      | 教师/管理员            | 上传后登记 `courseware` 行                |
 | GET    | `/api/courseware`                              | 任意登录               | 课件列表（**无 `/list` 后缀**）           |
+| GET    | `/api/courseware/duplicates`                   | 任意登录               | 疑似重复课件汇总（只做建议，不合并）      |
 | DELETE | `/api/courseware/:id`                          | 教师/管理员            | 删除课件（**不是 POST**）                 |
 | POST   | `/api/courseware/attempts/:attemptId/log`      | 学生/教师              | 学生答题过程事件流                        |
 | POST   | `/api/courseware/attempts/:attemptId/submit`   | 学生/教师              | 学生最终提交分数                          |
@@ -49,7 +50,7 @@
 
 > **路由顺序陷阱**：`/api/courseware/attempts/:attemptId/promote` 等 `:attemptId` 形态的路由与 `/api/courseware/attempts/mark-absent`、`/api/courseware/attempts/auto-record` 这类**字面量**路径共存时，Express 按注册顺序匹配。新增 `/api/courseware/attempts/<字面量>` 端点时必须注册在 `attempts/:attemptId/*` 之前，否则会被当作 attemptId 吞掉。
 >
-> `GET /api/courseware/:id` 与 `GET /api/courseware/:id/access-token` 靠注册顺序区分（`access-token` 在前），同理不可调换。
+> `GET /api/courseware/:id` 与 `GET /api/courseware/:id/access-token` 靠注册顺序区分（`access-token` 在前），同理不可调换。`GET /api/courseware/duplicates` 是字面量路径，必须注册在 `GET /api/courseware/:id` 之前，否则会被 `:id` 吞掉。
 
 ---
 
@@ -634,7 +635,17 @@ socket.on('courseware-attempt-updated', async (payload) => {
 
 ### 11.1 `POST /api/courseware/upload` — 上传课件
 
-**角色**：教师/管理员。**Body**：`{ name, filename, base64Data }`（base64 字符串）。转发 `courseware.upload` 命令，HTML 分支响应 `{ success: true, id, uuid, name, entry, protocol }`（以 `packages/plugins/builtin.ts` 的 `courseware.upload` handler 为准；ZIP 分支会解包并递归登记多个文件）。`protocol` 由解包后的清单识别（`imsmanifest.xml` / `tincan.xml` / `activity.json` / `h5p.json`），并写入存储目录旁车 `.openlearn-courseware.json`；`courseware.type` 仍保持 `html` / `folder` 二态。
+**角色**：教师/管理员。**Body**：`{ name, filename, base64Data, allowDuplicate? }`（base64 字符串）。转发 `courseware.upload` 命令，HTML 分支响应 `{ success: true, id, uuid, name, entry, protocol }`（以 `packages/plugins/builtin.ts` 的 `courseware.upload` handler 为准；ZIP 分支会解包并递归登记多个文件）。`protocol` 由解包后的清单识别（`imsmanifest.xml` / `tincan.xml` / `activity.json` / `h5p.json`），并写入存储目录旁车 `.openlearn-courseware.json`；`courseware.type` 仍保持 `html` / `folder` 二态。
+
+**内容去重（IL0AY5 P3-a）**：上传前按「解包后文件树」算 SHA-256（`packages/core/db/courseware-hash.ts`：路径排序、忽略 `__MACOSX/` 与 `.DS_Store`/`Thumbs.db`、保留大小写、单 HTML 视为单条目树）。命中已存在课件的 `content_sha256` 且未显式 `allowDuplicate: true` 时，**在落盘前**返回：
+
+```
+HTTP 409
+{ success: false, code: 'COURSEWARE_DUPLICATE', error: '已存在相同内容的课件「…」，可复用已有课件，或选择仍然上传一份新副本',
+  duplicate: { id, uuid, name, type, entry, uploaderName, createdAt } }
+```
+
+前端据此提示「复用已有课件 / 仍然上传新副本 / 取消」；复用不新建 `courseware` 行，也不新建 `system_resources` 行。显式 `allowDuplicate: true` 时正常上传并仍写入哈希（便于后续分组）。存量哈希由 `pnpm exec tsx scripts/backfill-courseware-hashes.ts --apply` 回填（默认 dry-run，目录缺失的行保持 NULL）。
 
 ### 11.2 `POST /api/courseware/confirm` — 登记课件
 
@@ -651,12 +662,41 @@ socket.on('courseware-attempt-updated', async (payload) => {
 - `?limit=<n>`：单页条数，默认 500，上限 500（超过自动收敛）。
 - `?offset=<n>`：偏移，默认 0，负数按 0 处理。
 - `?include=total`：无其他参数时也返回信封（`total` / `limit` / `offset` / `hasMore`），供管理页显示总数（IL0BHV）。
+- `?include=usage`：返回分页信封，且每行附加 `usage`（IL0AY5 P2）：
+  - `lessonCount` / `classCount`：课节引用数与跨课节去重的历史班级数；引用只统计 `learning_surfaces`（`rendererId=html_courseware`、`source.kind=courseware`、排除 `deleted_at`）、旧 `html-applet` 白板元素、`lesson_activity_blocks` 三类；班级来自 `classroom_sessions` 的历史 `class_id`。
+  - `attemptCount` / `lastAttemptAt`：真实学生作答次数与最近时间（毫秒）。`learning_surface_attempts` 为权威，`is_preview=0` 且排除 guest/teacher 哨兵；仅未关联 Surface 的 legacy `courseware_attempt` 才计入，避免一次作答重复计算。
+  - `cleanable`：`lessonCount === 0 && attemptCount === 0`，仅此时允许物理删除。
+  - `lessonRefs`：最多返回全部引用课节的 `{ lessonId, lessonTitle, classIds, classNames }`（前端展示前再截取前 5 条）。
+- `?duplicatesOnly=true`：只返回落在疑似重复分组里的行（IL0AY5 P3-b），并强制附带 `usage`、每行附加 `duplicate`：
+  - `duplicate.groupKey`：组键（`hash:<sha256>` 或 `name_size:<original_name>\u0000<size>`）。
+  - `duplicate.basis`：`hash`（同一内容哈希）或 `name_size`（哈希缺失时的文件名+大小兜底）。
+  - `duplicate.hashConflict`：兜底组内存在 ≥2 个不同非空哈希，说明同名同大小但内容不同，证据较弱。
+  - 没有任何疑似重复时返回空页（`data: []`、`total: 0`、`hasMore: false`），**不会**退回全量列表。
 
-`total` 是**筛选后**总数，`hasMore = offset + data.length < total`。参数归一与 SQL 拼装在 `packages/plugins/courseware-list.ts` 的 `normalizeCoursewareListQuery`，由 `packages/plugins/builtin.ts` 注册的 `courseware.list` handler 调用。管理页「课件策略」以 `limit=50` 做服务端分页（IL0AY5 P1）；`page` / `pageSize` 这两个参数名仍不支持。
+`total` 是**筛选后**总数，`hasMore = offset + data.length < total`。参数归一与 SQL 拼装在 `packages/plugins/courseware-list.ts` 的 `normalizeCoursewareListQuery`，使用统计在 `packages/plugins/courseware-usage.ts`，分组口径在 `packages/plugins/courseware-duplicates.ts`，由 `packages/plugins/builtin.ts` 注册的 `courseware.list` handler 调用。管理页「课件策略」以 `limit=50` 做服务端分页；`page` / `pageSize` 这两个参数名仍不支持。
+
+#### `GET /api/courseware/duplicates` — 疑似重复汇总（IL0AY5 P3-b）
+
+**角色**：任意登录（`requireScopedAuth('authenticated')`，命令侧要求 `lesson:read`）。转发 `courseware.list_duplicates` 命令，**只读**：
+
+```json
+{ "totalGroups": 2, "totalRows": 5, "groups": [{ "key": "...", "basis": "hash", "hashConflict": false, "rows": [] }] }
+```
+
+分组口径：
+
+1. `content_sha256` 非空且同哈希的 ≥2 行成一组（`basis='hash'`）；已在哈希组里的行不再进入兜底分组。
+2. 其余行按 `original_name + size_bytes` 兜底，要求 `size_bytes > 0` 且 `original_name` 非空，≥2 行成组（`basis='name_size'`）。
+3. 组内排序：有课节引用或真实作答的行优先，其余按 `created_at` 升序；组之间哈希组优先。
+4. 旧库没有 `content_sha256` 列时整体退化为第 2 条，不报错。
+
+本端点与管理页**只给出建议**：不提供合并、批量删除或解除引用入口。合并需要人工确认引用迁移，属于后续独立设计。
 
 ### 11.4 `DELETE /api/courseware/:id` — 删除课件
 
 **角色**：教师/管理员（命令侧要求 `lesson:write`）。副作用（`courseware.delete` handler）：删 `courseware` 行 → 递归删除 `storage/courseware/<uuid>/` 目录 → 发布内核事件 `courseware.deleted`。响应 `{ success: true }`。课件不存在也返回 `success: true`（幂等）。
+
+**引用与作答保护（IL0AY5 P2）**：删除前用 `collectCoursewareUsage` 复核；若 `lessonCount > 0` 或 `attemptCount > 0`，返回 **409** 与 `code=COURSEWARE_IN_USE`，响应同时带 `usage`，不删行、不删文件。只有 `cleanable=true`（无三类课节引用且无真实作答）才允许物理删除；前端对不可清理资源不展示删除按钮，对可清理资源仍需二次确认。解除引用或历史数据归档需另行设计，本端点不提供强制删除开关。
 
 ### 11.5 `POST /api/courseware/attempts/:attemptId/adopt` — 归属认领
 

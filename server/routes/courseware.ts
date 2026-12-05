@@ -72,16 +72,25 @@ export function registerCoursewareRoutes(ctx: ServerContext) {
   // ── 1. 基础课件包管理（CommandBus）────────────────────────────────────────
   app.post('/api/courseware/upload', requireAuth('teacher', 'administrator'), async (req, res) => {
     try {
-      const { name, filename, base64Data } = req.body;
+      const { name, filename, base64Data, allowDuplicate } = req.body;
       const actorId = getActorId(req) || 'teacher';
       const cmd = kernelContainer.commandBus.createCommand(
         'courseware.upload',
-        { name, filename, base64Data },
+        { name, filename, base64Data, allowDuplicate: allowDuplicate === true },
         actorId,
       );
       const result = await kernelContainer.commandBus.execute(cmd);
       res.json(result);
     } catch (e: any) {
+      // IL0AY5 P3-a：内容重复不是普通错误，前端需要 duplicate 元数据才能提示「复用」。
+      if (e && e.code === 'COURSEWARE_DUPLICATE') {
+        return res.status(409).json({
+          success: false,
+          code: e.code,
+          error: e instanceof Error ? e.message : String(e),
+          duplicate: e.duplicate,
+        });
+      }
       sendSafeError(res, e);
     }
   });
@@ -109,7 +118,12 @@ export function registerCoursewareRoutes(ctx: ServerContext) {
       const actorId = getActorId(req) || 'system';
       // IL0BHV：仅显式 include=total 时返回截断元数据；缺省保持裸数组契约。
       // IL0AY5 P1：可选 query / policyFilter / limit / offset，任一存在即返回分页元数据。
-      const payload: Record<string, unknown> = { includeTotal: req.query.include === 'total' };
+      const payload: Record<string, unknown> = {
+        includeTotal: req.query.include === 'total' || req.query.include === 'usage',
+        includeUsage: req.query.include === 'usage',
+      };
+      // 只有显式 true 才进入疑似重复视图；传 false 等价于不传，避免破坏裸数组契约。
+      if (req.query.duplicatesOnly === 'true') payload.duplicatesOnly = true;
       if (typeof req.query.query === 'string') payload.query = req.query.query;
       if (typeof req.query.policyFilter === 'string') payload.policyFilter = req.query.policyFilter;
       // 命令 schema 里 limit/offset 是 NUMBER：query string 必须显式转数字，否则被 PayloadValidationError 拒成 400。
@@ -121,6 +135,19 @@ export function registerCoursewareRoutes(ctx: ServerContext) {
       const result = await kernelContainer.commandBus.execute(cmd);
       res.json(result);
     } catch (e: any) {
+      sendSafeError(res, e);
+    }
+  });
+
+  // P3-b：疑似重复分组（只读建议，不自动合并）。必须在 `/api/courseware/:id` 之前注册。
+  app.get('/api/courseware/duplicates', requireScopedAuth('authenticated'), async (req, res) => {
+    try {
+      const actorId = getActorId(req) || 'system';
+      const cmd = kernelContainer.commandBus.createCommand('courseware.list_duplicates', {}, actorId, {
+        silent: true,
+      });
+      res.json(await kernelContainer.commandBus.execute(cmd));
+    } catch (e: unknown) {
       sendSafeError(res, e);
     }
   });
