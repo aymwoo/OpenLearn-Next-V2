@@ -170,4 +170,75 @@ describe('ProgressPanel — 插件活动实时视图', () => {
 
     expect(getActivityProgressPanel).toHaveBeenCalledTimes(1);
   });
+
+  it('传入 activityType 时只呈现本环节的活动（课中演示不铺开整节课）', async () => {
+    getActivityProgressPanel.mockResolvedValue({
+      ok: true,
+      data: {
+        lessonId: 'lesson-1',
+        totalStudents: 2,
+        activities: [
+          {
+            id: 'a-reading',
+            lesson_id: 'lesson-1',
+            order_index: 0,
+            type: 'reading',
+            title: '预习：阅读材料',
+            students: [],
+            summary: { total: 2, done: 2, pending: 0 },
+          },
+          {
+            id: 'a-submission',
+            lesson_id: 'lesson-1',
+            order_index: 1,
+            type: 'submission',
+            title: '研读：提交收获',
+            students: [],
+            summary: { total: 2, done: 1, pending: 1 },
+          },
+          {
+            id: 'a-form',
+            lesson_id: 'lesson-1',
+            order_index: 2,
+            type: 'form',
+            title: '表单：课堂自评',
+            students: [],
+            summary: { total: 2, done: 0, pending: 2 },
+          },
+        ],
+      },
+    });
+
+    render(<ProgressPanel activityType="submission" />);
+
+    expect(await screen.findByText('研读：提交收获')).toBeTruthy();
+    expect(screen.queryByText('预习：阅读材料')).toBeNull();
+    expect(screen.queryByText('表单：课堂自评')).toBeNull();
+  });
+
+  it('当前环节没有对应类型的活动时给出环节级空态', async () => {
+    getActivityProgressPanel.mockResolvedValue({
+      ok: true,
+      data: {
+        lessonId: 'lesson-1',
+        totalStudents: 2,
+        activities: [
+          {
+            id: 'a-reading',
+            lesson_id: 'lesson-1',
+            order_index: 0,
+            type: 'reading',
+            title: '预习：阅读材料',
+            students: [],
+            summary: { total: 2, done: 0, pending: 2 },
+          },
+        ],
+      },
+    });
+
+    render(<ProgressPanel activityType="quiz" />);
+
+    expect(await screen.findByText('本环节还没有对应的活动')).toBeTruthy();
+    expect(screen.queryByText('预习：阅读材料')).toBeNull();
+  });
 });
