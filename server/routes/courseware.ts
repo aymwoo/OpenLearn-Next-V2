@@ -112,8 +112,11 @@ export function registerCoursewareRoutes(ctx: ServerContext) {
       const payload: Record<string, unknown> = { includeTotal: req.query.include === 'total' };
       if (typeof req.query.query === 'string') payload.query = req.query.query;
       if (typeof req.query.policyFilter === 'string') payload.policyFilter = req.query.policyFilter;
-      if (typeof req.query.limit === 'string') payload.limit = req.query.limit;
-      if (typeof req.query.offset === 'string') payload.offset = req.query.offset;
+      // 命令 schema 里 limit/offset 是 NUMBER：query string 必须显式转数字，否则被 PayloadValidationError 拒成 400。
+      const limit = Number(req.query.limit);
+      if (typeof req.query.limit === 'string' && Number.isFinite(limit)) payload.limit = limit;
+      const offset = Number(req.query.offset);
+      if (typeof req.query.offset === 'string' && Number.isFinite(offset)) payload.offset = offset;
       const cmd = kernelContainer.commandBus.createCommand('courseware.list', payload, actorId, { silent: true });
       const result = await kernelContainer.commandBus.execute(cmd);
       res.json(result);
