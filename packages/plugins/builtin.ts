@@ -2373,9 +2373,11 @@ export const BuiltinPlugin = {
       );
       if (collectors.size === 0) return summary;
 
+      // 解析失败与「没有注册表」等价：都当作无法判分，直接返回原摘要。
+      // 不写初始值：catch 分支必然 return，初值永远不会被读取（ESLint no-useless-assignment）。
       let registry: {
         get?: (owner: string, id: string) => { probe?: { graderCommand?: string } } | null;
-      } | null = null;
+      } | null;
       try {
         registry = await ctx.resolve(ICoursewareRuntimeScriptRegistryToken);
       } catch {
