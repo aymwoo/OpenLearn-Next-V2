@@ -12,6 +12,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Features
 
+- **第三方插件标注适配平台版本，超范围时在插件页醒目警告（Issue IL0HAI）**：`manifest.engines.openlearn` 此前只有安装/升级/重启恢复会校验，**启用路径完全不查** —— 平台升级后不兼容的插件仍能被启用，运行时才炸，而重启后又被打成 ERROR，同一份插件在两条路径上结论相反。现在把判定收敛到单一实现 `packages/core/plugin-host/platform-compat.ts`（四态：兼容 / 未声明 / 超范围 / 声明非法），安装、升级、**启用**、热重载、重启恢复五条路径共用同一结论；不兼容时抛带错误码的 `PlatformIncompatibleError`（`PLUGIN_ENGINE_INCOMPATIBLE`，HTTP 400），消息文本保持与原实现一致。
+
+  `GET /api/plugins`、`GET /api/plugins/:id`、`GET /api/plugins/community` 的每一项新增 `platformCompat`（`compatible` 为 `true` / `false` / `null` 三态，`null` 表示**未声明**且**不等于兼容**），并新增只读预检端点 `GET /api/plugins/platform-compat?range=`（仅管理员）。前端不在浏览器里引 semver：已安装卡片与社区卡片新增适配范围徽标、超范围时给出不可关闭的 `role="alert"` 横幅，安装向导在步骤 0/4 展示结论并禁止安装不兼容的包（**一键极速安装同样不能绕过**，此前只校验未签名确认）；未声明时显示中性提示而非静默放行。
+
+  社区注册表新增 `platformVersionRange`（与 manifest 同词汇），缺失时由旧 `minPlatformVersion` 派生 `>=x.y.z`，非法值降级为「未声明」而不丢整条记录。**未声明仍不拦截安装**，以保持存量第三方包可用；本次不加数据库列、不改 `plugins.manifest` 存储形态（判定为读时计算）。
+
 - **课件策略行补充辨认信息（Issue IL0BHW / P0-3）**：每条课件策略行在原有名称、`id`、`type` 之外，新增上传者（仅认 `uploader_name`，缺失显示 `-`，不拿 `uploader_id` 冒充姓名）、创建时间（毫秒时间戳按当前语言格式化）与 `uuid`；`original_name` 与课件名不同时才展示，避免重复信息。长文本一律 CSS 单行省略，完整值仍留在 DOM 中可选中复制；保存按钮不参与收缩，窄屏下一列排布、不产生横向溢出。仅展示 `courseware.list` 已返回的字段，不改接口、不新增数据库字段、不做引用与重复分析。
 
 - **课件策略页改为服务端搜索、策略筛选与分页（Issue IL0AY5 P1）**：`courseware.list` 新增可选 `query` / `policyFilter` / `limit` / `offset`，任一出现即返回分页信封 `{ data, total, limit, offset, hasMore }`；`total` 为筛选后总数，`hasMore = offset + data.length < total`。关键词按 `name` / `id` / `uuid` 模糊匹配（大小写不敏感、`%`/`_` 按字面转义、最长 100 字符），策略筛选支持 `all` / `autoSubmitOn` / `networkHttps` / `nonDefault`，非法值返回 400；`limit` 上限 500、负偏移归零。排序补 `id DESC` 作为次序键，避免 `created_at` 相同的行在翻页时重复或漏出。`GET /api/courseware` 透传同名 query 参数。
