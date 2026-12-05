@@ -108,7 +108,12 @@ export function registerCoursewareRoutes(ctx: ServerContext) {
     try {
       const actorId = getActorId(req) || 'system';
       // IL0BHV：仅显式 include=total 时返回截断元数据；缺省保持裸数组契约。
-      const payload = { includeTotal: req.query.include === 'total' };
+      // IL0AY5 P1：可选 query / policyFilter / limit / offset，任一存在即返回分页元数据。
+      const payload: Record<string, unknown> = { includeTotal: req.query.include === 'total' };
+      if (typeof req.query.query === 'string') payload.query = req.query.query;
+      if (typeof req.query.policyFilter === 'string') payload.policyFilter = req.query.policyFilter;
+      if (typeof req.query.limit === 'string') payload.limit = req.query.limit;
+      if (typeof req.query.offset === 'string') payload.offset = req.query.offset;
       const cmd = kernelContainer.commandBus.createCommand('courseware.list', payload, actorId, { silent: true });
       const result = await kernelContainer.commandBus.execute(cmd);
       res.json(result);
