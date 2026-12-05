@@ -553,6 +553,8 @@ export function AdminCoursewarePolicyPanel({ lang }: { lang: Lang }) {
         {selectedIds.size > 0 && (
           <div
             data-testid="courseware-batch-toolbar"
+            role="group"
+            aria-label={zh ? '批量策略操作' : 'Batch policy actions'}
             className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs text-indigo-900"
           >
             <div className="flex flex-wrap items-center gap-2">
