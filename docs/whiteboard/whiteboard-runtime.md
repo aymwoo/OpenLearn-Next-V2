@@ -147,6 +147,18 @@ fullscreenRendererRegistry.register(type, (props) => <JSX />, pluginId);
 
 `updateData(partial)` 立即触发布局态更新 + 持久化到后端。通用属性（x/y/宽/高）和删除按钮由平台统一管理，插件编辑器接管剩余区域。
 
+### 组件控件条进标题栏（Issue IL0QDC）
+
+**文件**：`src/features/whiteboard/widgets/widget-header-slot.tsx`、`src/features/whiteboard/widgets/PresentationToolbar.tsx`
+
+演示文稿组件的操作控件（PPT 播放 / 文档阅读 / 编辑文档 / 上传课件 / 自动播放 / 同步学生全屏 / 全屏放映）原本是内容区顶部**独立的一条横条**，占掉一整行纵向空间。现在改为「宿主在标题栏里预留一个容器，组件把自己的控件 portal 进去」，与标题栏自带的窗口按钮同处一行。
+
+- **槽位通道**：`WidgetHeaderSlotProvider` + `WidgetHeaderSlot` + `useWidgetHeaderSlotTarget()`。生效槽位 = 本层自己的槽位 ?? 外层继承的槽位 —— 白板全屏 / 铺满白板时组件同时存在画布与覆盖层两份，各自取到对应的标题栏。
+- **不提升状态**：控件状态（`mode` / `autoplay` / `uploading` / `isFullscreenSynced`）仍留在组件内部。提到宿主会波及 LearningSurface 的第二个调用方（`PresentationRenderer`），也会动到该文件最敏感的回调引用稳定性（Issue #381 / IKYMW8）。
+- **没有槽位就内联兜底**：整个浏览器全屏没有标题栏、LearningSurface 也没有标题栏，此时控件仍排在内容区顶部，外观与行为与改造前完全一致。
+- **窄宽降级**：控件进标题栏后可用宽度 = 组件宽度 − 标题 − 宿主窗口按钮，空间不足必须收成纯图标。判定用容器查询 `@container wb-presentation (min-width: 64rem)`（作用域只圈住标题栏那一行，不给组件内容引入多余包含块），与视口宽度无关；窄容器下默认就是「只留图标」这一安全默认形态。图标按钮一律带 `aria-label`，文字仍在 `title` 提示里。
+- **语义与键盘**：控件条按工具栏语义实现（`role="toolbar"` + `role="group"` + `role="separator"`，互斥的演示模式用 `aria-pressed`），`focusgroup="toolbar wrap"` 保留在标记里，浏览器不支持时由漫游 tabindex 兜底（只在 `'focusGroup' in HTMLElement.prototype` 为假时安装）。焦点落在控件条上时方向键归控件条自己，不再顺带翻页 —— 改造前焦点在按钮上按方向键会「既翻页又触发按钮」。
+
 ## 插件扩展点
 
 ### 注册表型扩展点

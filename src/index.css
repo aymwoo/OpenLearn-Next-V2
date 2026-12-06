@@ -988,6 +988,35 @@ html[data-theme] {
   }
 }
 
+/* ── 演示文稿控件条：标题栏内的窄宽降级（Issue IL0QDC）────────────────────
+   控件条搬进标题栏后，可用宽度 = 组件宽度 − 标题 − 宿主窗口按钮，空间不足时
+   必须收成纯图标（文字仍在 aria-label / title 里），否则会挤出标题栏。
+   判定用容器查询（按组件自身宽度），与视口宽度无关；容器查询已是 Baseline，
+   窄容器下默认就是「只留图标」这一安全默认形态，无需额外回退。 */
+.wb-presentation-host {
+  container-type: inline-size;
+  container-name: wb-presentation;
+}
+
+.presentation-control-label {
+  display: none;
+}
+
+/* 文件名需要可约束的宽度才能截断，故用 inline-block 而不是 inline */
+.presentation-control-file-name {
+  display: none;
+}
+
+@container wb-presentation (min-width: 64rem) {
+  .presentation-control-label {
+    display: inline;
+  }
+
+  .presentation-control-file-name {
+    display: inline-block;
+  }
+}
+
 .wb-anchored-popover[popover]:is(:popover-open, .\:popover-open) {
   display: block;
 }

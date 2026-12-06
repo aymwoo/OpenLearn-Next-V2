@@ -100,6 +100,7 @@ import { WidgetTitleBar } from './widgets/WidgetTitleBar';
 import { WidgetFrame } from './widgets/WidgetFrame';
 import { useBrowserFullscreen } from './widgets/useBrowserFullscreen';
 import { BrowserFullscreenHost } from './widgets/BrowserFullscreenHost';
+import { WidgetHeaderSlot, WidgetHeaderSlotProvider } from './widgets/widget-header-slot';
 import { PluginCardRenderer } from './widgets/PluginCardRenderer';
 import { RollCallWrapper } from './widgets/RollCallWrapper';
 import { CodeSandboxWrapper } from './widgets/CodeSandboxWrapper';
@@ -3996,69 +3997,77 @@ export const InteractiveWhiteboard = forwardRef<WhiteboardHandle, InteractiveWhi
                   },
                 }}
               >
-                <div
-                  onPointerDown={(e) => {
-                    if (readOnly) return;
-                    setSelectedShapeId(el.id);
-                    e.stopPropagation();
-                  }}
-                  onContextMenu={(e) => {
-                    if (readOnly) {
-                      e.preventDefault();
+                <WidgetHeaderSlotProvider>
+                  <div
+                    onPointerDown={(e) => {
+                      if (readOnly) return;
+                      setSelectedShapeId(el.id);
                       e.stopPropagation();
-                      return;
-                    }
-                    const point = toCanvasPointFromEvent(e.clientX, e.clientY);
-                    if (point) {
-                      setContextMenu({
-                        x: point.x,
-                        y: point.y,
-                        elementId: el.id,
-                      });
-                    }
-                  }}
-                  className={`bg-white border border-gray-305 rounded-lg shadow-xl overflow-hidden flex flex-col font-sans text-sm relative select-none ${hoverCardClass}`}
-                  style={{
-                    pointerEvents: readOnly ? 'none' : 'auto',
-                    userSelect: readOnly ? 'none' : 'auto',
-                    width: `${displayWidth}px`,
-                    height: `${displayHeight}px`,
-                  }}
-                >
-                  <WidgetTitleBar
-                    {...getWidgetTitleBarProps(
-                      'Interactive Presentation',
-                      <Presentation size={13} className="text-purple-600" />,
-                      'purple',
-                    )}
-                  />
-                  {!data.isMinimized && (
-                    <div
-                      className="flex-1 min-h-0 relative bg-white"
-                      style={{ pointerEvents: readOnly ? 'none' : 'auto' }}
-                    >
-                      <Suspense
-                        fallback={
-                          <div
-                            className="absolute inset-0 flex items-center justify-center bg-white"
-                            data-testid="presentation-loading"
-                          >
-                            <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-purple-500" />
-                          </div>
-                        }
-                      >
-                        <RevealPresentationWrapper
-                          elementId={el.id}
-                          data={data}
-                          userRole={userRole}
-                          onElementUpdate={onElementUpdate ? handlePresentationElementUpdate : undefined}
-                        />
-                      </Suspense>
+                    }}
+                    onContextMenu={(e) => {
+                      if (readOnly) {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        return;
+                      }
+                      const point = toCanvasPointFromEvent(e.clientX, e.clientY);
+                      if (point) {
+                        setContextMenu({
+                          x: point.x,
+                          y: point.y,
+                          elementId: el.id,
+                        });
+                      }
+                    }}
+                    className={`bg-white border border-gray-305 rounded-lg shadow-xl overflow-hidden flex flex-col font-sans text-sm relative select-none ${hoverCardClass}`}
+                    style={{
+                      pointerEvents: readOnly ? 'none' : 'auto',
+                      userSelect: readOnly ? 'none' : 'auto',
+                      width: `${displayWidth}px`,
+                      height: `${displayHeight}px`,
+                    }}
+                  >
+                    {/* 容器查询的作用域只圈住标题栏这一行：控件条窄宽降级按「标题栏可用
+                        宽度」判定；不圈整张卡片，避免给组件内容引入多余的包含块 */}
+                    <div className="wb-presentation-host shrink-0">
+                      <WidgetTitleBar
+                        {...getWidgetTitleBarProps(
+                          'Interactive Presentation',
+                          <Presentation size={13} className="text-purple-600" />,
+                          'purple',
+                          // 演示文稿控件条搬进标题栏（Issue IL0QDC）：组件把控件 portal 进这个槽位
+                          <WidgetHeaderSlot />,
+                        )}
+                      />
                     </div>
-                  )}
-                  {readOnly && <ReadOnlyLockCover />}
-                  {!data.isMinimized && renderResizeHandles()}
-                </div>
+                    {!data.isMinimized && (
+                      <div
+                        className="flex-1 min-h-0 relative bg-white"
+                        style={{ pointerEvents: readOnly ? 'none' : 'auto' }}
+                      >
+                        <Suspense
+                          fallback={
+                            <div
+                              className="absolute inset-0 flex items-center justify-center bg-white"
+                              data-testid="presentation-loading"
+                            >
+                              <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-purple-500" />
+                            </div>
+                          }
+                        >
+                          <RevealPresentationWrapper
+                            elementId={el.id}
+                            data={data}
+                            userRole={userRole}
+                            onElementUpdate={onElementUpdate ? handlePresentationElementUpdate : undefined}
+                          />
+                        </Suspense>
+                      </div>
+                    )}
+                    {readOnly && <ReadOnlyLockCover />}
+                    {!data.isMinimized && renderResizeHandles()}
+                  </div>
+                </WidgetHeaderSlotProvider>
               </Html>
             </Group>
           );

@@ -5,6 +5,7 @@ import Markdown from 'react-markdown';
 import { sanitizeHref } from '../../../../packages/core/security/url-safety.js';
 import { resolveFullscreenReadOnlyPolicy } from '../core/view-model';
 import { useSurfaceInteractiveInFullscreen } from './useSurfaceInteractive';
+import { WidgetHeaderSlot, WidgetHeaderSlotProvider } from '../widgets/widget-header-slot';
 
 export type FullscreenRendererProps = {
   elementType: string;
@@ -210,115 +211,120 @@ export const FullscreenOverlay: React.FC<{
   // 铺满白板可见区域：贴合画布视口矩形，无遮罩、无居中面板；否则维持白板全屏外观。
   const bounded = !!bounds;
   const overlay = (
-    <div
-      data-testid={bounded ? 'whiteboard-fill-overlay' : undefined}
-      className={bounded ? 'fixed z-[9990]' : 'fixed inset-0 z-[99999] bg-black/60 flex items-center justify-center'}
-      style={
-        bounded
-          ? {
-              top: bounds!.top,
-              left: bounds!.left,
-              width: bounds!.width,
-              height: bounds!.height,
-              pointerEvents: 'auto',
-            }
-          : { pointerEvents: 'auto' }
-      }
-    >
+    <WidgetHeaderSlotProvider>
       <div
-        className={`relative bg-white shadow-2xl overflow-hidden flex flex-col ${
-          bounded ? 'w-full h-full' : 'rounded-xl'
-        }`}
+        data-testid={bounded ? 'whiteboard-fill-overlay' : undefined}
+        className={bounded ? 'fixed z-[9990]' : 'fixed inset-0 z-[99999] bg-black/60 flex items-center justify-center'}
         style={
           bounded
-            ? undefined
-            : { width: Math.max(400, viewport.width - 32), height: Math.max(300, viewport.height - 32) }
+            ? {
+                top: bounds!.top,
+                left: bounds!.left,
+                width: bounds!.width,
+                height: bounds!.height,
+                pointerEvents: 'auto',
+              }
+            : { pointerEvents: 'auto' }
         }
       >
-        <div className="bg-indigo-50 text-indigo-700 px-3 py-1 flex justify-between items-center text-xs font-semibold border-b border-indigo-100 shrink-0">
-          <span className="truncate">{title}</span>
-          {dismissible ? (
-            <button
-              type="button"
-              onClick={onClose}
-              className="min-h-6 min-w-6 px-1.5 py-0.5 hover:bg-indigo-200/50 rounded-md text-indigo-600 hover:text-indigo-900 transition-colors cursor-pointer flex items-center gap-1 text-xs"
-            >
-              <Minimize2 size={12} aria-hidden="true" /> 退出全屏
-            </button>
-          ) : (
-            <span
-              className={`px-1.5 py-0.5 rounded-md text-xs font-bold flex items-center gap-1 select-none ${
-                readOnly ? 'bg-amber-100 text-amber-800 border border-amber-300' : 'bg-indigo-100 text-indigo-600'
-              }`}
-              title={readOnly ? '教师已开启全班专注锁定，当前为只读演示视图' : '由教师端控制，无法在本地退出'}
-            >
-              {readOnly ? (
-                '🔒 全班专注锁定中 · 演示视图'
-              ) : (
-                <>
-                  <Minimize2 size={12} /> 教师同步视图
-                </>
-              )}
-            </span>
-          )}
-        </div>
-        {/* 原先此处还有一个右上角悬浮 X 关闭按钮，与标题栏的「退出全屏」功能完全
+        <div
+          className={`relative bg-white shadow-2xl overflow-hidden flex flex-col ${
+            bounded ? 'w-full h-full' : 'rounded-xl'
+          }`}
+          style={
+            bounded
+              ? undefined
+              : { width: Math.max(400, viewport.width - 32), height: Math.max(300, viewport.height - 32) }
+          }
+        >
+          <div className="bg-indigo-50 text-indigo-700 px-3 py-1 flex justify-between items-center gap-2 text-xs font-semibold border-b border-indigo-100 shrink-0 wb-presentation-host">
+            <span className="truncate">{title}</span>
+            {/* 组件控件槽位（Issue IL0QDC）：演示文稿把自己的控件条 portal 进这里，
+              与「退出全屏」同处一行，不再另占一条横向工具栏 */}
+            <WidgetHeaderSlot />
+            {dismissible ? (
+              <button
+                type="button"
+                onClick={onClose}
+                className="min-h-6 min-w-6 px-1.5 py-0.5 hover:bg-indigo-200/50 rounded-md text-indigo-600 hover:text-indigo-900 transition-colors cursor-pointer flex items-center gap-1 text-xs"
+              >
+                <Minimize2 size={12} aria-hidden="true" /> 退出全屏
+              </button>
+            ) : (
+              <span
+                className={`px-1.5 py-0.5 rounded-md text-xs font-bold flex items-center gap-1 select-none ${
+                  readOnly ? 'bg-amber-100 text-amber-800 border border-amber-300' : 'bg-indigo-100 text-indigo-600'
+                }`}
+                title={readOnly ? '教师已开启全班专注锁定，当前为只读演示视图' : '由教师端控制，无法在本地退出'}
+              >
+                {readOnly ? (
+                  '🔒 全班专注锁定中 · 演示视图'
+                ) : (
+                  <>
+                    <Minimize2 size={12} /> 教师同步视图
+                  </>
+                )}
+              </span>
+            )}
+          </div>
+          {/* 原先此处还有一个右上角悬浮 X 关闭按钮，与标题栏的「退出全屏」功能完全
             重复（两者都调用同一个 onClose），已移除。ESC 退出仍然有效。 */}
-        {(() => {
-          const readOnlyPolicy = resolveFullscreenReadOnlyPolicy({
-            readOnly,
-            elementType: type,
-            interactiveOverride: surfaceInteractive,
-          });
-          return (
-            <div
-              ref={attachContent}
-              data-testid="fullscreen-content"
-              className={`flex-1 overflow-auto relative [scrollbar-gutter:stable] ${bounded ? '' : 'p-6'}`}
-              style={{ pointerEvents: readOnlyPolicy.pointerEvents }}
-            >
-              {/* 插件注册的自定义全屏视图 > 宿主注入的真实组件 > 字段预览兜底 */}
-              {Renderer ? (
-                <Renderer
-                  elementType={type}
-                  data={data}
-                  onClose={handleClose}
-                  containerSize={viewport}
-                  lessonId={lessonId}
-                  elementId={elementId}
-                />
-              ) : renderContent ? (
-                renderContent(contentSize)
-              ) : (
-                <DefaultFullscreenRenderer
-                  elementType={type}
-                  data={data}
-                  onClose={handleClose}
-                  containerSize={viewport}
-                  lessonId={lessonId}
-                />
-              )}
-              {readOnlyPolicy.showLockCover && (
-                <div
-                  data-testid="fullscreen-readonly-lock-cover"
-                  className="absolute inset-0 z-50 cursor-not-allowed bg-transparent select-none"
-                  style={{ pointerEvents: 'auto' }}
-                  title="🔒 全班专注锁定中：组件为只读跟随模式"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    e.preventDefault();
-                  }}
-                  onPointerDown={(e) => {
-                    e.stopPropagation();
-                    e.preventDefault();
-                  }}
-                />
-              )}
-            </div>
-          );
-        })()}
+          {(() => {
+            const readOnlyPolicy = resolveFullscreenReadOnlyPolicy({
+              readOnly,
+              elementType: type,
+              interactiveOverride: surfaceInteractive,
+            });
+            return (
+              <div
+                ref={attachContent}
+                data-testid="fullscreen-content"
+                className={`flex-1 overflow-auto relative [scrollbar-gutter:stable] ${bounded ? '' : 'p-6'}`}
+                style={{ pointerEvents: readOnlyPolicy.pointerEvents }}
+              >
+                {/* 插件注册的自定义全屏视图 > 宿主注入的真实组件 > 字段预览兜底 */}
+                {Renderer ? (
+                  <Renderer
+                    elementType={type}
+                    data={data}
+                    onClose={handleClose}
+                    containerSize={viewport}
+                    lessonId={lessonId}
+                    elementId={elementId}
+                  />
+                ) : renderContent ? (
+                  renderContent(contentSize)
+                ) : (
+                  <DefaultFullscreenRenderer
+                    elementType={type}
+                    data={data}
+                    onClose={handleClose}
+                    containerSize={viewport}
+                    lessonId={lessonId}
+                  />
+                )}
+                {readOnlyPolicy.showLockCover && (
+                  <div
+                    data-testid="fullscreen-readonly-lock-cover"
+                    className="absolute inset-0 z-50 cursor-not-allowed bg-transparent select-none"
+                    style={{ pointerEvents: 'auto' }}
+                    title="🔒 全班专注锁定中：组件为只读跟随模式"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      e.preventDefault();
+                    }}
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      e.preventDefault();
+                    }}
+                  />
+                )}
+              </div>
+            );
+          })()}
+        </div>
       </div>
-    </div>
+    </WidgetHeaderSlotProvider>
   );
 
   return createPortal(overlay, document.body);

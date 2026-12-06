@@ -67,22 +67,10 @@ if (!i18n.isInitialized) {
     parseMissingKeyHandler: (key: string) => keyToLabel(key),
   });
 }
-import {
-  Presentation,
-  ChevronLeft,
-  ChevronRight,
-  Trash2,
-  Play,
-  BookOpen,
-  Edit3,
-  Loader2,
-  Upload,
-  Maximize2,
-  Wand2,
-  FileText,
-  AlertCircle,
-} from 'lucide-react';
+import { Presentation, ChevronLeft, ChevronRight, Loader2, Wand2, FileText, AlertCircle } from 'lucide-react';
 import { shouldHandleSurfaceShortcut } from '../../learning-surface/keyboard';
+import { PresentationToolbar } from './PresentationToolbar';
+import { useWidgetHeaderSlotTarget } from './widget-header-slot';
 
 // ── 幻灯片缩放舞台 ────────────────────────────────────────────────────────
 /**
@@ -196,6 +184,11 @@ export function RevealPresentationWrapper({
   const isFileLoaded = !!fileUrl;
   const [uploading, setUploading] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // 标题栏槽位（Issue IL0QDC）：宿主在标题栏里预留的容器。有则控件 portal 进去
+  // （与标题栏自带按钮同处一行，省掉一整行纵向空间），没有则内联兜底
+  // （整个浏览器全屏没有标题栏，LearningSurface 也没有标题栏）。
+  const headerSlotTarget = useWidgetHeaderSlotTarget();
 
   const [pptxBytes, setPptxBytes] = useState<Uint8Array | null>(null);
   const [pptxLoading, setPptxLoading] = useState(false);
@@ -557,6 +550,17 @@ export function RevealPresentationWrapper({
       }
 
       const activeElement = typeof document !== 'undefined' ? document.activeElement : null;
+      // 焦点在控件条内时，**只**把漫游焦点自己消费的那几个键让给控件条，不整条吞掉：
+      // 改造前焦点落在按钮上按方向键会「既翻页又触发按钮」；而空格 / PageDown / PageUp
+      // 是讲课里最常用的翻页键，即便刚点过工具栏按钮也应当照常翻页。
+      if (
+        (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'Home' || e.key === 'End') &&
+        activeElement &&
+        typeof activeElement.closest === 'function' &&
+        activeElement.closest('[data-presentation-toolbar]')
+      ) {
+        return;
+      }
       if (!shouldHandleSurfaceShortcut({ key: e.key, isSurface, scopeId: elementId, activeElement })) {
         return;
       }
@@ -956,155 +960,46 @@ export function RevealPresentationWrapper({
     );
   }
 
+  /**
+   * 控件条节点（Issue IL0QDC）。
+   *
+   * 有标题栏槽位 → portal 进标题栏，与标题栏自带的窗口按钮同处一行；
+   * 没有槽位 → 原样内联在内容区顶部，行为与改造前完全一致。
+   */
+  const presentationToolbar = (
+    <PresentationToolbar
+      variant={headerSlotTarget ? 'titlebar' : 'bar'}
+      fileType={fileType}
+      mode={mode}
+      onModeChange={setMode}
+      isTeacher={isTeacher}
+      uploading={uploading}
+      fileLoaded={isFileLoaded}
+      fileName={fileName}
+      fileInputRef={fileInputRef}
+      onPickFile={() => fileInputRef.current?.click()}
+      onClearFile={handleClearFile}
+      onFileSelected={handleFileUpload}
+      autoplay={autoplay}
+      autoplayInterval={autoplayInterval}
+      onToggleAutoplay={() => setAutoplay((p) => !p)}
+      onAutoplayIntervalChange={setAutoplayInterval}
+      isFullscreenSynced={isFullscreenSynced}
+      onToggleFullscreenSync={handleToggleFullscreenSync}
+      canEnterFullscreen={!isStudent || !(isFullscreenSynced && isFullscreenForced)}
+      onEnterFullscreen={() => handleToggleFullscreen(true)}
+    />
+  );
+
   const viewerClassName = isContainerFullscreen
     ? 'fixed inset-0 z-[99999] bg-neutral-950 flex flex-col items-center justify-center font-sans p-6'
     : 'flex-1 flex flex-col items-center justify-between p-4 bg-slate-900/5 relative min-w-0';
 
   return (
     <div className="w-full h-full flex flex-col bg-slate-50 text-slate-800 overflow-hidden text-xs relative font-sans">
-      {/* 1. Dynamic Sub-toolbar (Only visible if NOT in fullscreen, or for teacher to manage) */}
-      {!isContainerFullscreen && (
-        <div className="flex items-center justify-between px-3 py-1.5 bg-slate-100 border-b border-slate-200 shrink-0 select-none relative z-10">
-          {/* Play/Scroll/Edit Toggle Buttons */}
-          <div className="flex items-center gap-1">
-            {fileType === 'md' ? (
-              <>
-                <button
-                  onClick={() => setMode('ppt')}
-                  className={`px-2 py-1 rounded flex items-center gap-1 font-medium transition-colors cursor-pointer ${mode === 'ppt' ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-200'}`}
-                  title="播放课件幻灯片 (PPT Mode)"
-                >
-                  <Play size={11} />
-                  <span>PPT 播放</span>
-                </button>
-
-                <button
-                  onClick={() => setMode('doc')}
-                  className={`px-2 py-1 rounded flex items-center gap-1 font-medium transition-colors cursor-pointer ${mode === 'doc' ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-200'}`}
-                  title="以精美文档形式阅读 (Markdown Document mode)"
-                >
-                  <BookOpen size={11} />
-                  <span>文档阅读</span>
-                </button>
-
-                <button
-                  onClick={() => setMode('edit')}
-                  className={`px-2 py-1 rounded flex items-center gap-1 font-medium transition-colors cursor-pointer ${mode === 'edit' ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-200'}`}
-                  title="在线编辑 Markdown 内容"
-                >
-                  <Edit3 size={11} />
-                  <span>编辑文档</span>
-                </button>
-              </>
-            ) : (
-              <div className="flex items-center gap-1 bg-indigo-50 border border-indigo-200/50 text-indigo-700 px-2 py-0.5 rounded text-xs font-semibold">
-                <Presentation size={10} />
-                <span>{fileType.toUpperCase()} 课件演示中</span>
-              </div>
-            )}
-          </div>
-
-          {/* Toolbar Info / State Controls */}
-          <div className="flex items-center gap-3">
-            {/* Teacher Upload & Clear File controls */}
-            {isTeacher && (
-              <div className="flex items-center gap-1.5 border-r border-slate-200 pr-3">
-                {uploading ? (
-                  <div className="flex items-center gap-1 text-xs text-slate-500 font-medium">
-                    <Loader2 size={10} className="animate-spin" />
-                    <span>上传解析中...</span>
-                  </div>
-                ) : isFileLoaded ? (
-                  <div className="flex items-center gap-1.5 bg-slate-200/50 pl-2 pr-1.5 py-0.5 rounded border border-slate-300/30">
-                    <span
-                      className="text-xs font-medium text-slate-600 max-w-[120px] truncate font-mono"
-                      title={fileName}
-                    >
-                      {fileName}
-                    </span>
-                    <button
-                      onClick={handleClearFile}
-                      className="p-0.5 hover:bg-slate-300 rounded text-red-500 cursor-pointer border-0 bg-transparent"
-                      title="清除并切换回 Markdown"
-                    >
-                      <Trash2 size={10} />
-                    </button>
-                  </div>
-                ) : (
-                  <div>
-                    <button
-                      onClick={() => fileInputRef.current?.click()}
-                      className="px-2 py-1 rounded bg-indigo-50 border border-indigo-200 text-indigo-700 hover:bg-indigo-100 flex items-center gap-1 font-semibold text-xs cursor-pointer"
-                      title="上传 PPTX 或 PDF 课件"
-                    >
-                      <Upload size={10} />
-                      <span>上传课件</span>
-                    </button>
-                    <input
-                      type="file"
-                      ref={fileInputRef}
-                      onChange={handleFileUpload}
-                      accept=".pdf,.pptx"
-                      className="hidden"
-                    />
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* Autoplay (Only for markdown PPT mode) */}
-            {mode === 'ppt' && fileType === 'md' && (
-              <div className="flex items-center gap-1.5">
-                <button
-                  onClick={() => setAutoplay((p) => !p)}
-                  className={`p-1 rounded flex items-center gap-1 font-semibold text-xs transition-colors border cursor-pointer ${autoplay ? 'bg-emerald-50 border-emerald-300 text-emerald-700' : 'bg-white border-slate-200 text-slate-500 hover:bg-slate-50'}`}
-                  title="开启/关闭幻灯片自动播放"
-                >
-                  {autoplay ? <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-ping" /> : null}
-                  <span>{autoplay ? '自动播放中' : '自动播放'}</span>
-                </button>
-
-                {autoplay && (
-                  <select
-                    value={autoplayInterval}
-                    onChange={(e) => setAutoplayInterval(Number(e.target.value))}
-                    className="bg-white border border-slate-200 rounded px-1 text-xs py-0.5 text-slate-700 font-medium"
-                  >
-                    <option value={2}>2秒</option>
-                    <option value={4}>4秒</option>
-                    <option value={6}>6秒</option>
-                    <option value={10}>10秒</option>
-                  </select>
-                )}
-              </div>
-            )}
-
-            {/* Sync Fullscreen settings for Teacher */}
-            {isTeacher && mode === 'ppt' && (
-              <label className="flex items-center gap-1 text-xs text-slate-500 font-medium cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={isFullscreenSynced}
-                  onChange={(e) => handleToggleFullscreenSync(e.target.checked)}
-                  className="rounded border-slate-300 text-indigo-650 focus:ring-0 focus:ring-offset-0 cursor-pointer"
-                />
-                <span>同步学生全屏</span>
-              </label>
-            )}
-
-            {/* Fullscreen Toggle */}
-            {mode === 'ppt' && (!isStudent || !(isFullscreenSynced && isFullscreenForced)) && (
-              <button
-                onClick={() => handleToggleFullscreen(true)}
-                className="p-1 rounded-lg text-slate-655 hover:bg-slate-200 border border-slate-200 bg-white transition-colors cursor-pointer"
-                title="全屏放映"
-              >
-                <Maximize2 size={11} />
-              </button>
-            )}
-          </div>
-        </div>
-      )}
+      {/* 1. 控件条（Issue IL0QDC）：有标题栏槽位时 portal 进标题栏，否则内联兜底 */}
+      {!isContainerFullscreen &&
+        (headerSlotTarget ? createPortal(presentationToolbar, headerSlotTarget) : presentationToolbar)}
 
       {/* 2. Main Mode Body */}
       <div className="flex-1 min-h-0 relative flex flex-row overflow-hidden">

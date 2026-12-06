@@ -16,6 +16,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
   字段清单与字符上限收敛到单一事实源 `packages/core/activity-contract/editor-fields.ts`（`XUEAN_EDITOR_FIELDS` / `XUEAN_FIELD_MAX_LENGTH = 20000`）：教师端 `maxLength` 与服务端写入校验同口径，超限返回 400 并指明字段；服务端同时归一化 `__fieldFormat`，只保留该活动类型白名单字段上的 `markdown`，未知键 / 非法值 / 非本类型字段一律丢弃，不会进库。渲染侧新增 `src/components/MarkdownContent.tsx`，URL 白名单直接复用题目 Markdown 的 `bankUrlTransform`（http/https、`/api/files/`、同站相对路径与锚点；`javascript:` 等协议丢弃），不渲染原始 HTML，外链统一 `target="_blank"` + `rel="noopener noreferrer"`。本期不含编辑器替换能力（`xuean.activity.editor.field` 槽位与其协议在 PR-2）。
 
+- **演示文稿控件条搬进白板标题栏（Issue IL0QDC）**：课程编辑器里演示文稿组件的操作控件（PPT 播放 / 文档阅读 / 编辑文档 / 上传课件 / 自动播放 / 同步学生全屏 / 全屏放映）原本排在内容区顶部**独立的一条横条**，白白占掉一整行纵向空间。现在控件改为 portal 进白板标题栏的预留槽位（新增 `src/features/whiteboard/widgets/widget-header-slot.tsx`），与标题栏自带的窗口按钮同处一行；白板全屏 / 铺满白板的覆盖层标题栏同样提供槽位。
+
+  **不提升状态、不改数据**：控件状态（`mode` / `autoplay` / `uploading` / `isFullscreenSynced`）仍留在组件内部 —— 提到宿主会波及 LearningSurface 的第二个调用方（`PresentationRenderer`），也会动到该文件最敏感的回调引用稳定性（Issue #381 / IKYMW8）。槽位不存在时（整个浏览器全屏没有标题栏、LearningSurface 也没有）走**内联兜底**，外观与行为与改造前完全一致。
+
+  **窄宽降级**：控件条进标题栏后可用宽度 = 组件宽度 − 标题 − 宿主窗口按钮，空间不足必须收成纯图标，否则会挤出标题栏。判定用容器查询（`@container wb-presentation (min-width: 64rem)`，作用域只圈住标题栏那一行，不给组件内容引入多余包含块），与视口宽度无关；窄容器下默认就是「只留图标」这一安全默认形态。图标按钮一律带 `aria-label`，文字仍在 `title` 提示里。
+
+  **语义与键盘**：控件条按工具栏语义实现（`role="toolbar"` + `role="group"` + `role="separator"`，互斥的演示模式用 `aria-pressed`），`focusgroup="toolbar wrap"` 保留在标记里，浏览器不支持时由漫游 tabindex 兜底（只在 `'focusGroup' in HTMLElement.prototype` 为假时安装）。焦点落在控件条上时方向键归控件条自己，不再顺带翻页 —— 改造前焦点在按钮上按方向键会「既翻页又触发按钮」。
+
 - **导入互动课件时设置课件策略（Issue IL0P8S）**：教师在「互动课件」上传流程里先弹一次策略设置，选项、默认值（自动提交 `off` / 网络 `self`）与风险提示与系统设置「课件策略」完全一致 —— 两处共用新组件 `src/features/courseware/CoursewarePolicyFields.tsx`，不再各写一份文案。**方案 A**：上传者本人设置、随课件创建立即生效，管理员事后仍可在系统设置里改回。
 
   服务端：`courseware.upload` / `courseware.confirm` 命令新增可选 `policy`（`{ autoSubmit, network }`）与 `confirmEscalation`；值域与写库复用 IL0P7A 引入的共享实现（`packages/plugins/courseware-policy-batch.ts` 的 `normalizeCoursewarePolicyPatch` / `updateCoursewarePolicies`），**不新增第二套值域或写路径**；`network: 'https'` 必须显式 `confirmEscalation: true`，否则 400 `COURSEWARE_ESCALATION_CONFIRMATION_REQUIRED`（与批量接口同码）。建行与落策略在**同一个事务**里完成（`packages/plugins/courseware-policy-import.ts`），课件一出现就带着策略，不留「课件已建、策略未设」的中间态；策略校验发生在落盘前，非法入参不留孤儿目录。ZIP 多入口时策略随上传请求带下来、由 confirm 建行时落库（教师不被二次询问）；AI 派生的「[自动提交版]」继承同一策略；旧库缺策略列时降级为默认策略而不是导入失败。响应新增 `policy` 回显生效策略。

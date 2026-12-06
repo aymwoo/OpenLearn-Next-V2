@@ -101,7 +101,13 @@ export function WidgetTitleBar({
 
       {/* 右侧控制栏（只读模式隐藏主要操作） */}
       {!readOnly && (
-        <div className="flex items-center gap-0.5 shrink-0" onPointerDown={(e) => e.stopPropagation()}>
+        <div
+          // 带 extraActions 的标题栏（如演示文稿控件条）允许收缩：卡片被拖窄时由
+          // 附加内容吸收挤压，而不是把右侧窗口按钮（删除 / 最大化）顶出卡片被裁掉。
+          // 不带附加内容的标题栏保持原样，其它组件布局不受影响。
+          className={`flex items-center gap-0.5 ${extraActions ? 'min-w-0 shrink' : 'shrink-0'}`}
+          onPointerDown={(e) => e.stopPropagation()}
+        >
           {extraActions}
 
           {/* 属性配置图标 */}
@@ -109,7 +115,7 @@ export function WidgetTitleBar({
             <button
               type="button"
               onClick={onOpenProperties}
-              className={`p-1 rounded-lg transition-all cursor-pointer flex items-center justify-center ${
+              className={`p-1 shrink-0 rounded-lg transition-all cursor-pointer flex items-center justify-center ${
                 isPropertiesOpen
                   ? 'bg-primary-theme text-white shadow-2xs'
                   : 'text-muted hover:text-main hover:bg-black/5 dark:hover:bg-white/10'
@@ -126,7 +132,7 @@ export function WidgetTitleBar({
               type="button"
               onClick={onMinimize}
               disabled={isMinimized}
-              className={`p-1 rounded-lg transition-all flex items-center justify-center ${
+              className={`p-1 shrink-0 rounded-lg transition-all flex items-center justify-center ${
                 isMinimized
                   ? 'opacity-30 cursor-not-allowed text-muted'
                   : 'text-muted hover:text-main hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer'
@@ -142,7 +148,7 @@ export function WidgetTitleBar({
             <button
               type="button"
               onClick={onRestore}
-              className={`p-1 rounded-lg transition-all flex items-center justify-center ${
+              className={`p-1 shrink-0 rounded-lg transition-all flex items-center justify-center ${
                 isMinimized || isMaximized
                   ? 'text-primary-theme font-bold bg-primary-theme/15 hover:bg-primary-theme/25 cursor-pointer shadow-2xs ring-1 ring-primary-theme/30'
                   : 'text-muted hover:text-main hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer'
@@ -160,7 +166,7 @@ export function WidgetTitleBar({
               data-testid="widget-titlebar-board-fullscreen"
               onClick={onMaximize}
               disabled={isMaximized}
-              className={`p-1 rounded-lg transition-all flex items-center justify-center ${
+              className={`p-1 shrink-0 rounded-lg transition-all flex items-center justify-center ${
                 isMaximized
                   ? 'opacity-30 cursor-not-allowed text-muted'
                   : 'text-muted hover:text-main hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer'
@@ -177,7 +183,7 @@ export function WidgetTitleBar({
               type="button"
               data-testid="widget-titlebar-fill-whiteboard"
               onClick={onFillWhiteboard}
-              className="p-1 rounded-lg text-muted hover:text-main hover:bg-black/5 dark:hover:bg-white/10 transition-all cursor-pointer flex items-center justify-center"
+              className="p-1 shrink-0 rounded-lg text-muted hover:text-main hover:bg-black/5 dark:hover:bg-white/10 transition-all cursor-pointer flex items-center justify-center"
               title="铺满白板（铺满当前白板可见区域）"
             >
               <Scan size={11} />
@@ -190,7 +196,7 @@ export function WidgetTitleBar({
               type="button"
               data-testid="widget-titlebar-browser-fullscreen"
               onClick={onBrowserFullscreen}
-              className="p-1 rounded-lg text-muted hover:text-main hover:bg-black/5 dark:hover:bg-white/10 transition-all cursor-pointer flex items-center justify-center"
+              className="p-1 shrink-0 rounded-lg text-muted hover:text-main hover:bg-black/5 dark:hover:bg-white/10 transition-all cursor-pointer flex items-center justify-center"
               title="整个浏览器全屏（脱离白板并铺满屏幕，适合投屏）"
             >
               <MonitorUp size={11} />
@@ -202,7 +208,7 @@ export function WidgetTitleBar({
             <button
               type="button"
               onClick={onDelete}
-              className="p-1 rounded-lg text-muted hover:text-rose-600 hover:bg-rose-500/10 transition-all cursor-pointer flex items-center justify-center"
+              className="p-1 shrink-0 rounded-lg text-muted hover:text-rose-600 hover:bg-rose-500/10 transition-all cursor-pointer flex items-center justify-center"
               title="删除组件"
             >
               <Trash2 size={12} />
