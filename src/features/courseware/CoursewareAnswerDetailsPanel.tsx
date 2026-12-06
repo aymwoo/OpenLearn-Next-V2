@@ -41,6 +41,26 @@ interface AnswerSummaryView {
   gradedBy?: Record<string, string>;
 }
 
+/**
+ * 404 单独成类：它在这块面板上几乎总是「前端新、服务端旧」的部署漂移
+ * （Issue IL0B15）——`/api/courseware/attempts/:attemptId/answers` 尚未在
+ * 运行的后端注册，Express 直接回 404。不能把它和「加载失败」混为一谈，
+ * 否则一线教师会把部署问题误判成学生作答数据丢失。
+ */
+type PanelError = { kind: 'not-available' } | { kind: 'http'; status: number } | { kind: 'network'; message: string };
+
+function describeLoadError(error: PanelError, zh: boolean): string {
+  if (error.kind === 'not-available') {
+    return zh
+      ? '逐题明细接口暂不可用（HTTP 404）：服务端可能仍是旧版本，或该提交记录已不存在。请联系管理员确认后重试；原始轨迹仍可在下方查看。'
+      : 'Answer details are unavailable (HTTP 404): the server may be running an older version, or the submission may no longer exist. Please ask an administrator to check; raw LMS Bridge events are still shown below.';
+  }
+  if (error.kind === 'http') {
+    return zh ? `逐题明细加载失败：HTTP ${error.status}` : `Failed to load answers: HTTP ${error.status}`;
+  }
+  return zh ? `逐题明细加载失败：${error.message}` : `Failed to load answers: ${error.message}`;
+}
+
 function formatResponse(value: unknown): string {
   if (value === null || value === undefined) return '—';
   if (Array.isArray(value)) return value.length === 0 ? '—' : value.join(', ');
@@ -93,7 +113,7 @@ export function CoursewareAnswerDetailsPanel({
   const zh = lang === 'zh';
   const [summary, setSummary] = useState<AnswerSummaryView | null>(null);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<PanelError | null>(null);
 
   const load = useCallback(async () => {
     if (!attemptId) return;
@@ -102,13 +122,13 @@ export function CoursewareAnswerDetailsPanel({
     try {
       const res = await fetch(`/api/courseware/attempts/${encodeURIComponent(attemptId)}/answers`);
       if (!res.ok) {
-        setError(`HTTP ${res.status}`);
+        setError(res.status === 404 ? { kind: 'not-available' } : { kind: 'http', status: res.status });
         setSummary(null);
         return;
       }
       setSummary((await res.json()) as AnswerSummaryView);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'network-error');
+      setError({ kind: 'network', message: e instanceof Error ? e.message : 'network-error' });
       setSummary(null);
     } finally {
       setLoading(false);
@@ -145,9 +165,7 @@ export function CoursewareAnswerDetailsPanel({
       {loading && !summary ? (
         <div className="py-8 text-center text-xs text-muted">{zh ? '正在加载逐题明细…' : 'Loading answers…'}</div>
       ) : error ? (
-        <div className="py-6 text-center text-xs text-rose-600">
-          {zh ? `逐题明细加载失败：${error}` : `Failed to load answers: ${error}`}
-        </div>
+        <div className="py-6 text-center text-xs text-rose-600">{describeLoadError(error, zh)}</div>
       ) : !summary || summary.questions.length === 0 ? (
         <div className="py-8 text-center text-xs text-muted italic">
           {zh
