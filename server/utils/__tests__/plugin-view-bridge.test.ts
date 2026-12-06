@@ -37,6 +37,11 @@ describe('Plugin View Bridge', () => {
     expect(PLUGIN_VIEW_BRIDGE_JS).toContain('setAnswerKey:');
     expect(PLUGIN_VIEW_BRIDGE_JS).toContain('setValue:');
     expect(PLUGIN_VIEW_BRIDGE_JS).toContain("data.type === 'question.update'");
+    // 学案字段编辑器通道
+    expect(PLUGIN_VIEW_BRIDGE_JS).toContain('field:');
+    expect(PLUGIN_VIEW_BRIDGE_JS).toContain('getValue:');
+    expect(PLUGIN_VIEW_BRIDGE_JS).toContain("call('field.change'");
+    expect(PLUGIN_VIEW_BRIDGE_JS).toContain("call('field.ready'");
   });
 
   it('失败回包把 status / code 挂到 reject 的 Error 上', () => {

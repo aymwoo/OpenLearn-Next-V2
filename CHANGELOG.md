@@ -12,6 +12,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Features
 
+- **学案内容字段可由插件替换编辑器（PR-2 / `xuean.activity.editor.field`）**：新增字段级替换槽位，第三方插件可以把 5 个内容字段（`reading.content` / `submission.instructions` / `survey.description` / `form.description` / `discussion.prompt`）的编辑控件换成自己的实现（典型场景：Markdown 编辑器），字段值仍写回 `config_json.<configKey>`，宿主表单提交与 Markdown 标记语义不变。
+
+  选型规则：按 `activityType` + `fieldId` 精确匹配，`priority` 大者胜（缺省 0），同值取后注册者，多贡献只在控制台告警一次；`ExtensionPointConfig` 新增 `priority` 字段，manifest 白名单新增 `xuean.activity.editor.field`（条目校验 `activityType` / `fieldId` / `view` / `priority` / `impliesFormat`）。宿主侧新增 `XueanFieldEditor`：inline 插件走受控 `value` + `onChange`；沙箱 `view` 插件通过 `ol-plugin-view` 桥收 `context`（含 `fieldId` / `value`）、用 `OpenLearnPluginBridge.field.setValue()` 回写（宿主 300ms 合并并按 20000 字符校验）、可选 `field.ready()` 声明就绪（`PluginSandboxIframeView` 新增 `onReady`，桥新增 `field.*` 通道）。回退策略：插件停用 / 前端报错 / 视图 8 秒未就绪 / 字段值超过 16000 字符（沙箱上下文预算）时自动回退原生 textarea 并提示，插件内未提交内容不保留；插件声明 `impliesFormat: 'markdown'` 只作为教师勾选前的建议提示。新增只读接口 `GET /api/xuean/editor-fields`（教师 / 管理员）返回 `fieldId` / `activityType` / 上限，插件与文档不再硬编码字段名；槽位契约由 `scripts/generate-slot-contracts.mjs` 重新生成（190 个槽位）。
+
 - **学案内容字段支持按 Markdown 渲染（PR-1 / 字段格式标记）**：教师在活动编辑弹窗里可以为 5 个内容型字段单独勾选「按 Markdown 渲染」——`reading.content`、`submission.instructions`、`survey.description`、`form.description`、`discussion.prompt`。标记存进 `config_json` 的宿主保留键 `__fieldFormat`（按 `configKey` 索引，缺省即纯文本），历史数据零迁移，各类型解析器只读自己的业务键因此不受影响；学生端只有被标记的字段改用 `react-markdown` 渲染，未标记字段保持原样纯文本，避免 `#`、`*` 被误解析。
 
   字段清单与字符上限收敛到单一事实源 `packages/core/activity-contract/editor-fields.ts`（`XUEAN_EDITOR_FIELDS` / `XUEAN_FIELD_MAX_LENGTH = 20000`）：教师端 `maxLength` 与服务端写入校验同口径，超限返回 400 并指明字段；服务端同时归一化 `__fieldFormat`，只保留该活动类型白名单字段上的 `markdown`，未知键 / 非法值 / 非本类型字段一律丢弃，不会进库。渲染侧新增 `src/components/MarkdownContent.tsx`，URL 白名单直接复用题目 Markdown 的 `bankUrlTransform`（http/https、`/api/files/`、同站相对路径与锚点；`javascript:` 等协议丢弃），不渲染原始 HTML，外链统一 `target="_blank"` + `rel="noopener noreferrer"`。本期不含编辑器替换能力（`xuean.activity.editor.field` 槽位与其协议在 PR-2）。

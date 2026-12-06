@@ -16,8 +16,12 @@ import {
 import {
   XUEAN_FIELD_MAX_LENGTH,
   readXueanFieldFormat,
+  requireXueanEditorField,
   withXueanFieldFormat,
+  type XueanEditorFieldId,
 } from '../../../../packages/core/activity-contract/editor-fields';
+import type { XueanActivitySummary } from '../../../plugin-host/types';
+import { XueanFieldEditor } from './XueanFieldEditor';
 
 const inputClass =
   'w-full px-3 py-2 text-sm rounded-lg border border-theme bg-surface text-main focus:outline-none focus:ring-2 focus:ring-primary-theme/40';
@@ -65,27 +69,86 @@ function FieldFormatToggle({
   );
 }
 
+/**
+ * 内容字段：优先交给插件编辑器（`xuean.activity.editor.field`），没有可用贡献时
+ * 渲染原生 textarea。两条路径共用同一个受控值，写回仍是 `config_json.<configKey>`。
+ */
+function ContentField({
+  fieldId,
+  value,
+  onChange,
+  activity,
+  lessonId,
+  lang,
+  rows,
+  placeholder,
+}: {
+  fieldId: XueanEditorFieldId;
+  value: Record<string, unknown>;
+  onChange: (next: Record<string, unknown>) => void;
+  activity: XueanActivitySummary | null;
+  lessonId: string;
+  lang: 'zh' | 'en';
+  rows: number;
+  placeholder: string;
+}) {
+  const field = requireXueanEditorField(fieldId);
+  const text = readString(value, field.configKey);
+  return (
+    <XueanFieldEditor
+      activityType={field.activityType}
+      fieldId={fieldId}
+      value={text}
+      onChange={(next) => onChange({ ...value, [field.configKey]: next })}
+      activity={activity}
+      lessonId={lessonId}
+      lang={lang}
+      ariaLabel={field.label}
+      markdownSelected={readXueanFieldFormat(value, field.configKey) === 'markdown'}
+      fallback={
+        <textarea
+          value={text}
+          onChange={(event) => onChange({ ...value, [field.configKey]: event.target.value })}
+          rows={rows}
+          maxLength={XUEAN_FIELD_MAX_LENGTH}
+          aria-label={field.label}
+          placeholder={placeholder}
+          className={textareaClass}
+        />
+      }
+    />
+  );
+}
+
 export function ActivityConfigEditor({
   type,
   value,
   onChange,
+  activity = null,
+  lessonId = '',
+  lang = 'zh',
 }: {
   type: string;
   value: Record<string, unknown>;
   onChange: (next: Record<string, unknown>) => void;
+  /** 当前活动摘要（新建时为空）；透传给字段编辑器插件。 */
+  activity?: XueanActivitySummary | null;
+  lessonId?: string;
+  lang?: 'zh' | 'en';
 }) {
   if (type === 'reading') {
     return (
       <div className="space-y-2 rounded-lg border border-theme p-3">
         <p className="text-xs font-bold text-main">阅读内容</p>
-        <textarea
-          value={readString(value, 'content')}
-          onChange={(event) => onChange({ ...value, content: event.target.value })}
+        <ContentField
+          fieldId="reading.content"
+          value={value}
+          onChange={onChange}
+          activity={activity}
+          lessonId={lessonId}
+          lang={lang}
           rows={6}
-          maxLength={XUEAN_FIELD_MAX_LENGTH}
-          aria-label="阅读内容"
           placeholder="粘贴阅读材料正文（支持换行；勾选「按 Markdown 渲染」后学生端按 Markdown 排版）"
-          className={textareaClass}
         />
         <FieldFormatToggle configKey="content" value={value} onChange={onChange} fieldLabel="阅读内容" />
         <input
@@ -104,14 +167,15 @@ export function ActivityConfigEditor({
     return (
       <div className="space-y-2 rounded-lg border border-theme p-3">
         <p className="text-xs font-bold text-main">练习要求</p>
-        <textarea
-          value={readString(value, 'instructions')}
-          onChange={(event) => onChange({ ...value, instructions: event.target.value })}
+        <ContentField
+          fieldId="submission.instructions"
+          value={value}
+          onChange={onChange}
+          activity={activity}
+          lessonId={lessonId}
+          lang={lang}
           rows={4}
-          maxLength={XUEAN_FIELD_MAX_LENGTH}
-          aria-label="练习要求"
           placeholder="说明学生需要提交什么，例如：写出实验结论并附上过程截图链接"
-          className={textareaClass}
         />
         <FieldFormatToggle configKey="instructions" value={value} onChange={onChange} fieldLabel="练习要求" />
         <div className="flex flex-wrap gap-4 text-sm">
@@ -143,14 +207,15 @@ export function ActivityConfigEditor({
       <div className="space-y-3 rounded-lg border border-theme p-3">
         <div className="space-y-2">
           <p className="text-xs font-bold text-main">调查设置</p>
-          <textarea
-            value={description}
-            onChange={(event) => onChange({ ...value, description: event.target.value, questions })}
+          <ContentField
+            fieldId="survey.description"
+            value={value}
+            onChange={onChange}
+            activity={activity}
+            lessonId={lessonId}
+            lang={lang}
             rows={2}
-            maxLength={XUEAN_FIELD_MAX_LENGTH}
-            aria-label="调查说明"
             placeholder="可选：向学生说明本次调查的目的"
-            className={textareaClass}
           />
           <FieldFormatToggle configKey="description" value={value} onChange={onChange} fieldLabel="调查说明" />
         </div>
@@ -256,14 +321,15 @@ export function ActivityConfigEditor({
       <div className="space-y-3 rounded-lg border border-theme p-3">
         <div className="space-y-2">
           <p className="text-xs font-bold text-main">填表设置</p>
-          <textarea
-            value={description}
-            onChange={(event) => onChange({ ...value, description: event.target.value, fields })}
+          <ContentField
+            fieldId="form.description"
+            value={value}
+            onChange={onChange}
+            activity={activity}
+            lessonId={lessonId}
+            lang={lang}
             rows={2}
-            maxLength={XUEAN_FIELD_MAX_LENGTH}
-            aria-label="填表说明"
             placeholder="可选：向学生说明填表要求"
-            className={textareaClass}
           />
           <FieldFormatToggle configKey="description" value={value} onChange={onChange} fieldLabel="填表说明" />
         </div>
@@ -359,14 +425,15 @@ export function ActivityConfigEditor({
     return (
       <div className="space-y-2 rounded-lg border border-theme p-3">
         <p className="text-xs font-bold text-main">讨论设置</p>
-        <textarea
-          value={readString(value, 'prompt')}
-          onChange={(event) => onChange({ ...value, prompt: event.target.value })}
+        <ContentField
+          fieldId="discussion.prompt"
+          value={value}
+          onChange={onChange}
+          activity={activity}
+          lessonId={lessonId}
+          lang={lang}
           rows={3}
-          maxLength={XUEAN_FIELD_MAX_LENGTH}
-          aria-label="讨论话题"
           placeholder="讨论话题或引导问题，例如：你如何看待…？"
-          className={textareaClass}
         />
         <FieldFormatToggle configKey="prompt" value={value} onChange={onChange} fieldLabel="讨论话题" />
         <label className="flex items-center gap-2 text-sm cursor-pointer">

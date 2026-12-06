@@ -22,10 +22,10 @@ export interface SlotPropsContract {
 }
 
 /** 槽位总数（`ExtensionSlot` 联合类型成员数，用于目录 API 的自描述）。 */
-export const SLOT_TOTAL = 189;
+export const SLOT_TOTAL = 190;
 
 /** 有 props 契约的槽位数。 */
-export const SLOT_WITH_PROPS_CONTRACT = 93;
+export const SLOT_WITH_PROPS_CONTRACT = 94;
 
 export const SLOT_PROPS_CONTRACTS: Readonly<Record<string, SlotPropsContract>> = {
   'admin.dashboard.card': {
@@ -1163,6 +1163,40 @@ export const SLOT_PROPS_CONTRACTS: Readonly<Record<string, SlotPropsContract>> =
       { name: 'activity', type: 'XueanActivitySummary', optional: false },
       { name: 'index', type: 'number', optional: false },
       { name: 'lang', type: 'string', optional: true },
+    ],
+  },
+  'xuean.activity.editor.field': {
+    propsType: 'XueanActivityEditorFieldSlotProps',
+    fields: [
+      { name: 'activityType', type: 'string', optional: false },
+      {
+        name: 'fieldId',
+        type: 'string',
+        optional: false,
+        description: '完整限定字段名，取值见 `XUEAN_EDITOR_FIELDS`（如 `reading.content`）。',
+      },
+      { name: 'value', type: 'string', optional: false, description: '当前字段值（受控）。' },
+      {
+        name: 'onChange',
+        type: '(next: string) => void',
+        optional: false,
+        description: '输入即上抛：宿主不 debounce、不落库，保存仍走编辑弹窗的提交。',
+      },
+      { name: 'activity', type: 'XueanActivitySummary | null', optional: false },
+      { name: 'lessonId', type: 'string', optional: false },
+      { name: 'lang', type: 'string', optional: true },
+      {
+        name: 'disabled',
+        type: 'boolean',
+        optional: true,
+        description: '宿主决定是否可编辑（当前恒 false，契约留位）。',
+      },
+      {
+        name: 'ariaLabel',
+        type: 'string',
+        optional: true,
+        description: '原字段的可访问名称，替换控件应透传到输入元素。',
+      },
     ],
   },
   'xuean.activity.editor.footer': {

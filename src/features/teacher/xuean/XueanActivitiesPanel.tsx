@@ -823,7 +823,14 @@ function ActivityEditor({
             {!isPluginActivityType(form.type) &&
             form.type !== 'quiz' &&
             ['reading', 'submission', 'survey', 'form', 'discussion'].includes(form.type) ? (
-              <ActivityConfigEditor type={form.type} value={configDraft} onChange={setConfigDraft} />
+              <ActivityConfigEditor
+                type={form.type}
+                value={configDraft}
+                onChange={setConfigDraft}
+                activity={existing ? toActivitySummary(existing) : null}
+                lessonId={lessonId}
+                lang={lang}
+              />
             ) : null}
           </FormSection>
         ) : null}

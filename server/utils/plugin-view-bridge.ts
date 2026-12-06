@@ -212,6 +212,25 @@ export const PLUGIN_VIEW_BRIDGE_JS = `(function () {
         return bridge;
       },
     },
+    /**
+     * 学案字段编辑器通道（仅 xuean.activity.editor.field 的沙箱页面可用）。
+     *
+     * 当前字段值在 getContext().context（含 fieldId / value / activityType），
+     * 宿主在值变化时通过 context-update 推送；编辑结果用 setValue 回写，
+     * 宿主按 300ms 合并并按字段上限校验。
+     */
+    field: {
+      getValue: function () {
+        var ctx = currentContext && currentContext.context;
+        return ctx && typeof ctx === 'object' ? ctx.value : undefined;
+      },
+      setValue: function (value) {
+        return call('field.change', [value]);
+      },
+      ready: function () {
+        return call('field.ready', []);
+      },
+    },
     api: {
       get: function (path) {
         return call('api.get', [path]);

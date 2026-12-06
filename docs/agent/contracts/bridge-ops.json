@@ -18,6 +18,8 @@
     "api.get",
     "api.post",
     "command.invoke",
+    "field.change",
+    "field.ready",
     "question.setAnswerKey",
     "question.setConfig",
     "question.setValue",
@@ -27,5 +29,5 @@
     "ui.toast"
   ],
   "frame_total": 10,
-  "view_total": 11
+  "view_total": 13
 }

@@ -412,3 +412,57 @@ describe('manifestSchema — learning.surface 渲染器声明', () => {
     ).toThrow(/sandbox/);
   });
 });
+
+/**
+ * 学案字段级编辑器替换：`activityType` + `fieldId` 必填，`view` / `priority` /
+ * `impliesFormat` 可选；`impliesFormat` 只接受 markdown（当前唯一支持的格式建议）。
+ */
+describe('manifestSchema — xuean.activity.editor.field', () => {
+  const base = { id: 'ext-md', name: 'Markdown', version: '1.0.0', main: 'index.js' };
+
+  it('accepts a field editor declaration', () => {
+    const parsed = manifestSchema.parse({
+      ...base,
+      contributes: {
+        'xuean.activity.editor.field': [
+          {
+            id: 'md-editor',
+            activityType: 'reading',
+            fieldId: 'reading.content',
+            view: 'views/editor.html',
+            priority: 10,
+            impliesFormat: 'markdown',
+          },
+        ],
+      },
+    }) as { contributes: Record<string, Array<Record<string, unknown>>> };
+    expect(parsed.contributes['xuean.activity.editor.field'][0]).toMatchObject({
+      activityType: 'reading',
+      fieldId: 'reading.content',
+      priority: 10,
+      impliesFormat: 'markdown',
+    });
+  });
+
+  it('rejects a declaration without fieldId', () => {
+    expect(() =>
+      manifestSchema.parse({
+        ...base,
+        contributes: { 'xuean.activity.editor.field': [{ id: 'md-editor', activityType: 'reading' }] },
+      }),
+    ).toThrow();
+  });
+
+  it('rejects an unknown impliesFormat value', () => {
+    expect(() =>
+      manifestSchema.parse({
+        ...base,
+        contributes: {
+          'xuean.activity.editor.field': [
+            { id: 'md-editor', activityType: 'reading', fieldId: 'reading.content', impliesFormat: 'latex' },
+          ],
+        },
+      }),
+    ).toThrow();
+  });
+});

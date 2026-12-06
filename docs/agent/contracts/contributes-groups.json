@@ -162,6 +162,7 @@
     "xuean.activity.card.badge",
     "xuean.activity.editor.footer",
     "xuean.activity.student.addon",
+    "xuean.activity.editor.field",
     "xuean.progress.summary",
     "xuean.home.block",
     "xuean.activity.editor.section",
@@ -207,7 +208,7 @@
     "courseware.card.action"
   ],
   "a_total": 91,
-  "b_total": 110,
+  "b_total": 111,
   "a_not_in_extension_slot": [
     "ai.persona.provider",
     "ai_tools",

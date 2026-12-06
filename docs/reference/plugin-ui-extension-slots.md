@@ -1694,17 +1694,18 @@ ctx.ui.registerExtensionPoint('xuean.activity.student', {
 
 ### 12.10 学案编排与学习过程槽位
 
-| 槽位                            | 容器语义   | 用途                                                          |
-| ------------------------------- | ---------- | ------------------------------------------------------------- |
-| `xuean.editor.toolbar`          | ActionItem | 编排器工具栏：批量导入、AI 生成活动、模板                     |
-| `xuean.activity.card.action`    | ActionItem | 活动卡片操作：复制、导出、预览                                |
-| `xuean.activity.card.badge`     | 微徽章     | 活动状态角标：覆盖度预警、未交提醒                            |
-| `xuean.activity.editor.footer`  | ActionItem | 编辑弹窗底部操作（按 `activityType` 分发）                    |
-| `xuean.activity.editor.section` | Panel      | 编辑弹窗分组内追加字段（按 `sectionId` 分发）                 |
-| `xuean.courseware.card.action`  | ActionItem | 已选课件卡操作：AI 分析、换封面、打开课件库（声明式可直用）   |
-| `xuean.activity.student.addon`  | Panel      | 学生活动附加区：笔记、提问、AI 辅导（按 `activityType` 分发） |
-| `xuean.progress.summary`        | Panel      | 学案进度摘要：完成度分析、学习路径                            |
-| `xuean.home.block`              | Panel      | 学案首页块区域：聚合卡片、推荐内容                            |
+| 槽位                            | 容器语义   | 用途                                                                               |
+| ------------------------------- | ---------- | ---------------------------------------------------------------------------------- |
+| `xuean.editor.toolbar`          | ActionItem | 编排器工具栏：批量导入、AI 生成活动、模板                                          |
+| `xuean.activity.card.action`    | ActionItem | 活动卡片操作：复制、导出、预览                                                     |
+| `xuean.activity.card.badge`     | 微徽章     | 活动状态角标：覆盖度预警、未交提醒                                                 |
+| `xuean.activity.editor.footer`  | ActionItem | 编辑弹窗底部操作（按 `activityType` 分发）                                         |
+| `xuean.activity.editor.section` | Panel      | 编辑弹窗分组内追加字段（按 `sectionId` 分发）                                      |
+| `xuean.activity.editor.field`   | 替换       | 内容字段的编辑器替换（按 `activityType` + `fieldId` 精确匹配，一个字段只生效一个） |
+| `xuean.courseware.card.action`  | ActionItem | 已选课件卡操作：AI 分析、换封面、打开课件库（声明式可直用）                        |
+| `xuean.activity.student.addon`  | Panel      | 学生活动附加区：笔记、提问、AI 辅导（按 `activityType` 分发）                      |
+| `xuean.progress.summary`        | Panel      | 学案进度摘要：完成度分析、学习路径                                                 |
+| `xuean.home.block`              | Panel      | 学案首页块区域：聚合卡片、推荐内容                                                 |
 
 约定：
 
@@ -1713,6 +1714,52 @@ ctx.ui.registerExtensionPoint('xuean.activity.student', {
 - 活动卡片位于 `draggable` 容器内，宿主已阻止槽位内的指针事件冒泡；插件仍应避免在按钮上绑定拖拽。
 - 编辑弹窗底部槽位位于 `<form>` 内，插件按钮必须显式写 `type="button"`，否则会触发宿主表单提交。
 - `xuean.editor.toolbar` 的 `refresh`、`xuean.activity.editor.footer` 的 `onSaved` 是宿主注入的回调，用于写入后刷新列表。
+
+### 12.10.1 字段级编辑器替换（`xuean.activity.editor.field`）
+
+把内置活动的一个内容字段换成插件编辑器（典型场景：Markdown 编辑器）。可用字段以
+`GET /api/xuean/editor-fields` 为准：`reading.content`、`submission.instructions`、
+`survey.description`、`form.description`、`discussion.prompt`，单字段上限 20000 字符。
+
+```json
+{
+  "contributes": {
+    "xuean.activity.editor.field": [
+      {
+        "id": "md-editor",
+        "activityType": "reading",
+        "fieldId": "reading.content",
+        "label": "Markdown 编辑器",
+        "view": "views/field-editor.html",
+        "priority": 10,
+        "impliesFormat": "markdown"
+      }
+    ]
+  }
+}
+```
+
+**选型**：同一字段只生效一个贡献。`priority` 数值大者优先（缺省 0），同值取后注册者；
+多贡献会在控制台告警一次并列出候选。
+
+**inline 形态**：`ctx.ui.registerExtensionPoint('xuean.activity.editor.field', { component })`，
+组件拿到 `{ activityType, fieldId, value, onChange, activity, lessonId, lang, disabled, ariaLabel }`，
+受控读写，`onChange` 每次输入即上抛（宿主不 debounce、不落库，保存仍走编辑弹窗的提交）。
+
+**沙箱 `view` 形态**：页面通过 `window.OpenLearnPluginBridge` 通信——
+
+| 能力                         | 说明                                                                                     |
+| ---------------------------- | ---------------------------------------------------------------------------------------- |
+| `onInit` / `onContextUpdate` | 上下文里的 `context` 字段含 `{ activityType, fieldId, value, activity, lessonId, lang }` |
+| `field.getValue()`           | 读取当前字段值                                                                           |
+| `field.setValue(value)`      | 回写字段值（宿主 300ms 合并、按 20000 字符上限校验；越界返回错误）                       |
+| `field.ready()`              | 可选，声明编辑器已挂载；宿主也会把 iframe 桥的 `ready` 视为就绪                          |
+
+**回退**：插件停用 / 前端报错 / 视图 8 秒未就绪 / 字段值超过 16000 字符（沙箱上下文预算）时，
+宿主自动回退原生 textarea 并给出提示；插件内未提交的内容不保留（与表单「取消」语义一致）。
+
+**格式标记**：`impliesFormat: 'markdown'` 只是给教师的建议提示，`config_json.__fieldFormat` 仍由教师
+勾选确认，插件不能静默改写渲染语义；学生端渲染见 [学案活动](../architecture/xuean-activities.md) §2.1.1。
 
 ### 12.11 声明式题型 UI（`assessment.question_type`）
 

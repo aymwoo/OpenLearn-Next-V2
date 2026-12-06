@@ -744,6 +744,26 @@ const xueanActivityTypeSchema = z
   .passthrough();
 
 /**
+ * 学案字段级编辑器替换（`xuean.activity.editor.field`）。
+ *
+ * 按 `activityType` + `fieldId` 精确匹配单个内容字段（如 `reading.content`）；
+ * 同一字段只生效一个贡献，多贡献按 `priority`（数值大者优先，同值后注册者胜）。
+ * `impliesFormat` 只是「建议该字段按 Markdown 渲染」的提示，标记仍由教师勾选确认。
+ */
+const xueanFieldEditorSchema = z
+  .object({
+    id: z.string().min(1).max(128),
+    activityType: z.string().min(1).max(128),
+    /** 完整限定字段名，取值见 `XUEAN_EDITOR_FIELDS`。 */
+    fieldId: z.string().min(1).max(128),
+    label: z.string().max(120).optional(),
+    view: z.string().min(1).max(256).optional(),
+    priority: z.number().int().optional(),
+    impliesFormat: z.literal('markdown').optional(),
+  })
+  .passthrough();
+
+/**
  * 学案活动编辑器 / 学生端渲染器扩展（`xuean.activity.editor` / `xuean.activity.student`）。
  *
  * 按 `activityType` 与活动行匹配；`view` 沿用插件沙箱视图约定。
@@ -923,6 +943,8 @@ const frontendSlotsShape = {
   // 按活动类型分发：与 editor/student 同一渲染器形状
   'xuean.activity.editor.footer': z.array(xueanActivityRendererSchema).optional(),
   'xuean.activity.student.addon': z.array(xueanActivityRendererSchema).optional(),
+  // 字段级编辑器替换：按 activityType + fieldId 精确匹配（一个字段只生效一个）
+  'xuean.activity.editor.field': z.array(xueanFieldEditorSchema).optional(),
   'xuean.progress.summary': z.array(frontendSlotEntrySchema).optional(),
   'xuean.home.block': z.array(frontendSlotEntrySchema).optional(),
   // 活动编辑弹窗的分组级扩展与已选课件卡操作区（按 sectionId 分发，宽松兜底）

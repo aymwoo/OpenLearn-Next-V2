@@ -37,9 +37,15 @@ export interface PluginSandboxIframeViewProps {
    */
   question?: QuestionSandboxState | null;
   /**
-   * 宿主侧扩展调用入口。只接收 `question.*` 前缀的 op，避免绕过 api/storage 白名单。
+   * 宿主侧扩展调用入口。只接收 `question.*` 与 `field.*` 前缀的 op，
+   * 避免绕过 api/storage 白名单。
    */
   onHostCall?: (call: { op: string; args: unknown[] }) => PluginHostCallResult | Promise<PluginHostCallResult>;
+  /**
+   * iframe 桥 `ready` 回调（页面加载完成、init 已下发）。
+   * 学案字段编辑器用它清掉「加载超时回退原生编辑器」的计时器。
+   */
+  onReady?: () => void;
   className?: string;
   onResize?: (height: number) => void;
   /**
@@ -187,6 +193,7 @@ export function PluginSandboxIframeView({
   maxContextBytes,
   question,
   onHostCall,
+  onReady,
   className,
   onResize,
   variant = 'panel',
@@ -207,6 +214,8 @@ export function PluginSandboxIframeView({
   // 题型回写 handler 每次渲染都会变；用 ref 保持 message 监听稳定，避免反复解绑/绑定。
   const onHostCallRef = useRef(onHostCall);
   onHostCallRef.current = onHostCall;
+  const onReadyRef = useRef(onReady);
+  onReadyRef.current = onReady;
 
   const lang = useAppStore((s) => s.lang);
   const storeLessonId = useAppStore((s) => s.selectedLesson);
@@ -302,6 +311,7 @@ export function PluginSandboxIframeView({
 
       if (data.type === 'ready') {
         setIsLoaded(true);
+        onReadyRef.current?.();
         postInit();
         return;
       }
@@ -359,8 +369,8 @@ export function PluginSandboxIframeView({
         };
 
         try {
-          if (op.startsWith('question.')) {
-            // 题型通道只走宿主显式提供的 handler；未提供时按不支持处理，
+          if (op.startsWith('question.') || op.startsWith('field.')) {
+            // 题型 / 字段通道只走宿主显式提供的 handler；未提供时按不支持处理，
             // 不能落到下面的通用白名单。
             if (!onHostCallRef.current) {
               reply(false, undefined, `Unsupported op "${op}"`);

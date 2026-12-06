@@ -160,22 +160,23 @@
 canonical 路由位于 `server/routes/lesson-activities.ts`；旧 `/api/activities/:id/*` 为 307 兼容
 别名，响应头带 `Deprecation` 与 `Link`。
 
-| 端点                                                | 鉴权          | 作用                             |
-| --------------------------------------------------- | ------------- | -------------------------------- |
-| `GET /api/xuean/activity-types`                     | authenticated | 内置 + 已激活插件的活动类型目录  |
-| `GET /api/lessons/:lessonId/activities`             | authenticated | 列出可见活动                     |
-| `POST /api/lessons/:lessonId/activities`            | class-staff   | 新增活动                         |
-| `PUT /api/lesson-activities/:id`                    | class-staff   | 更新活动                         |
-| `DELETE /api/lesson-activities/:id`                 | class-staff   | 删除活动并清理进度               |
-| `POST /api/lessons/:lessonId/activities/reorder`    | class-staff   | 批量重排                         |
-| `POST /api/lessons/:lessonId/activities/assessment` | class-staff   | 试题活动：复用或发布试卷         |
-| `GET /api/lessons/:lessonId/xuean`                  | authenticated | 学生端聚合：块 + 活动 + 我的进度 |
-| `POST /api/lesson-activities/:id/progress`          | authenticated | 上报进度与提交                   |
-| `POST /api/lesson-activities/:id/progress/verify`   | class-staff   | 批阅 / 验证（只写活动进度）      |
-| `POST /api/lesson-activities/:id/sync-grade`        | class-staff   | 单活动成绩同步到成绩册           |
-| `POST /api/lessons/:lessonId/activity-grades/sync`  | class-staff   | 整课批量同步已批阅成绩到成绩册   |
-| `POST /api/lesson-activities/:id/nudge`             | class-staff   | 催办                             |
-| `GET/POST /api/lesson-activities/:id/discussions`   | class-member  | 讨论列表与发帖 / 回复            |
+| 端点                                                | 鉴权          | 作用                               |
+| --------------------------------------------------- | ------------- | ---------------------------------- |
+| `GET /api/xuean/activity-types`                     | authenticated | 内置 + 已激活插件的活动类型目录    |
+| `GET /api/xuean/editor-fields`                      | class-staff   | 内容字段能力清单（fieldId / 上限） |
+| `GET /api/lessons/:lessonId/activities`             | authenticated | 列出可见活动                       |
+| `POST /api/lessons/:lessonId/activities`            | class-staff   | 新增活动                           |
+| `PUT /api/lesson-activities/:id`                    | class-staff   | 更新活动                           |
+| `DELETE /api/lesson-activities/:id`                 | class-staff   | 删除活动并清理进度                 |
+| `POST /api/lessons/:lessonId/activities/reorder`    | class-staff   | 批量重排                           |
+| `POST /api/lessons/:lessonId/activities/assessment` | class-staff   | 试题活动：复用或发布试卷           |
+| `GET /api/lessons/:lessonId/xuean`                  | authenticated | 学生端聚合：块 + 活动 + 我的进度   |
+| `POST /api/lesson-activities/:id/progress`          | authenticated | 上报进度与提交                     |
+| `POST /api/lesson-activities/:id/progress/verify`   | class-staff   | 批阅 / 验证（只写活动进度）        |
+| `POST /api/lesson-activities/:id/sync-grade`        | class-staff   | 单活动成绩同步到成绩册             |
+| `POST /api/lessons/:lessonId/activity-grades/sync`  | class-staff   | 整课批量同步已批阅成绩到成绩册     |
+| `POST /api/lesson-activities/:id/nudge`             | class-staff   | 催办                               |
+| `GET/POST /api/lesson-activities/:id/discussions`   | class-member  | 讨论列表与发帖 / 回复              |
 
 `GET /api/lessons/:lessonId/xuean` 对学生只返回 `visible=1` 且已到发布时间的活动；教师与管理员
 可预览所有可见活动。讨论列表返回 `author_name`（优先学生档案，回退用户表）；发帖内容截断到
@@ -183,25 +184,31 @@ canonical 路由位于 `server/routes/lesson-activities.ts`；旧 `/api/activiti
 
 ## 6. 插件扩展
 
-第三方插件通过三个槽位扩展学案活动：
+第三方插件通过四个槽位扩展学案活动：
 
-| 槽位                     | 消费端             | 作用                                  |
-| ------------------------ | ------------------ | ------------------------------------- |
-| `xuean.activity.type`    | 服务端类型目录     | 声明新类型（`id` / `label` / `icon`） |
-| `xuean.activity.editor`  | 教师端活动编辑弹窗 | 该类型的配置面板                      |
-| `xuean.activity.student` | 学生端活动卡片     | 该类型的作答 / 展示组件               |
+| 槽位                          | 消费端             | 作用                                             |
+| ----------------------------- | ------------------ | ------------------------------------------------ |
+| `xuean.activity.type`         | 服务端类型目录     | 声明新类型（`id` / `label` / `icon`）            |
+| `xuean.activity.editor`       | 教师端活动编辑弹窗 | 该类型的配置面板                                 |
+| `xuean.activity.student`      | 学生端活动卡片     | 该类型的作答 / 展示组件                          |
+| `xuean.activity.editor.field` | 教师端内容字段     | 替换内置内容字段的编辑控件（如 Markdown 编辑器） |
 
 类型 id 必须使用 `<manifest.id>:` 命名空间，例如 `@acme/virtual-lab:experiment`。插件不能覆盖
 内置类型；活动行仍由宿主接口保存。槽位 props 与示例见
 [插件 UI 扩展槽位](../reference/plugin-ui-extension-slots.md) §12.9。
 
+字段级替换只作用于 §2.1.1 的 5 个内容字段：按 `activityType` + `fieldId` 精确匹配，
+`priority` 大者胜；插件停用、渲染报错、沙箱视图 8 秒未就绪或字段值超过 16000 字符时
+自动回退原生 textarea。字段清单与上限以 `GET /api/xuean/editor-fields` 为准，
+`impliesFormat` 只是建议，Markdown 标记仍由教师勾选。
+
 ## 7. 代码位置
 
-| 层       | 路径                                                                              |
-| -------- | --------------------------------------------------------------------------------- |
-| 契约     | `packages/core/activity-contract/builtins.ts`、`editor-fields.ts`                 |
-| 服务端   | `server/routes/lesson-activities.ts`、`server/services/xuean-activity-types.ts`   |
-| 教师端   | `src/features/teacher/xuean/XueanActivitiesPanel.tsx`、`ActivityConfigEditor.tsx` |
-| 学生端   | `src/features/student/xuean/StudentXueanView.tsx`、`activities/`                  |
-| 配置工具 | `src/features/xuean/activity-config.ts`、`src/components/MarkdownContent.tsx`     |
-| 数据表   | [平台数据表](../reference/platform-data-tables.md)                                |
+| 层       | 路径                                                                                                      |
+| -------- | --------------------------------------------------------------------------------------------------------- |
+| 契约     | `packages/core/activity-contract/builtins.ts`、`editor-fields.ts`                                         |
+| 服务端   | `server/routes/lesson-activities.ts`、`server/services/xuean-activity-types.ts`                           |
+| 教师端   | `src/features/teacher/xuean/XueanActivitiesPanel.tsx`、`ActivityConfigEditor.tsx`、`XueanFieldEditor.tsx` |
+| 学生端   | `src/features/student/xuean/StudentXueanView.tsx`、`activities/`                                          |
+| 配置工具 | `src/features/xuean/activity-config.ts`、`src/components/MarkdownContent.tsx`                             |
+| 数据表   | [平台数据表](../reference/platform-data-tables.md)                                                        |

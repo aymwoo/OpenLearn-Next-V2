@@ -17,6 +17,15 @@ export const XUEAN_FIELD_FORMAT_KEY = '__fieldFormat' as const;
 /** 单个内容字段的字符上限：前端 `maxLength`、插件回写与服务端校验同口径。 */
 export const XUEAN_FIELD_MAX_LENGTH = 20000;
 
+/**
+ * 沙箱 `view` 编辑器可承载的字段值上限（字符）。
+ *
+ * 槽位上下文按 64KB 序列化，长文本加上 JSON 包装会逼近上限；超过该阈值时
+ * 宿主不启用沙箱编辑器，直接回退原生 textarea，避免截断后回写丢内容。
+ * inline 插件编辑器不走 postMessage，不受此限。
+ */
+export const XUEAN_FIELD_VIEW_VALUE_LIMIT = 16000;
+
 export type XueanFieldFormat = 'markdown' | 'text';
 
 export interface XueanEditorFieldDescriptor {
@@ -33,7 +42,7 @@ export interface XueanEditorFieldDescriptor {
 }
 
 /** 可格式化的学案内容字段白名单（顺序即教师端展示顺序）。 */
-export const XUEAN_EDITOR_FIELDS: readonly XueanEditorFieldDescriptor[] = [
+export const XUEAN_EDITOR_FIELDS = [
   {
     fieldId: 'reading.content',
     activityType: 'reading',
@@ -79,15 +88,25 @@ export const XUEAN_EDITOR_FIELDS: readonly XueanEditorFieldDescriptor[] = [
     maxLength: XUEAN_FIELD_MAX_LENGTH,
     supportsFormat: true,
   },
-];
+] as const satisfies readonly XueanEditorFieldDescriptor[];
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }
 
+/** 白名单字段的完整限定名联合类型（插件按它做 `fieldId` 精确匹配）。 */
+export type XueanEditorFieldId = (typeof XUEAN_EDITOR_FIELDS)[number]['fieldId'];
+
 /** 按完整限定名查字段；未知字段返回 null。 */
 export function findXueanEditorField(fieldId: string): XueanEditorFieldDescriptor | null {
   return XUEAN_EDITOR_FIELDS.find((item) => item.fieldId === fieldId) ?? null;
+}
+
+/** 按完整限定名取字段；用于调用点已知字段存在的场景（缺失即契约漂移，直接抛错）。 */
+export function requireXueanEditorField(fieldId: XueanEditorFieldId): XueanEditorFieldDescriptor {
+  const found = findXueanEditorField(fieldId);
+  if (!found) throw new Error(`[xuean] 未知内容字段: ${fieldId}`);
+  return found;
 }
 
 /** 某活动类型下的可格式化字段；非内置类型返回空数组。 */

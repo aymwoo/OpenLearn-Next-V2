@@ -11,6 +11,7 @@
  *
  *   学案活动类型目录
  *     GET    /api/xuean/activity-types                    内置 + 已激活插件扩展的活动类型
+ *     GET    /api/xuean/editor-fields                     内容字段能力清单（字段级替换 / Markdown 标记）
  *
  *   学案首页块（lesson_activity_blocks）
  *     GET    /api/lessons/:lessonId/blocks                列出首页块（按 order_index）
@@ -35,7 +36,11 @@
 import type { Request, Response, NextFunction } from 'express';
 import type Database from 'better-sqlite3';
 import { kernelContainer } from '../../packages/core/kernel/index.js';
-import { sanitizeXueanFieldFormat, validateXueanFieldLength } from '../../packages/core/activity-contract/index.js';
+import {
+  XUEAN_EDITOR_FIELDS,
+  sanitizeXueanFieldFormat,
+  validateXueanFieldLength,
+} from '../../packages/core/activity-contract/index.js';
 import {
   ISubmissionAggregatorToken,
   ISubmissionRegistryToken,
@@ -426,6 +431,24 @@ export function registerLessonActivitiesRoutes(ctx: ServerContext) {
   app.get('/api/xuean/activity-types', requireScopedAuth('authenticated'), (_req, res) => {
     try {
       res.json(listXueanActivityTypes());
+    } catch (err: unknown) {
+      sendSafeError(res, err);
+    }
+  });
+
+  // 内容字段能力清单：插件与文档据此读取 fieldId / 上限，不必硬编码字段名。
+  app.get('/api/xuean/editor-fields', requireScopedAuth('class-staff'), (_req, res) => {
+    try {
+      res.json(
+        XUEAN_EDITOR_FIELDS.map((field) => ({
+          fieldId: field.fieldId,
+          activityType: field.activityType,
+          label: field.label,
+          labelEn: field.labelEn,
+          maxLength: field.maxLength,
+          supportsFormat: field.supportsFormat,
+        })),
+      );
     } catch (err: unknown) {
       sendSafeError(res, err);
     }

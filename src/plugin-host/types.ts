@@ -315,6 +315,7 @@ export type ExtensionSlot =
   | 'xuean.activity.card.badge' // 教师活动卡片状态角标（覆盖度预警 / 未交提醒）
   | 'xuean.activity.editor.footer' // 活动编辑弹窗底部操作栏（按 activityType 分发）
   | 'xuean.activity.editor.section' // 活动编辑弹窗的单个分组内追加字段（按 sectionId 分发）
+  | 'xuean.activity.editor.field' // 内容字段的编辑器替换（按 activityType + fieldId 分发，一个字段只生效一个）
   | 'xuean.courseware.card.action' // 已选课件卡操作区（课件元数据旁的动作，如 AI 分析 / 换封面）
   | 'xuean.activity.student.addon' // 学生活动卡片附加区（笔记 / 提问 / AI 辅导）
   | 'xuean.progress.summary' // 学生学案进度摘要区（完成度分析 / 学习路径）
@@ -374,6 +375,13 @@ export interface ExtensionPointConfig {
   targetType?: string;
   /** v5.1: 额外 props */
   slotProps?: Record<string, any>;
+  /**
+   * 同槽位多贡献时的裁决权重（数值大者优先，缺省 0；同值取后注册者）。
+   *
+   * 目前只有「一个位置只能挂一个实现」的槽位消费它（如
+   * `xuean.activity.editor.field`）；列表型槽位仍按 `position` 排序。
+   */
+  priority?: number;
   /** v0.2.6: 锚点槽位专用 —— 相对宿主锚点按钮的位置（默认 'after'） */
   placement?: 'before' | 'after';
   /** v3: 可选自定义渲染函数（返回 React 节点，用于非组件式扩展点） */
@@ -1708,6 +1716,24 @@ export interface XueanActivityEditorSectionSlotProps {
   onSaved?: () => void | Promise<void>;
   commandPayload?: { activityId?: string; lessonId: string; activityType: string; sectionId: string };
   dispatcher?: IHostActionDispatcher;
+}
+
+/** Props passed to xuean.activity.editor.field extensions（内容字段的编辑器替换） */
+export interface XueanActivityEditorFieldSlotProps {
+  activityType: string;
+  /** 完整限定字段名，取值见 `XUEAN_EDITOR_FIELDS`（如 `reading.content`）。 */
+  fieldId: string;
+  /** 当前字段值（受控）。 */
+  value: string;
+  /** 输入即上抛：宿主不 debounce、不落库，保存仍走编辑弹窗的提交。 */
+  onChange: (next: string) => void;
+  activity: XueanActivitySummary | null;
+  lessonId: string;
+  lang?: string;
+  /** 宿主决定是否可编辑（当前恒 false，契约留位）。 */
+  disabled?: boolean;
+  /** 原字段的可访问名称，替换控件应透传到输入元素。 */
+  ariaLabel?: string;
 }
 
 /** Props passed to xuean.courseware.card.action extensions（已选课件卡操作区） */

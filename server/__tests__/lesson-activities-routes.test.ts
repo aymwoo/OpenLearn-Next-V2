@@ -328,6 +328,27 @@ describe('学案式课时包路由 (IKVO15 · P0)', () => {
       expect(res.body.find((item) => item.id === 'reading')?.source).toBe('builtin');
       expect(res.body.some((item) => item.id === 'quiz')).toBe(true);
     });
+
+    it('教师可读取内容字段能力清单', async () => {
+      const res = await fetchJson<Array<{ fieldId: string; maxLength: number; supportsFormat: boolean }>>(
+        `${baseUrl}/api/xuean/editor-fields`,
+        { headers: teacherCookie },
+      );
+      expect(res.status).toBe(200);
+      expect(res.body.map((field) => field.fieldId)).toEqual([
+        'reading.content',
+        'submission.instructions',
+        'survey.description',
+        'form.description',
+        'discussion.prompt',
+      ]);
+      expect(res.body.every((field) => field.maxLength === 20000 && field.supportsFormat)).toBe(true);
+    });
+
+    it('学生不能读取内容字段能力清单', async () => {
+      const res = await fetchJson(`${baseUrl}/api/xuean/editor-fields`, { headers: studentCookie });
+      expect(res.status).toBe(403);
+    });
   });
 
   // ── 学案首页块 ─────────────────────────────────────────────────────

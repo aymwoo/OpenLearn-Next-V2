@@ -4,6 +4,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { ActivityConfigEditor } from '../ActivityConfigEditor';
+import { usePluginHostStore } from '../../../../plugin-host/plugin-host-store';
 import {
   XUEAN_FIELD_FORMAT_KEY,
   XUEAN_FIELD_MAX_LENGTH,
@@ -17,7 +18,10 @@ const CASES = [
   { type: 'discussion', fieldLabel: '讨论话题', configKey: 'prompt' },
 ] as const;
 
-afterEach(() => cleanup());
+afterEach(() => {
+  cleanup();
+  usePluginHostStore.setState({ extensionPoints: new Map() });
+});
 
 describe('ActivityConfigEditor — 字段格式开关', () => {
   for (const item of CASES) {
@@ -67,5 +71,33 @@ describe('ActivityConfigEditor — 字段格式开关', () => {
       url: 'https://example.com',
       [XUEAN_FIELD_FORMAT_KEY]: { content: 'markdown' },
     });
+  });
+
+  it('插件字段编辑器接管内容字段，写回仍落到 config_json 业务键', () => {
+    usePluginHostStore.getState().registerExtensionPoint(
+      'xuean.activity.editor.field' as never,
+      {
+        id: 'md-editor',
+        label: 'Markdown 编辑器',
+        pluginId: 'ext-markdown',
+        slotProps: { activityType: 'reading', fieldId: 'reading.content' },
+        component: (props: { value: string; onChange: (next: string) => void }) => (
+          <textarea
+            aria-label="Markdown 编辑器"
+            value={props.value}
+            onChange={(event) => props.onChange(event.target.value)}
+          />
+        ),
+      } as never,
+    );
+
+    const onChange = vi.fn();
+    render(
+      <ActivityConfigEditor type="reading" value={{ content: '旧正文' }} onChange={onChange} lessonId="lesson-1" />,
+    );
+
+    expect(screen.queryByLabelText('阅读内容')).toBeNull();
+    fireEvent.change(screen.getByLabelText('Markdown 编辑器'), { target: { value: '新正文' } });
+    expect(onChange).toHaveBeenCalledWith({ content: '新正文' });
   });
 });
