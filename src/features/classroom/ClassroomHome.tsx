@@ -20,6 +20,7 @@ import { fetchTeachingModes, type TeachingMode } from './teaching-modes-client';
 import { ClassroomSessionDeleteModal } from './ClassroomSessionDeleteModal';
 import type { ClassroomSessionItem } from './ClassroomSessionManager';
 import { ExtensionPointRenderer } from '../../plugin-host/extension-point-renderer';
+import { formatLessonOptionLabel, useModePackCatalog } from './mode-pack/useModePackCatalog';
 
 /**
  * ClassroomHome —— 教师「上课」首页。
@@ -32,7 +33,12 @@ import { ExtensionPointRenderer } from '../../plugin-host/extension-point-render
  */
 
 export interface ClassroomHomeProps {
-  lessons: Array<{ id: string; title?: string }>;
+  lessons: Array<{
+    id: string;
+    title?: string;
+    mode_pack_id?: string | null;
+    delivery_mode?: string | null;
+  }>;
   classes: Array<{ id: string; name?: string }>;
   lang: 'zh' | 'en';
   addToast?: (title: string, message: string, type: 'info' | 'success' | 'warning' | 'error') => void;
@@ -158,6 +164,7 @@ export function ClassroomHome({
 }: ClassroomHomeProps) {
   const zh = lang === 'zh';
   const doFetch = fetcher ?? fetch;
+  const modePacks = useModePackCatalog();
   const academicYearCtx = useOptionalAcademicYear();
   const academicYear = academicYearCtx?.apiAcademicYear ?? null;
 
@@ -644,7 +651,7 @@ export function ClassroomHome({
                   <option value="">{zh ? '选择课程' : 'Select course'}</option>
                   {lessons.map((l) => (
                     <option key={l.id} value={l.id}>
-                      {l.title || l.id}
+                      {formatLessonOptionLabel(l, modePacks, lang)}
                     </option>
                   ))}
                 </select>

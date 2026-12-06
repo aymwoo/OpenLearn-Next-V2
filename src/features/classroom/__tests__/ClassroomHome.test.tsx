@@ -118,6 +118,7 @@ function Harness({
   onGoToClasses,
   classes = CLASSES,
   schedules,
+  lessons = LESSONS,
 }: {
   fetcher?: typeof fetch;
   active?: ClassroomSessionItem[];
@@ -133,6 +134,7 @@ function Harness({
   onGoToClasses?: () => void;
   classes?: Array<{ id: string; name: string }>;
   schedules?: any[];
+  lessons?: ClassroomHomeProps['lessons'];
 }) {
   const [lesson, setLesson] = useState<string | null>(initialLesson);
   const [klass, setKlass] = useState<string | null>(initialClass);
@@ -141,7 +143,7 @@ function Harness({
   if (!fetcherRef.current) fetcherRef.current = fetcher ?? makeFetcher({ active, archived, schedules });
   return (
     <ClassroomHome
-      lessons={LESSONS}
+      lessons={lessons}
       classes={classes}
       lang="zh"
       addToast={vi.fn()}
@@ -528,5 +530,22 @@ describe('ClassroomHome（教师上课首页）', () => {
     expect(screen.getByTestId('ext-slot-classroom.portal.launch_action').getAttribute('data-slot-props')).toContain(
       '"classId":"cls-1"',
     );
+  });
+
+  it('课程下拉项同时显示课程名与课程类型', () => {
+    render(
+      <Harness
+        lessons={[
+          { id: 'les-wb', title: '板书画课', delivery_mode: 'whiteboard' },
+          { id: 'les-xa', title: '导学课', delivery_mode: 'xuean' },
+        ]}
+      />,
+    );
+    const select = screen.getByTestId('quick-lesson-select') as HTMLSelectElement;
+    expect(Array.from(select.options).map((option) => option.textContent)).toEqual([
+      '选择课程',
+      '板书画课（白板）',
+      '导学课（学案）',
+    ]);
   });
 });

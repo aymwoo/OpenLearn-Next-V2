@@ -151,3 +151,24 @@ export function resolveLessonModeBadge(
       : undefined,
   };
 }
+
+/**
+ * 课程下拉项文案：课程名 + 课程类型（白板 / 学案 / 第三方模式包名称）。
+ *
+ * 类型名复用模式包目录，保证与课程卡片徽标、工作区使用同一份展示名；目录
+ * 缺失时由 {@link resolveLessonModeBadge} 按 delivery_mode 回落，旧课行为不变。
+ */
+export function formatLessonOptionLabel(
+  lesson: {
+    id: string;
+    title?: string | null;
+    mode_pack_id?: string | null;
+    delivery_mode?: string | null;
+  },
+  entries: readonly ModePackCatalogEntry[],
+  lang: 'zh' | 'en',
+): string {
+  const title = typeof lesson.title === 'string' && lesson.title.trim() ? lesson.title.trim() : lesson.id;
+  const { label } = resolveLessonModeBadge(lesson, entries, lang);
+  return lang === 'zh' ? `${title}（${label}）` : `${title} (${label})`;
+}

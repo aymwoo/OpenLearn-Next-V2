@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  formatLessonOptionLabel,
   loadModePackCatalog,
   resetModePackCatalogForTests,
   resolveLessonDeliveryMode,
@@ -106,5 +107,27 @@ describe('useModePackCatalog', () => {
     ).toBe('whiteboard');
     expect(resolveLessonDeliveryMode({ delivery_mode: 'xuean' })).toBe('xuean');
     expect(resolveLessonDeliveryMode(null)).toBe('whiteboard');
+  });
+
+  it('课程下拉项文案同时给出课程名与课程类型', () => {
+    const packs = [
+      {
+        id: 'ext-lab:mode-inquiry',
+        label: '探究实验室',
+        labelEn: 'Inquiry Lab',
+        source: 'plugin' as const,
+        segmentTypes: ['inquiry'],
+      },
+    ];
+
+    expect(formatLessonOptionLabel({ id: 'l1', title: '物理课' }, [], 'zh')).toBe('物理课（白板）');
+    expect(formatLessonOptionLabel({ id: 'l2', title: '语文课', delivery_mode: 'xuean' }, [], 'zh')).toBe(
+      '语文课（学案）',
+    );
+    expect(
+      formatLessonOptionLabel({ id: 'l3', title: '化学课', mode_pack_id: 'ext-lab:mode-inquiry' }, packs, 'zh'),
+    ).toBe('化学课（探究实验室）');
+    expect(formatLessonOptionLabel({ id: 'l4', title: 'Physics' }, [], 'en')).toBe('Physics (Whiteboard)');
+    expect(formatLessonOptionLabel({ id: 'l5' }, [], 'zh')).toBe('l5（白板）');
   });
 });

@@ -929,7 +929,8 @@ describe('LiveClassroomView - Student Pop-up & Sync', () => {
     fireEvent.click(switchBtn);
 
     expect(screen.getByText('确认切换上课课程？')).toBeTruthy();
-    expect(screen.getAllByText('第二节：机械能守恒').length).toBeGreaterThanOrEqual(2);
+    // 下拉项现在会附带课程类型（如「第二节：机械能守恒（白板）」），用包含匹配兼顾两者。
+    expect(screen.getAllByText(/第二节：机械能守恒/).length).toBeGreaterThanOrEqual(2);
 
     // Click confirm button
     const confirmBtn = screen.getByRole('button', { name: '确认切换' });

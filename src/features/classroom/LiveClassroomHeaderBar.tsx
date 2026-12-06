@@ -9,6 +9,7 @@ import type { LockMode } from '../../types/app';
 import type { ClassroomSyncChannel } from '../../services/classroom-sync-channel';
 import type { TeacherMiddleTab } from './map-teacher-middle-tab';
 import { rememberActiveLesson } from './live-class-resume-memory';
+import { formatLessonOptionLabel, useModePackCatalog } from './mode-pack/useModePackCatalog';
 
 export function LiveClassroomHeaderBar({
   lang,
@@ -63,7 +64,12 @@ export function LiveClassroomHeaderBar({
   setShowSessionManager: (v: boolean) => void;
   pendingLessonId: string | null;
   setPendingLessonId: (v: string | null) => void;
-  lessons: { id: string; title: string }[];
+  lessons: {
+    id: string;
+    title: string;
+    mode_pack_id?: string | null;
+    delivery_mode?: string | null;
+  }[];
   selectedLesson: string | null;
   setIsSwitchLessonConfirmOpen: (v: boolean) => void;
   handleEditLesson: (lessonId: string) => void;
@@ -108,6 +114,7 @@ export function LiveClassroomHeaderBar({
   const panelsBtnRef = useRef<HTMLButtonElement | null>(null);
   const [panelsPos, setPanelsPos] = useState<{ top: number; right: number } | null>(null);
   const { isEnabled } = useClassroomToolbarVisibility();
+  const modePacks = useModePackCatalog();
   // 白板课只保留一个「课堂工具」入口：展开后同时呈现互动工具、快捷动作与课堂管理。
   const showSecondary = !compact || classroomToolsOpen;
   const lessonTitle =
@@ -333,7 +340,7 @@ export function LiveClassroomHeaderBar({
                     <option value="">{lang === 'zh' ? '-- 选择授课课节 --' : '-- Select Lesson --'}</option>
                     {lessons.map((l) => (
                       <option key={l.id} value={l.id}>
-                        {l.title}
+                        {formatLessonOptionLabel(l, modePacks, lang === 'zh' ? 'zh' : 'en')}
                       </option>
                     ))}
                   </select>
