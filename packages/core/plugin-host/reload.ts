@@ -278,8 +278,13 @@ export abstract class PluginHostReload extends PluginHostLifecycle {
    *
    * @param pluginId - 插件标识符
    * @param newSourceCode - 新版本源码
+   * @param options.manifest - 调用方已解析好的新 manifest。安装/更新链路在
+   *   `validateAndBundleZip()` 里已经拿到它；传入后可跳过「执行 bundle 提取
+   *   manifest」这一步。那一步用 `data:` URL 加载代码，无法解析 bundle 里
+   *   external 的 `@openlearn/plugin-sdk` 裸导入，导致 process/worker 插件
+   *   在进入隔离分支之前就激活失败（Issue IL0QZ8）。
    */
-  async reloadPlugin(pluginId: string, newSourceCode: string): Promise<void> {
+  async reloadPlugin(pluginId: string, newSourceCode: string, options: { manifest?: Manifest } = {}): Promise<void> {
     pluginId = this.resolvePluginUuid(pluginId);
 
     // ── 并发串行化（审计 H-2）─────────────────────────────────────────────
@@ -311,7 +316,7 @@ export abstract class PluginHostReload extends PluginHostLifecycle {
     // 2. 提取 manifest
     let newManifest: Manifest;
     try {
-      newManifest = await this.extractManifest(newSourceCode);
+      newManifest = options.manifest ?? (await this.extractManifest(newSourceCode));
     } catch (err) {
       throw new HotReloadActivationError(pluginId, filePath, err instanceof Error ? err : new Error(String(err)));
     }

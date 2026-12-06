@@ -565,6 +565,39 @@ function listInstalledManifestVersions(): Map<string, string> {
   return installed;
 }
 
+/**
+ * 插件更新失败多数是**业务失败**（manifest 不匹配、版本策略、新版本激活失败、
+ * 平台版本不兼容等），内核会先自动回滚再抛出 PluginHost 域错误。此类错误若走
+ * 通用 `sendSafeError`，生产环境只回 "Internal server error"，管理员无法判断
+ * 该改什么（Issue IL0QZ8）。这里把它们转成 4xx + 脱敏后的可读原因。
+ *
+ * 非 PluginHost 域的异常（DB/IO/网络故障）仍按 500 处理，避免把真实故障伪装成用户操作问题。
+ */
+function sendPluginUpdateError(res: express.Response, err: unknown): express.Response {
+  if (err && typeof err === 'object') {
+    const declared = (err as { status?: unknown }).status;
+    if (typeof declared === 'number' && declared >= 400 && declared < 500) {
+      return sendSafeError(res, err);
+    }
+  }
+  const name = err instanceof Error ? err.name : '';
+  if (!/^(Plugin|HotReload|IllegalState)/.test(name)) {
+    return sendSafeError(res, err);
+  }
+  const raw = err instanceof Error ? err.message : String(err);
+  // HotReloadActivationError 的 cause 可能把整段 data: URL/base64 bundle 拼进 message，
+  // 既不能原样回给前端，也不能让日志里的堆栈变成响应体。
+  const message = raw
+    .split('\n')[0]
+    .replace(/data:[^"'\s]+/g, '[bundle]')
+    .slice(0, 300);
+  return res.status(400).json({
+    success: false,
+    code: 'PLUGIN_UPDATE_FAILED',
+    error: message || '插件更新失败，已回滚到更新前版本',
+  });
+}
+
 export function registerPluginsRoutes(ctx: ServerContext) {
   const { app, aiLimiter } = ctx;
   const noopMiddleware: RequestHandler = (_req, _res, next) => next();
@@ -1388,7 +1421,7 @@ export function registerPluginsRoutes(ctx: ServerContext) {
       });
     } catch (err: any) {
       pluginLog.error(err);
-      sendSafeError(res, err);
+      sendPluginUpdateError(res, err);
     } finally {
       // R-4：下载的临时 ZIP 在更新完成后归还
       removeTempZip(zipPath);
@@ -2019,7 +2052,7 @@ export function registerPluginsRoutes(ctx: ServerContext) {
         return res.status(400).json({ success: false, error: 'Empty or invalid zip file' });
       }
       pluginLog.error(err);
-      sendSafeError(res, err);
+      sendPluginUpdateError(res, err);
     } finally {
       // 安装链路只消费 zipPath 的内容（已 copyFileSync 进插件目录），临时文件在此归还
       removeTempZip(zipPath);
@@ -2093,7 +2126,7 @@ export function registerPluginsRoutes(ctx: ServerContext) {
         return res.status(400).json({ success: false, error: 'Empty or invalid zip file' });
       }
       pluginLog.error(err);
-      sendSafeError(res, err);
+      sendPluginUpdateError(res, err);
     } finally {
       removeTempZip(zipPath);
     }
