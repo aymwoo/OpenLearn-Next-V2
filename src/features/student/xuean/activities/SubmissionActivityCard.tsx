@@ -3,6 +3,8 @@
  */
 import { useState } from 'react';
 import { parseActivityConfig, readBoolean, readString } from '../../../xuean/activity-config';
+import { readXueanFieldFormat } from '../../../../../packages/core/activity-contract/editor-fields';
+import { MarkdownOrPlain } from '../../../../components/MarkdownContent';
 import { isActivityDone, submitActivityModule, type StudentActivityModuleProps } from './module-shared';
 
 type SubmissionMode = 'text' | 'link';
@@ -37,6 +39,7 @@ export function SubmissionActivityCard({
   const zh = lang === 'zh';
   const config = parseActivityConfig(activity.config_json);
   const instructions = readString(config, 'instructions').trim();
+  const isInstructionsMarkdown = readXueanFieldFormat(config, 'instructions') === 'markdown';
   const acceptText = readBoolean(config, 'acceptText', true);
   const acceptLink = readBoolean(config, 'acceptLink', true);
   const existing = readExisting(progress);
@@ -81,9 +84,11 @@ export function SubmissionActivityCard({
       }}
     >
       {instructions ? (
-        <div className="rounded-lg border border-theme/60 bg-surface-secondary/40 p-3 text-sm text-main whitespace-pre-wrap">
-          {instructions}
-        </div>
+        <MarkdownOrPlain
+          value={instructions}
+          markdown={isInstructionsMarkdown}
+          className="rounded-lg border border-theme/60 bg-surface-secondary/40 p-3 text-sm text-main"
+        />
       ) : null}
       {acceptText && acceptLink ? (
         <div className="inline-flex rounded-lg border border-theme overflow-hidden text-xs">

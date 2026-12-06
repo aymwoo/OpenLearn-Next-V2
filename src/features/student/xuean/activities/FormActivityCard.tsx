@@ -3,6 +3,8 @@
  */
 import { useState } from 'react';
 import { parseActivityConfig, readFormConfig, readSubmittedAnswers } from '../../../xuean/activity-config';
+import { readXueanFieldFormat } from '../../../../../packages/core/activity-contract/editor-fields';
+import { MarkdownOrPlain } from '../../../../components/MarkdownContent';
 import { isActivityDone, submitActivityModule, type StudentActivityModuleProps } from './module-shared';
 
 type FieldValue = string | boolean;
@@ -17,6 +19,7 @@ export function FormActivityCard({
   const zh = lang === 'zh';
   const config = parseActivityConfig(activity.config_json);
   const { description, fields } = readFormConfig(config);
+  const isDescriptionMarkdown = readXueanFieldFormat(config, 'description') === 'markdown';
   const initialAnswers = readSubmittedAnswers(progress?.submission_json).payload?.answers ?? {};
 
   const [answers, setAnswers] = useState<Record<string, FieldValue>>(() => {
@@ -74,9 +77,11 @@ export function FormActivityCard({
       }}
     >
       {description ? (
-        <div className="rounded-lg border border-theme/60 bg-surface-secondary/40 p-3 text-sm text-main whitespace-pre-wrap">
-          {description}
-        </div>
+        <MarkdownOrPlain
+          value={description}
+          markdown={isDescriptionMarkdown}
+          className="rounded-lg border border-theme/60 bg-surface-secondary/40 p-3 text-sm text-main"
+        />
       ) : null}
       {fields.length === 0 ? (
         <p className="text-xs text-muted">{zh ? '教师尚未添加表单字段。' : 'No form fields yet.'}</p>

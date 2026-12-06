@@ -12,6 +12,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Features
 
+- **学案内容字段支持按 Markdown 渲染（PR-1 / 字段格式标记）**：教师在活动编辑弹窗里可以为 5 个内容型字段单独勾选「按 Markdown 渲染」——`reading.content`、`submission.instructions`、`survey.description`、`form.description`、`discussion.prompt`。标记存进 `config_json` 的宿主保留键 `__fieldFormat`（按 `configKey` 索引，缺省即纯文本），历史数据零迁移，各类型解析器只读自己的业务键因此不受影响；学生端只有被标记的字段改用 `react-markdown` 渲染，未标记字段保持原样纯文本，避免 `#`、`*` 被误解析。
+
+  字段清单与字符上限收敛到单一事实源 `packages/core/activity-contract/editor-fields.ts`（`XUEAN_EDITOR_FIELDS` / `XUEAN_FIELD_MAX_LENGTH = 20000`）：教师端 `maxLength` 与服务端写入校验同口径，超限返回 400 并指明字段；服务端同时归一化 `__fieldFormat`，只保留该活动类型白名单字段上的 `markdown`，未知键 / 非法值 / 非本类型字段一律丢弃，不会进库。渲染侧新增 `src/components/MarkdownContent.tsx`，URL 白名单直接复用题目 Markdown 的 `bankUrlTransform`（http/https、`/api/files/`、同站相对路径与锚点；`javascript:` 等协议丢弃），不渲染原始 HTML，外链统一 `target="_blank"` + `rel="noopener noreferrer"`。本期不含编辑器替换能力（`xuean.activity.editor.field` 槽位与其协议在 PR-2）。
+
 - **导入互动课件时设置课件策略（Issue IL0P8S）**：教师在「互动课件」上传流程里先弹一次策略设置，选项、默认值（自动提交 `off` / 网络 `self`）与风险提示与系统设置「课件策略」完全一致 —— 两处共用新组件 `src/features/courseware/CoursewarePolicyFields.tsx`，不再各写一份文案。**方案 A**：上传者本人设置、随课件创建立即生效，管理员事后仍可在系统设置里改回。
 
   服务端：`courseware.upload` / `courseware.confirm` 命令新增可选 `policy`（`{ autoSubmit, network }`）与 `confirmEscalation`；值域与写库复用 IL0P7A 引入的共享实现（`packages/plugins/courseware-policy-batch.ts` 的 `normalizeCoursewarePolicyPatch` / `updateCoursewarePolicies`），**不新增第二套值域或写路径**；`network: 'https'` 必须显式 `confirmEscalation: true`，否则 400 `COURSEWARE_ESCALATION_CONFIRMATION_REQUIRED`（与批量接口同码）。建行与落策略在**同一个事务**里完成（`packages/plugins/courseware-policy-import.ts`），课件一出现就带着策略，不留「课件已建、策略未设」的中间态；策略校验发生在落盘前，非法入参不留孤儿目录。ZIP 多入口时策略随上传请求带下来、由 confirm 建行时落库（教师不被二次询问）；AI 派生的「[自动提交版]」继承同一策略；旧库缺策略列时降级为默认策略而不是导入失败。响应新增 `policy` 回显生效策略。

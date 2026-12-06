@@ -35,6 +35,7 @@
 import type { Request, Response, NextFunction } from 'express';
 import type Database from 'better-sqlite3';
 import { kernelContainer } from '../../packages/core/kernel/index.js';
+import { sanitizeXueanFieldFormat, validateXueanFieldLength } from '../../packages/core/activity-contract/index.js';
 import {
   ISubmissionAggregatorToken,
   ISubmissionRegistryToken,
@@ -158,6 +159,27 @@ function parseActivity(body: unknown): ParseResult<ActivityValue> {
       configJson = typeof config === 'string' ? config : (JSON.stringify(config) as string);
     } catch {
       return { ok: false, error: 'Invalid config JSON', status: 400 };
+    }
+    // 内容字段字符上限与 `__fieldFormat` 归一：只对内置学案类型生效，插件类型原样透传。
+    // 非 JSON 字符串保持旧行为（读取侧按空配置处理），不在这里升级为 400。
+    let parsedConfig: unknown;
+    try {
+      parsedConfig = JSON.parse(configJson);
+    } catch {
+      parsedConfig = null;
+    }
+    if (parsedConfig && typeof parsedConfig === 'object' && !Array.isArray(parsedConfig)) {
+      const record = parsedConfig as Record<string, unknown>;
+      const lengthCheck = validateXueanFieldLength(record, type);
+      if (!lengthCheck.ok) {
+        return {
+          ok: false,
+          status: 400,
+          error: `${lengthCheck.label}（${lengthCheck.fieldId}）超过 ${lengthCheck.maxLength} 字符上限（当前 ${lengthCheck.length}）`,
+        };
+      }
+      const sanitized = sanitizeXueanFieldFormat(record, type);
+      if (sanitized.changed) configJson = JSON.stringify(sanitized.config);
     }
   }
   let rubricJson: string | null = null;

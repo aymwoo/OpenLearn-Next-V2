@@ -3,6 +3,8 @@
  */
 import { useCallback, useEffect, useState } from 'react';
 import { parseActivityConfig, readBoolean, readString } from '../../../xuean/activity-config';
+import { readXueanFieldFormat } from '../../../../../packages/core/activity-contract/editor-fields';
+import { MarkdownOrPlain } from '../../../../components/MarkdownContent';
 import { isActivityDone, submitActivityModule, type StudentActivityModuleProps } from './module-shared';
 
 interface DiscussionPost {
@@ -32,6 +34,7 @@ export function DiscussionActivityCard({
   const zh = lang === 'zh';
   const config = parseActivityConfig(activity.config_json);
   const prompt = readString(config, 'prompt').trim();
+  const isPromptMarkdown = readXueanFieldFormat(config, 'prompt') === 'markdown';
   const allowReplies = readBoolean(config, 'allowReplies', true);
 
   const [posts, setPosts] = useState<DiscussionPost[]>([]);
@@ -100,9 +103,11 @@ export function DiscussionActivityCard({
   return (
     <div className="mt-3 space-y-3" data-testid="discussion-activity-module">
       {prompt ? (
-        <div className="rounded-lg border border-theme/60 bg-surface-secondary/40 p-3 text-sm text-main whitespace-pre-wrap">
-          {prompt}
-        </div>
+        <MarkdownOrPlain
+          value={prompt}
+          markdown={isPromptMarkdown}
+          className="rounded-lg border border-theme/60 bg-surface-secondary/40 p-3 text-sm text-main"
+        />
       ) : null}
 
       <div className="space-y-2">

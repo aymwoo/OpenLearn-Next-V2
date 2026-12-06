@@ -263,6 +263,60 @@ describe('学案式课时包路由 (IKVO15 · P0)', () => {
     });
   });
 
+  // ── 内容字段格式标记与字符上限 ──────────────────────────────────────
+  describe('内容字段格式标记（__fieldFormat）', () => {
+    it('超过 20000 字符的内容字段被拒绝', async () => {
+      const res = await fetchJson(`${baseUrl}/api/lessons/${lessonId}/activities`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...teacherCookie },
+        body: JSON.stringify({ type: 'reading', title: '超长阅读', config: { content: 'a'.repeat(20001) } }),
+      });
+      expect(res.status).toBe(400);
+      expect(String(res.body.error)).toContain('20000');
+    });
+
+    it('markdown 标记随活动保存并在读取时回显', async () => {
+      const res = await fetchJson(`${baseUrl}/api/lessons/${lessonId}/activities`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...teacherCookie },
+        body: JSON.stringify({
+          type: 'reading',
+          title: 'Markdown 阅读',
+          config: { content: '## 小节', __fieldFormat: { content: 'markdown' } },
+        }),
+      });
+      expect(res.status).toBe(201);
+      const config = JSON.parse(String(res.body.config_json)) as Record<string, unknown>;
+      expect(config.__fieldFormat).toEqual({ content: 'markdown' });
+
+      const list = await fetchJson<TestRow[]>(`${baseUrl}/api/lessons/${lessonId}/activities`, {
+        headers: teacherCookie,
+      });
+      const saved = list.body.find((item) => item.id === res.body.id);
+      expect(JSON.parse(String(saved?.config_json)).__fieldFormat).toEqual({ content: 'markdown' });
+    });
+
+    it('非法标记被归一化：未知键、非 markdown 值、非白名单字段一律丢弃', async () => {
+      const res = await fetchJson(`${baseUrl}/api/lessons/${lessonId}/activities`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...teacherCookie },
+        body: JSON.stringify({
+          type: 'discussion',
+          title: '讨论格式归一',
+          config: {
+            prompt: '话题',
+            __fieldFormat: { prompt: 'rich', content: 'markdown', extra: 'markdown' },
+          },
+        }),
+      });
+      expect(res.status).toBe(201);
+      const config = JSON.parse(String(res.body.config_json)) as Record<string, unknown>;
+      // discussion 只认 prompt，且 'rich' 非法 → 整张格式表被删除
+      expect(config.__fieldFormat).toBeUndefined();
+      expect(config.prompt).toBe('话题');
+    });
+  });
+
   // ── 学案活动类型目录 ───────────────────────────────────────────────
   describe('学案活动类型目录', () => {
     it('教师可读取内置活动类型', async () => {

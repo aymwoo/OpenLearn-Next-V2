@@ -13,6 +13,11 @@ import {
   type SurveyQuestion,
   type SurveyQuestionType,
 } from '../../xuean/activity-config';
+import {
+  XUEAN_FIELD_MAX_LENGTH,
+  readXueanFieldFormat,
+  withXueanFieldFormat,
+} from '../../../../packages/core/activity-contract/editor-fields';
 
 const inputClass =
   'w-full px-3 py-2 text-sm rounded-lg border border-theme bg-surface text-main focus:outline-none focus:ring-2 focus:ring-primary-theme/40';
@@ -24,6 +29,40 @@ function splitOptions(text: string): string[] {
     .split('\n')
     .map((line) => line.trim())
     .filter(Boolean);
+}
+
+/**
+ * 内容字段的「按 Markdown 渲染」开关（字段级，随表单一起保存）。
+ *
+ * 标记存在 `config_json.__fieldFormat`：插件编辑器被停用后，教师仍可在这里
+ * 把字段切回纯文本或切到 Markdown，渲染语义不依赖插件是否在位。
+ */
+function FieldFormatToggle({
+  configKey,
+  value,
+  onChange,
+  fieldLabel,
+}: {
+  configKey: string;
+  value: Record<string, unknown>;
+  onChange: (next: Record<string, unknown>) => void;
+  fieldLabel: string;
+}) {
+  const markdown = readXueanFieldFormat(value, configKey) === 'markdown';
+  return (
+    <label className="flex items-center gap-2 text-xs text-muted cursor-pointer select-none">
+      <input
+        type="checkbox"
+        checked={markdown}
+        aria-label={`${fieldLabel}按 Markdown 渲染`}
+        onChange={(event) =>
+          onChange(withXueanFieldFormat(value, configKey, event.target.checked ? 'markdown' : 'text'))
+        }
+      />
+      <span>按 Markdown 渲染</span>
+      <span className="text-[10px] text-muted/80">{markdown ? '学生端按 Markdown 排版' : '学生端按纯文本展示'}</span>
+    </label>
+  );
 }
 
 export function ActivityConfigEditor({
@@ -43,10 +82,12 @@ export function ActivityConfigEditor({
           value={readString(value, 'content')}
           onChange={(event) => onChange({ ...value, content: event.target.value })}
           rows={6}
+          maxLength={XUEAN_FIELD_MAX_LENGTH}
           aria-label="阅读内容"
-          placeholder="粘贴阅读材料正文（支持换行，学生端按纯文本展示）"
+          placeholder="粘贴阅读材料正文（支持换行；勾选「按 Markdown 渲染」后学生端按 Markdown 排版）"
           className={textareaClass}
         />
+        <FieldFormatToggle configKey="content" value={value} onChange={onChange} fieldLabel="阅读内容" />
         <input
           type="url"
           value={readString(value, 'url')}
@@ -67,10 +108,12 @@ export function ActivityConfigEditor({
           value={readString(value, 'instructions')}
           onChange={(event) => onChange({ ...value, instructions: event.target.value })}
           rows={4}
+          maxLength={XUEAN_FIELD_MAX_LENGTH}
           aria-label="练习要求"
           placeholder="说明学生需要提交什么，例如：写出实验结论并附上过程截图链接"
           className={textareaClass}
         />
+        <FieldFormatToggle configKey="instructions" value={value} onChange={onChange} fieldLabel="练习要求" />
         <div className="flex flex-wrap gap-4 text-sm">
           <label className="flex items-center gap-2 cursor-pointer">
             <input
@@ -104,10 +147,12 @@ export function ActivityConfigEditor({
             value={description}
             onChange={(event) => onChange({ ...value, description: event.target.value, questions })}
             rows={2}
+            maxLength={XUEAN_FIELD_MAX_LENGTH}
             aria-label="调查说明"
             placeholder="可选：向学生说明本次调查的目的"
             className={textareaClass}
           />
+          <FieldFormatToggle configKey="description" value={value} onChange={onChange} fieldLabel="调查说明" />
         </div>
         <div className="space-y-2">
           {questions.map((question, index) => (
@@ -215,10 +260,12 @@ export function ActivityConfigEditor({
             value={description}
             onChange={(event) => onChange({ ...value, description: event.target.value, fields })}
             rows={2}
+            maxLength={XUEAN_FIELD_MAX_LENGTH}
             aria-label="填表说明"
             placeholder="可选：向学生说明填表要求"
             className={textareaClass}
           />
+          <FieldFormatToggle configKey="description" value={value} onChange={onChange} fieldLabel="填表说明" />
         </div>
         <div className="space-y-2">
           {fields.map((field, index) => (
@@ -316,10 +363,12 @@ export function ActivityConfigEditor({
           value={readString(value, 'prompt')}
           onChange={(event) => onChange({ ...value, prompt: event.target.value })}
           rows={3}
+          maxLength={XUEAN_FIELD_MAX_LENGTH}
           aria-label="讨论话题"
           placeholder="讨论话题或引导问题，例如：你如何看待…？"
           className={textareaClass}
         />
+        <FieldFormatToggle configKey="prompt" value={value} onChange={onChange} fieldLabel="讨论话题" />
         <label className="flex items-center gap-2 text-sm cursor-pointer">
           <input
             type="checkbox"

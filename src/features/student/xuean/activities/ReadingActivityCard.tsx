@@ -3,6 +3,8 @@
  */
 import { useState } from 'react';
 import { parseActivityConfig, readString } from '../../../xuean/activity-config';
+import { readXueanFieldFormat } from '../../../../../packages/core/activity-contract/editor-fields';
+import { MarkdownOrPlain } from '../../../../components/MarkdownContent';
 import { isActivityDone, submitActivityModule, type StudentActivityModuleProps } from './module-shared';
 
 export function ReadingActivityCard({
@@ -16,6 +18,7 @@ export function ReadingActivityCard({
   const config = parseActivityConfig(activity.config_json);
   const content = readString(config, 'content').trim();
   const url = readString(config, 'url').trim();
+  const isMarkdown = readXueanFieldFormat(config, 'content') === 'markdown';
   const done = isActivityDone(progress);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -35,9 +38,11 @@ export function ReadingActivityCard({
   return (
     <div className="mt-3 space-y-2" data-testid="reading-activity-module">
       {content ? (
-        <div className="rounded-lg border border-theme/60 bg-surface-secondary/40 p-3 text-sm text-main whitespace-pre-wrap max-h-96 overflow-y-auto">
-          {content}
-        </div>
+        <MarkdownOrPlain
+          value={content}
+          markdown={isMarkdown}
+          className="rounded-lg border border-theme/60 bg-surface-secondary/40 p-3 text-sm text-main max-h-96 overflow-y-auto"
+        />
       ) : (
         <div className="rounded-lg border border-dashed border-theme bg-surface-secondary/30 p-4">
           <p className="text-sm font-semibold text-main">{zh ? '本环节还没有阅读材料' : 'No reading material yet'}</p>

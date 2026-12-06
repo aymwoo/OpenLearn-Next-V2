@@ -83,6 +83,26 @@
 `survey.questions[].type` 取 `single` / `multiple` / `text`；`form.fields[].type` 取 `text` /
 `textarea` / `number` / `select` / `checkbox`。选项只在 `single`、`multiple` 与 `select` 中使用。
 
+#### 2.1.1 内容字段格式标记（`__fieldFormat`）
+
+教师可以在 5 个内容型字段上勾选「按 Markdown 渲染」：`reading.content`、
+`submission.instructions`、`survey.description`、`form.description`、`discussion.prompt`。
+标记与字段值一起存放在 `config_json`，宿主保留键 `__fieldFormat` 以 `configKey` 为键：
+
+```json
+{ "content": "## 学习目标\n\n- 理解…", "__fieldFormat": { "content": "markdown" } }
+```
+
+- 缺省或 `text`：学生端仍按纯文本（`whitespace-pre-wrap`）展示，历史数据零迁移。
+- `markdown`：内置活动卡改用 `react-markdown` 渲染；URL 白名单复用题目 Markdown 的口径
+  （http/https、`/api/files/`、同站相对路径与锚点，`javascript:` 等协议丢弃），不渲染原始 HTML，
+  外链统一 `target="_blank"` + `rel="noopener noreferrer"`。
+- 字段清单、字符上限的唯一事实源是 `packages/core/activity-contract/editor-fields.ts`
+  （`XUEAN_EDITOR_FIELDS` / `XUEAN_FIELD_MAX_LENGTH = 20000`）。服务端写入时校验长度并归一化标记：
+  只保留该活动类型白名单字段上的 `markdown`，非法键与非法值不会进库。
+- 标记由教师显式确认（字段级开关）。后续的字段级编辑器替换（`xuean.activity.editor.field`）里，
+  插件只能建议默认值，不能静默改写渲染语义。
+
 ### 2.2 提交格式
 
 除 `quiz` 由测评域管理外，学生端统一通过 `POST /api/lesson-activities/:id/progress` 上报：
@@ -179,9 +199,9 @@ canonical 路由位于 `server/routes/lesson-activities.ts`；旧 `/api/activiti
 
 | 层       | 路径                                                                              |
 | -------- | --------------------------------------------------------------------------------- |
-| 契约     | `packages/core/activity-contract/builtins.ts`                                     |
+| 契约     | `packages/core/activity-contract/builtins.ts`、`editor-fields.ts`                 |
 | 服务端   | `server/routes/lesson-activities.ts`、`server/services/xuean-activity-types.ts`   |
 | 教师端   | `src/features/teacher/xuean/XueanActivitiesPanel.tsx`、`ActivityConfigEditor.tsx` |
 | 学生端   | `src/features/student/xuean/StudentXueanView.tsx`、`activities/`                  |
-| 配置工具 | `src/features/xuean/activity-config.ts`                                           |
+| 配置工具 | `src/features/xuean/activity-config.ts`、`src/components/MarkdownContent.tsx`     |
 | 数据表   | [平台数据表](../reference/platform-data-tables.md)                                |

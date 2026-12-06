@@ -175,4 +175,82 @@ describe('学案内置活动模块', () => {
     );
     await waitFor(() => expect(postActivityProgress).toHaveBeenCalledTimes(1));
   });
+
+  it('标记 markdown 的阅读内容按 Markdown 渲染，外链走新窗口', async () => {
+    getXuean.mockResolvedValue(
+      xueanWith({
+        id: 'a5',
+        type: 'reading',
+        title: '阅读第一章',
+        config_json: JSON.stringify({
+          content: '## 一级标题\n\n[参考链接](https://example.com/doc)',
+          __fieldFormat: { content: 'markdown' },
+        }),
+      }),
+    );
+
+    render(<StudentXueanView lessonId="lesson-1" />);
+
+    const heading = await screen.findByRole('heading', { level: 2, name: '一级标题' });
+    expect(heading).toBeTruthy();
+    const link = screen.getByRole('link', { name: '参考链接' });
+    expect(link.getAttribute('href')).toBe('https://example.com/doc');
+    expect(link.getAttribute('target')).toBe('_blank');
+    expect(link.getAttribute('rel')).toBe('noopener noreferrer');
+  });
+
+  it('未标记 markdown 时保持纯文本，不解析 Markdown 语法', async () => {
+    getXuean.mockResolvedValue(
+      xueanWith({
+        id: 'a6',
+        type: 'reading',
+        title: '阅读第一章',
+        config_json: JSON.stringify({ content: '## 一级标题' }),
+      }),
+    );
+
+    render(<StudentXueanView lessonId="lesson-1" />);
+
+    expect(await screen.findByText('## 一级标题')).toBeTruthy();
+    expect(screen.queryByRole('heading', { level: 2, name: '一级标题' })).toBeNull();
+  });
+
+  it('Markdown 渲染丢弃 javascript: 等危险协议', async () => {
+    getXuean.mockResolvedValue(
+      xueanWith({
+        id: 'a7',
+        type: 'reading',
+        title: '阅读第一章',
+        config_json: JSON.stringify({
+          content: '[危险链接](javascript:alert(1))',
+          __fieldFormat: { content: 'markdown' },
+        }),
+      }),
+    );
+
+    render(<StudentXueanView lessonId="lesson-1" />);
+
+    const link = await screen.findByText('危险链接');
+    expect(link.closest('a')?.getAttribute('href')).toBeFalsy();
+  });
+
+  it('讨论话题标记 markdown 时同样按 Markdown 渲染', async () => {
+    getXuean.mockResolvedValue(
+      xueanWith({
+        id: 'a8',
+        type: 'discussion',
+        title: '课堂讨论',
+        config_json: JSON.stringify({
+          prompt: '### 讨论提示',
+          allowReplies: true,
+          __fieldFormat: { prompt: 'markdown' },
+        }),
+      }),
+    );
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => [] }));
+
+    render(<StudentXueanView lessonId="lesson-1" />);
+
+    expect(await screen.findByRole('heading', { level: 3, name: '讨论提示' })).toBeTruthy();
+  });
 });
