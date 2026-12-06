@@ -125,6 +125,37 @@ describe('Whiteboard Extracted Components & Utilities', () => {
       expect(screen.queryByTitle('开启自动平铺（i3 式镶嵌布局）')).toBeNull();
     });
 
+    it('IL0QDB: 网格与平铺按钮之间有分隔线并加大间距，图标按钮带无障碍名称', () => {
+      const { unmount } = renderToolbar({ showGrid: false, autoTileEnabled: false, onToggleAutoTile: vi.fn() });
+
+      const gridBtn = screen.getByTitle('开启网格背景');
+      const tileBtn = screen.getByTitle('开启自动平铺（i3 式镶嵌布局）');
+      const separator = screen.getByRole('separator');
+
+      // 分隔线在 DOM 顺序上位于网格按钮之后、平铺按钮之前
+      expect(gridBtn.compareDocumentPosition(separator) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(separator.compareDocumentPosition(tileBtn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      // 横向工具栏用纵向分隔线；用 border 而非 background，避免 forced-colors 下被页面色覆盖
+      expect(separator.getAttribute('aria-orientation')).toBe('vertical');
+      expect(separator.className).toContain('border-l');
+      expect(separator.className).toContain('mx-1.5');
+      // 图标按钮不应只靠 title 提供可访问名称
+      expect(gridBtn.getAttribute('aria-label')).toBe('开启网格背景');
+      expect(tileBtn.getAttribute('aria-label')).toBe('开启自动平铺（i3 式镶嵌布局）');
+      unmount();
+
+      // 纵向工具栏的分隔线方向随之翻转
+      const vertical = renderToolbar({
+        autoTileEnabled: false,
+        onToggleAutoTile: vi.fn(),
+        position: 'left',
+        orientation: 'vertical',
+      });
+      const vSeparator = vertical.container.querySelector('[role="separator"]') as HTMLElement;
+      expect(vSeparator.getAttribute('aria-orientation')).toBe('horizontal');
+      expect(vSeparator.className).toContain('border-t');
+    });
+
     it('applies the theme-declared toolbar position and orientation', () => {
       const left = renderToolbar({ position: 'left', orientation: 'vertical' });
       const leftRoot = left.container.querySelector('[data-wb-toolbar-position="left"]') as HTMLElement;

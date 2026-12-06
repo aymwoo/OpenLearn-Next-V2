@@ -613,13 +613,25 @@ export const WhiteboardToolbar: React.FC<WhiteboardToolbarProps> = ({
               : 'text-muted hover:bg-surface-secondary hover:text-main'
           }`}
           title={showGrid ? '关闭网格背景' : '开启网格背景'}
+          aria-label={showGrid ? '关闭网格背景' : '开启网格背景'}
         >
-          <Grid size={14} />
+          <Grid size={14} aria-hidden="true" />
         </button>
         <ExtensionPointRenderer slot="anchor:whiteboard-toolbar:grid" placement="after" />
 
         {!readOnly && onToggleAutoTile && (
           <>
+            {/* IL0QDB：网格背景与自动平铺是两类操作，用分隔线 + 加大间距避免误触。
+                分隔线用 border 而非 background，避免 forced-colors 模式下被替换成页面色。 */}
+            <div
+              className={
+                isVertical
+                  ? 'h-px w-4 border-t border-theme my-1 shrink-0'
+                  : 'w-px h-4 border-l border-theme mx-1.5 shrink-0'
+              }
+              role="separator"
+              aria-orientation={isVertical ? 'horizontal' : 'vertical'}
+            />
             <button
               onClick={onToggleAutoTile}
               className={`w-7 h-7 flex items-center justify-center rounded-lg transition-all cursor-pointer ${
@@ -628,8 +640,9 @@ export const WhiteboardToolbar: React.FC<WhiteboardToolbarProps> = ({
                   : 'text-muted hover:bg-surface-secondary hover:text-main'
               }`}
               title={autoTileEnabled ? '关闭自动平铺，恢复自由布局' : '开启自动平铺（i3 式镶嵌布局）'}
+              aria-label={autoTileEnabled ? '关闭自动平铺，恢复自由布局' : '开启自动平铺（i3 式镶嵌布局）'}
             >
-              <LayoutGrid size={14} />
+              <LayoutGrid size={14} aria-hidden="true" />
             </button>
             {autoTileEnabled && (
               <span
