@@ -7,6 +7,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { ServiceRegistry } from '../../di/service-registry.js';
 import { EsmLoader, type PluginModule } from '../../esm-loader/esm-loader.js';
 import { PluginHost } from '../index.js';
+import { PluginState } from '../types.js';
 import { pluginTablePrefix } from '../plugin-tables.js';
 import { ConfigService } from '../config-service.js';
 import { DEFAULT_PLUGIN_SNAPSHOT_RETENTION, listPluginSnapshots } from '../update-snapshot.js';
@@ -394,7 +395,35 @@ describe('Plugin Update Snapshots & Safe Rollback', () => {
     expect(auditRecords.some((a) => a.event === 'plugin.rolled_back' && a.restoredVersion === '1.0.0')).toBe(true);
   });
 
-  it('auto-rolls back files and DB if active plugin update fails during reload', async () => {
+  it('active same-mode update uses full deactivate + activate and keeps instance context (IL0R0U)', async () => {
+    const zipV1 = await buildPluginZipFile(workDir, '1.0.0');
+    const installed = await host.installPluginFromZip(zipV1);
+    const pluginId = installed.pluginId as string;
+    await host.activatePlugin(pluginId);
+
+    const deactivateSpy = vi.spyOn(host, 'deactivatePlugin');
+    const activateSpy = vi.spyOn(host, 'activatePlugin');
+    const reloadSpy = vi.spyOn(host as unknown as { reloadPlugin: () => Promise<void> }, 'reloadPlugin');
+
+    const zipV11 = await buildPluginZipFile(workDir, '1.1.0');
+    const result = await host.updatePluginFromZip(zipV11, { targetPluginId: pluginId, communityOfficial: true });
+
+    expect(result.newVersion).toBe('1.1.0');
+    expect(deactivateSpy).toHaveBeenCalled();
+    expect(activateSpy).toHaveBeenCalledWith(pluginId, { mode: 'inline' });
+    // 关键回归：不再走会丢失 context / EventBus / 能力的原子热重载
+    expect(reloadSpy).not.toHaveBeenCalled();
+    expect(host.getPluginState(pluginId)).toBe(PluginState.ACTIVE);
+    const instance = (
+      host as unknown as {
+        pluginInstances: Map<string, { context?: unknown; manifest: { version?: string } }>;
+      }
+    ).pluginInstances.get(pluginId);
+    expect(instance?.context).toBeDefined();
+    expect(instance?.manifest.version).toBe('1.1.0');
+  });
+
+  it('auto-rolls back files and DB if active plugin update fails during activation', async () => {
     const zipV1 = await buildPluginZipFile(workDir, '1.0.0');
     const installed = await host.installPluginFromZip(zipV1);
     const pluginId = installed.pluginId as string;
@@ -404,14 +433,19 @@ describe('Plugin Update Snapshots & Safe Rollback', () => {
     db.exec(`CREATE TABLE ${prefix}logs (id INTEGER PRIMARY KEY, msg TEXT)`);
     db.prepare(`INSERT INTO ${prefix}logs (msg) VALUES (?)`).run('before-failed-update');
 
-    // Cause reloadPlugin/activate to fail for 2.0.0
-    const reloadSpy = vi.spyOn(host as unknown as { reloadPlugin: () => Promise<void> }, 'reloadPlugin');
-    reloadSpy.mockRejectedValueOnce(new Error('Simulated v2 reload crash'));
+    // Cause activation of 2.0.0 to fail (the update path now uses full deactivate + activate)
+    const activateSpy = vi.spyOn(host, 'activatePlugin');
+    activateSpy.mockRejectedValueOnce(new Error('Simulated v2 activation crash'));
 
     const zipV2 = await buildPluginZipFile(workDir, '2.0.0');
-    await expect(
-      host.updatePluginFromZip(zipV2, { targetPluginId: pluginId, communityOfficial: true }),
-    ).rejects.toThrow('Simulated v2 reload crash');
+    const error = await host
+      .updatePluginFromZip(zipV2, { targetPluginId: pluginId, communityOfficial: true })
+      .catch((e: unknown) => e);
+    expect(error).toMatchObject({
+      name: 'PluginUpdateRollbackError',
+      code: 'PLUGIN_UPDATE_ROLLED_BACK',
+    });
+    expect((error as Error).message).toContain('Simulated v2 activation crash');
 
     // Files and DB must reflect v1.0.0, and failed 'creating' snapshot must be cleaned up
     const row = db.prepare('SELECT version FROM plugins WHERE id = ?').get(pluginId) as { version: string };

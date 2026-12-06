@@ -27,6 +27,7 @@ import { PluginState } from './types.js';
 import { ICapabilityServiceToken } from '../di/interfaces.js';
 import type { ICapabilityService } from '../di/interfaces.js';
 import { assertPlatformCompatibility } from './platform-compat.js';
+import { PluginUpdateRollbackError } from './errors.js';
 import { createPluginStaticMiddleware } from './base.js';
 import {
   createPluginUpdateSnapshot,
@@ -841,30 +842,20 @@ export abstract class PluginHostInstall extends PluginHostReload {
       if (wasActive) {
         this.emitProgress(manifest.id, 'activating', 'Activating plugin runtime...');
         options.onProgress?.('activating', 'Activating plugin runtime...');
-        if (oldMode !== executionMode) {
-          // Mode switch: full deactivate + activate under new mode
-          try {
-            // 判据用 requiresIsolatedExecution（审计 F-1）：统一经 deactivateRuntimeForModes 停掉子进程/实例，
-            // 否则 createWorker 会撞 "Worker already exists"，新模式永远激活不了。
-            await this.deactivateRuntimeForModes(pluginId, oldMode);
-          } catch (e) {
-            console.warn(`[PluginHost] deactivate before mode-switch update failed for "${pluginId}":`, e);
-          }
-          await this.activatePlugin(pluginId);
-        } else {
-          // Same mode: atomic hot reload
-          // R-4：bundle 已落盘（bundledPath），把落盘内容作为新源码交给 reload。
-          // 同时把 validateAndBundleZip 已经解析好的 manifest 传下去：reload 不再用
-          // data: URL 执行 bundle 去「猜」manifest（SDK 裸导入无法解析，会让
-          // process/worker 插件在进入隔离分支前就失败，Issue IL0QZ8）。
-          await this.reloadPlugin(pluginId, fs.readFileSync(bundledPath, 'utf-8'), { manifest });
-          // 兜底：worker/process 模式的重载会重建子进程。若重建后宿主侧没有回到
-          // ACTIVE（实例未重新登记或被回收），更新完成后所有插件 API 都会返回
-          // 503 "currently inactive"。此处再做一次完整激活，保证「更新成功即可继续服务」。
-          if (this.getPluginState(pluginId) !== PluginState.ACTIVE) {
-            await this.activatePlugin(pluginId);
-          }
-        }
+
+        // Issue IL0R0U：同模式更新过去走 `reloadPlugin()` 的原子热重载，但它绕过
+        // 了完整激活路径的多项副作用 —— 新实例不保留 `context`（inline HTTP API
+        // 全部 404、隐私钩子失效）、worker 重建不传 EventBus（事件订阅静默失效）、
+        // 新能力不授予、声明式迁移不执行、AI persona 不注册、旧题型不清理。
+        // 结果是「更新成功但插件不可用」，只有卸载重装才能恢复。
+        //
+        // 与「卸载 + 重新安装」保持同口径：无论模式是否切换，一律完整停用 +
+        // 重新激活。停用侧回收能力/题型/贡献/persona/路由/实例，激活侧重建
+        // context、授予新能力、执行迁移、声明进程归属、确保 SDK 链接、按正确
+        // eventBus 重建 worker。模式切换时同样经 deactivateRuntimeForModes，
+        // 否则 createWorker 会撞 "Worker already exists"。
+        await this.deactivateRuntimeForModes(pluginId, oldMode);
+        await this.activatePlugin(pluginId, { mode: executionMode });
       } else {
         // Keep disabled — ensure state is not ACTIVE
         if (currentState === PluginState.ACTIVE) {
@@ -980,7 +971,15 @@ export abstract class PluginHostInstall extends PluginHostReload {
         console.error(`[PluginHost] Failed to restore snapshot after update error:`, restoreErr);
       }
       removePluginUpdateSnapshot(snapshotHandle.snapshotDir);
-      throw err;
+
+      // Issue IL0R0U：把「更新失败 + 已回滚」编码成机器可读错误码，前端据此
+      // 给出「卸载后重装」的可操作提示，而不是只显示一段截断的异常首行。
+      throw new PluginUpdateRollbackError(
+        manifest.id,
+        oldVersion,
+        newVersion,
+        err instanceof Error ? err : new Error(String(err)),
+      );
     } finally {
       // R-4：更新路径同样归还独立临时 bundle（成功已 copyFileSync 进插件目录）
       removeTempFile(bundledPath);

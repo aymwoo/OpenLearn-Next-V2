@@ -34,6 +34,30 @@ export type { PluginType, PluginCenterProps } from './plugin-center/types';
 /** 稳定的空数组：避免 zustand 选择器每次都返回新引用触发无限重渲染。 */
 const EMPTY_TABS: ReadonlyArray<{ id: string; label: string }> = [];
 
+/**
+ * 更新失败提示（Issue IL0R0U）：带 `PLUGIN_UPDATE_ROLLED_BACK` 错误码时，
+ * 给出「卸载后重装」的可操作指引，并延长展示时间；其它失败保持原有文案。
+ */
+export function formatPluginUpdateFailure(
+  res: { code?: string; error?: string } | undefined | null,
+  lang: string,
+  fallback: string,
+): { message: string; durationMs: number } {
+  if (res?.code === 'PLUGIN_UPDATE_ROLLED_BACK') {
+    return {
+      message:
+        lang === 'zh'
+          ? '❌ 更新失败，已自动回滚到上一版本。若反复失败，请在插件中心卸载后重新安装（数据默认保留）。'
+          : '❌ Update failed and was rolled back. If it keeps failing, uninstall and reinstall the plugin (data is kept by default).',
+      durationMs: 12000,
+    };
+  }
+  return {
+    message: `❌ ${lang === 'zh' ? '更新失败' : 'Update failed'}: ${res?.error || fallback}`,
+    durationMs: 4000,
+  };
+}
+
 export function PluginCenter({
   plugins,
   lang,
@@ -283,16 +307,18 @@ export function PluginCenter({
             );
             setTimeout(() => window.location.reload(), 1200);
           } else {
-            setUpdateToast(`❌ 更新失败: ${uploadRes?.error || '客户端上传失败'}`);
-            setTimeout(() => setUpdateToast(null), 4000);
+            const failure = formatPluginUpdateFailure(uploadRes, lang, '客户端上传失败');
+            setUpdateToast(failure.message);
+            setTimeout(() => setUpdateToast(null), failure.durationMs);
           }
         } catch (e2: any) {
           setUpdateToast(`❌ 客户端下载失败: ${e2.message}`);
           setTimeout(() => setUpdateToast(null), 4000);
         }
       } else {
-        setUpdateToast(`❌ 更新失败: ${res?.error || '受热更新包限制'}`);
-        setTimeout(() => setUpdateToast(null), 4000);
+        const failure = formatPluginUpdateFailure(res, lang, '受热更新包限制');
+        setUpdateToast(failure.message);
+        setTimeout(() => setUpdateToast(null), failure.durationMs);
       }
     } catch (e: any) {
       setUpdateToast(`❌ 一键热更新失败: ${e.message}`);

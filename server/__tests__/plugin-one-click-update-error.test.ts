@@ -7,7 +7,7 @@ import type { AddressInfo } from 'node:net';
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { registerPluginsRoutes } from '../routes/plugins.js';
 import { kernelContainer } from '../../packages/core/kernel/index.js';
-import { HotReloadActivationError } from '../../packages/core/plugin-host/errors.js';
+import { HotReloadActivationError, PluginUpdateRollbackError } from '../../packages/core/plugin-host/errors.js';
 
 vi.mock('../utils/url-safety.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../utils/url-safety.js')>();
@@ -73,6 +73,24 @@ describe('one-click-update 失败语义', () => {
     expect(body.success).toBe(false);
     expect(body.code).toBe('PLUGIN_UPDATE_FAILED');
     expect(body.error).not.toMatch(/Internal server error/);
+    expect(body.error).not.toMatch(/data:text\/javascript/);
+  });
+
+  it('更新失败并回滚时透传 PLUGIN_UPDATE_ROLLED_BACK，前端可给出重装指引（IL0R0U）', async () => {
+    vi.spyOn(kernelContainer.pluginDistributionManager, 'updateFromZip').mockRejectedValueOnce(
+      new PluginUpdateRollbackError('ext-il0r0u', '1.0.0', '1.1.0', new Error('activation failed')),
+    );
+
+    const res = await fetch(`${baseUrl}/api/plugins/ext-il0r0u/one-click-update`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: `edu_os_token=${adminToken}` },
+      body: JSON.stringify({ downloadUrl: 'https://plugins.example.com/update.zip' }),
+    });
+    const body = (await res.json()) as { success?: boolean; code?: string; error?: string };
+
+    expect(res.status).toBe(400);
+    expect(body.success).toBe(false);
+    expect(body.code).toBe('PLUGIN_UPDATE_ROLLED_BACK');
     expect(body.error).not.toMatch(/data:text\/javascript/);
   });
 });

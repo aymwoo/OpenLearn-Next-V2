@@ -157,6 +157,35 @@ export class PlatformIncompatibleError extends PluginHostError {
   }
 }
 
+/**
+ * PluginUpdateRollbackError — 插件更新失败后已自动回滚到上一版本（Issue IL0R0U）。
+ *
+ * 过去更新链路抛裸 Error，前端只拿到截断的堆栈首行，看不出「已经回滚」，
+ * 更不知道反复失败时该怎么办。带上 `code = 'PLUGIN_UPDATE_ROLLED_BACK'` 与
+ * `status = 400` 后，`sendSafeError` / `sendPluginUpdateError` 会透传 code，
+ * 前端可据此给出「卸载后重装」的可操作提示。
+ *
+ * `cause` 保留原始异常供日志排查；消息本身面向管理员，不泄漏 bundle 内容。
+ */
+export class PluginUpdateRollbackError extends PluginHostError {
+  readonly code = 'PLUGIN_UPDATE_ROLLED_BACK';
+  readonly status = 400;
+
+  constructor(
+    public readonly pluginId: string,
+    public readonly oldVersion: string,
+    public readonly newVersion: string,
+    public readonly cause: Error,
+  ) {
+    super(
+      `Plugin "${pluginId}" update ${oldVersion} → ${newVersion} failed; automatic rollback to the previous version was attempted. ` +
+        `If it keeps failing, uninstall and reinstall the plugin (plugin data is kept by default). ` +
+        `Original error: ${cause.message.split('\n')[0].slice(0, 200)}`,
+    );
+    this.name = 'PluginUpdateRollbackError';
+  }
+}
+
 // ── Phase 7: Hot Reload Errors ───────────────────────────────────────────
 
 /**

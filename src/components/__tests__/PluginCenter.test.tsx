@@ -4,7 +4,7 @@ import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/re
 import { PluginStorePanel } from '../plugin-center/sub-views/PluginStorePanel';
 import { PluginLogsPanel } from '../plugin-center/sub-views/PluginLogsPanel';
 import { PluginSnapshotRollbackModal } from '../PluginSnapshotRollbackModal';
-import { PluginCenter } from '../PluginCenter';
+import { PluginCenter, formatPluginUpdateFailure } from '../PluginCenter';
 
 describe('PluginCenter Sub-components', () => {
   afterEach(() => {
@@ -298,5 +298,25 @@ describe('PluginCenter Sub-components', () => {
         vi.restoreAllMocks();
       }
     });
+  });
+});
+
+describe('formatPluginUpdateFailure（IL0R0U）', () => {
+  it('回滚错误码给出卸载后重装的可操作提示且延长展示时间', () => {
+    const failure = formatPluginUpdateFailure(
+      { code: 'PLUGIN_UPDATE_ROLLED_BACK', error: '[PluginHost] original error' },
+      'zh',
+      '受热更新包限制',
+    );
+    expect(failure.message).toContain('已自动回滚');
+    expect(failure.message).toContain('卸载后重新安装');
+    expect(failure.message).not.toContain('original error');
+    expect(failure.durationMs).toBeGreaterThan(4000);
+  });
+
+  it('普通错误保持原有展示文案与时长', () => {
+    const failure = formatPluginUpdateFailure({ error: '下载失败' }, 'zh', '受热更新包限制');
+    expect(failure.message).toBe('❌ 更新失败: 下载失败');
+    expect(failure.durationMs).toBe(4000);
   });
 });
