@@ -21,7 +21,11 @@ type XueanResponse = {
 };
 type ProgressPanelResponse = {
   totalStudents: number;
-  activities: { students: TestRow[]; summary: { total: number } }[];
+  activities: {
+    id: string;
+    students: TestRow[];
+    summary: { total: number; done: number; pending: number; demoCount?: number };
+  }[];
 };
 
 function rid(prefix: string) {
@@ -602,6 +606,66 @@ describe('学案式课时包路由 (IKVO15 · P0)', () => {
     it('学生不能访问教师进度面板', async () => {
       const res = await fetchJson(`${baseUrl}/api/lessons/${lessonId}/activity-progress`, { headers: studentCookie });
       expect([401, 403]).toContain(res.status);
+    });
+
+    it('演示学情被标记为 is_demo 且不计入真实完成数（Issue IL0PCW）', async () => {
+      const list = await fetchJson<TestRow[]>(`${baseUrl}/api/lessons/${lessonId}/activities`, {
+        headers: teacherCookie,
+      });
+      const activityId = list.body[0].id;
+      const readPanel = async () =>
+        (
+          await fetchJson<ProgressPanelResponse>(`${baseUrl}/api/lessons/${lessonId}/activity-progress`, {
+            headers: teacherCookie,
+          })
+        ).body;
+
+      const before = await readPanel();
+      const beforeActivity = before.activities.find((a) => a.id === activityId)!;
+
+      const demoStudentId = rid('demo-stu');
+      const now = Date.now();
+      db.prepare(
+        'INSERT OR REPLACE INTO users (id, username, password_hash, role, name, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+      ).run(demoStudentId, `demo_stu_${demoStudentId.slice(-6)}`, 'hash', 'student', '演示学生', now);
+      db.prepare('INSERT OR REPLACE INTO class_students (class_id, student_id, joined_at) VALUES (?, ?, ?)').run(
+        classId,
+        demoStudentId,
+        now,
+      );
+      db.prepare(
+        `INSERT OR REPLACE INTO activity_progress
+          (activity_id, student_id, status, progress_percent, verified, score, submission_json, graded_at, last_activity_at)
+         VALUES (?, ?, 'graded', 100, 1, 90, ?, ?, ?)`,
+      ).run(activityId, demoStudentId, JSON.stringify({ demo: true }), now, now);
+      db.prepare('INSERT OR REPLACE INTO demo_data_registry (entity_type, entity_id, created_at) VALUES (?, ?, ?)').run(
+        'activity_progress',
+        `${activityId}::${demoStudentId}`,
+        now,
+      );
+
+      try {
+        const after = await readPanel();
+        const afterActivity = after.activities.find((a) => a.id === activityId)!;
+        const demoRow = afterActivity.students.find((s) => s.student_id === demoStudentId)!;
+        expect(demoRow.is_demo).toBe(true);
+        // 原始演示值保留以便识别，但完成数不被虚抬。
+        expect(demoRow.status).toBe('graded');
+        expect(demoRow.score).toBe(90);
+        expect(afterActivity.summary.demoCount).toBe(1);
+        expect(afterActivity.summary.done).toBe(beforeActivity.summary.done);
+      } finally {
+        db.prepare('DELETE FROM activity_progress WHERE activity_id = ? AND student_id = ?').run(
+          activityId,
+          demoStudentId,
+        );
+        db.prepare('DELETE FROM demo_data_registry WHERE entity_type = ? AND entity_id = ?').run(
+          'activity_progress',
+          `${activityId}::${demoStudentId}`,
+        );
+        db.prepare('DELETE FROM class_students WHERE class_id = ? AND student_id = ?').run(classId, demoStudentId);
+        db.prepare('DELETE FROM users WHERE id = ?').run(demoStudentId);
+      }
     });
   });
 

@@ -53,6 +53,7 @@ describe('学案成绩同步到成绩册 (P0-3)', () => {
   let activity2Id: string;
   let studentId: string;
   let outsiderId: string;
+  let demoStudentId: string;
   const academicYear = '2025-2026';
 
   beforeAll(async () => {
@@ -67,6 +68,7 @@ describe('学案成绩同步到成绩册 (P0-3)', () => {
     lessonId = rid('les');
     studentId = rid('stu');
     outsiderId = rid('stu_out');
+    demoStudentId = rid('demo-stu');
     teacherCookie = { Cookie: `edu_os_token=${teacherToken}` };
     otherTeacherCookie = { Cookie: `edu_os_token=${otherTeacherToken}` };
 
@@ -82,6 +84,9 @@ describe('学案成绩同步到成绩册 (P0-3)', () => {
     db.prepare(
       'INSERT OR REPLACE INTO users (id, username, password_hash, role, name, created_at) VALUES (?, ?, ?, ?, ?, ?)',
     ).run(outsiderId, `student_${outsiderId.slice(-6)}`, 'hash', 'student', '外班学生', now);
+    db.prepare(
+      'INSERT OR REPLACE INTO users (id, username, password_hash, role, name, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+    ).run(demoStudentId, `demo_stu_${demoStudentId.slice(-6)}`, 'hash', 'student', '演示学生', now);
     db.prepare(
       'INSERT OR REPLACE INTO client_sessions (id, session_data, updated_at, expires_at) VALUES (?, ?, ?, ?)',
     ).run(teacherToken, JSON.stringify({ userId: teacherId, role: 'teacher', username: 't' }), now, expiresAt);
@@ -110,6 +115,11 @@ describe('学案成绩同步到成绩册 (P0-3)', () => {
     db.prepare('INSERT OR REPLACE INTO class_students (class_id, student_id, joined_at) VALUES (?, ?, ?)').run(
       classId,
       studentId,
+      now,
+    );
+    db.prepare('INSERT OR REPLACE INTO class_students (class_id, student_id, joined_at) VALUES (?, ?, ?)').run(
+      classId,
+      demoStudentId,
       now,
     );
     db.prepare(
@@ -159,6 +169,17 @@ describe('学案成绩同步到成绩册 (P0-3)', () => {
     insertProgress.run(activity2Id, studentId, 95, now, now);
     // 外班学生也有一条已批阅记录，但不应被写进本班成绩。
     insertProgress.run(activityId, outsiderId, 100, now, now);
+    // Issue IL0PCW：演示学情即使已批阅且有分，也不得进入真实成绩册。
+    db.prepare(
+      `INSERT OR REPLACE INTO activity_progress
+        (activity_id, student_id, status, progress_percent, verified, score, submission_json, graded_at, last_activity_at)
+       VALUES (?, ?, 'graded', 100, 1, 90, ?, ?, ?)`,
+    ).run(activityId, demoStudentId, JSON.stringify({ demo: true }), now, now);
+    db.prepare('INSERT OR REPLACE INTO demo_data_registry (entity_type, entity_id, created_at) VALUES (?, ?, ?)').run(
+      'activity_progress',
+      `${activityId}::${demoStudentId}`,
+      now,
+    );
   });
 
   afterAll(async () => {
@@ -171,6 +192,10 @@ describe('学案成绩同步到成绩册 (P0-3)', () => {
       db.prepare('DELETE FROM assignments WHERE id = ?').run(a.id);
     }
     db.prepare('DELETE FROM activity_progress WHERE activity_id IN (?, ?)').run(activityId, activity2Id);
+    db.prepare('DELETE FROM demo_data_registry WHERE entity_type = ? AND entity_id = ?').run(
+      'activity_progress',
+      `${activityId}::${demoStudentId}`,
+    );
     db.prepare('DELETE FROM lesson_activities WHERE lesson_id = ?').run(lessonId);
     db.prepare('DELETE FROM schedules WHERE lesson_id = ?').run(lessonId);
     db.prepare('DELETE FROM lessons WHERE id = ?').run(lessonId);
@@ -178,7 +203,13 @@ describe('学案成绩同步到成绩册 (P0-3)', () => {
     db.prepare('DELETE FROM students WHERE id = ?').run(studentId);
     db.prepare('DELETE FROM classes WHERE id = ?').run(classId);
     db.prepare('DELETE FROM client_sessions WHERE id IN (?, ?)').run(teacherToken, otherTeacherToken);
-    db.prepare('DELETE FROM users WHERE id IN (?, ?, ?, ?)').run(teacherId, otherTeacherId, studentId, outsiderId);
+    db.prepare('DELETE FROM users WHERE id IN (?, ?, ?, ?, ?)').run(
+      teacherId,
+      otherTeacherId,
+      studentId,
+      outsiderId,
+      demoStudentId,
+    );
     await new Promise<void>((resolve, reject) => server.close((e) => (e ? reject(e) : resolve())));
   });
 
@@ -220,6 +251,21 @@ describe('学案成绩同步到成绩册 (P0-3)', () => {
       .prepare('SELECT 1 FROM assignment_submissions WHERE assignment_id = ? AND student_id = ?')
       .get(assignmentId, outsiderId);
     expect(outsider).toBeUndefined();
+  });
+
+  it('演示学情不写入真实成绩册（Issue IL0PCW）', async () => {
+    const res = await fetchJson(`${baseUrl}/api/lessons/${lessonId}/activities/${activityId}/sync-grade`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...teacherCookie },
+      body: JSON.stringify({}),
+    });
+    expect(res.status).toBe(200);
+    expect(res.body.skipped).toBeGreaterThanOrEqual(1);
+
+    const submission = db
+      .prepare('SELECT 1 FROM assignment_submissions WHERE assignment_id = ? AND student_id = ?')
+      .get(`xuean-activity:${activityId}`, demoStudentId);
+    expect(submission).toBeUndefined();
   });
 
   it('重复同步幂等：不新增成绩行，也不重复写审计历史', async () => {

@@ -241,4 +241,57 @@ describe('ProgressPanel — 插件活动实时视图', () => {
     expect(await screen.findByText('本环节还没有对应的活动')).toBeTruthy();
     expect(screen.queryByText('预习：阅读材料')).toBeNull();
   });
+
+  it('演示学情标记为「演示」，不展示已批阅成绩与完成度（Issue IL0PCW）', async () => {
+    getActivityProgressPanel.mockResolvedValue({
+      ok: true,
+      data: {
+        lessonId: 'lesson-1',
+        totalStudents: 2,
+        activities: [
+          {
+            id: 'a1',
+            lesson_id: 'lesson-1',
+            order_index: 0,
+            type: 'reading',
+            title: '演示活动',
+            students: [
+              {
+                activity_id: 'a1',
+                student_id: '王思远',
+                status: 'graded',
+                progress_percent: 100,
+                verified: 1,
+                score: 90,
+                submission_json: '{"demo":true}',
+                is_demo: true,
+                revision: 1,
+              },
+              {
+                activity_id: 'a1',
+                student_id: '李梦琪',
+                status: 'not_started',
+                progress_percent: 0,
+                verified: 0,
+                revision: 0,
+              },
+            ],
+            summary: { total: 2, done: 0, pending: 1, demoCount: 1 },
+          },
+        ],
+      },
+    });
+
+    render(<ProgressPanel />);
+    fireEvent.click(await screen.findByText('演示活动'));
+
+    expect(await screen.findByText('演示')).toBeTruthy();
+    expect(screen.getByText('演示数据')).toBeTruthy();
+    expect(screen.getByText('演示样例，非真实作答')).toBeTruthy();
+    expect(screen.getByRole('note')).toBeTruthy();
+    expect(screen.queryByText('已批阅')).toBeNull();
+    expect(screen.queryByText('90')).toBeNull();
+    expect(screen.queryByText('100%')).toBeNull();
+    expect(screen.queryByTitle('同步该学生成绩到学期成绩册')).toBeNull();
+  });
 });

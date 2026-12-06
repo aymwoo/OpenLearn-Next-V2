@@ -30,7 +30,7 @@ type PanelActivity = {
   type: string;
   title: string;
   students: PanelStudent[];
-  summary: { total: number; done: number; pending: number };
+  summary: { total: number; done: number; pending: number; demoCount?: number };
 };
 
 type PanelStudent = {
@@ -45,6 +45,8 @@ type PanelStudent = {
   submission_json?: string | null;
   nudged_at?: number | null;
   nudge_count?: number;
+  /** Issue IL0PCW：演示学情由服务端标记，不计入完成率与成绩册。 */
+  is_demo?: boolean;
   /** 迁移 087 起的持久化版本号；面板接口 `SELECT *` 透出，未上报的补空行没有该列 */
   revision?: number | null;
 };
@@ -186,6 +188,9 @@ export function ProgressPanel({ activityType }: { activityType?: string | null }
         )
       : 0;
 
+  // Issue IL0PCW：演示数据存在时给出显式提示，避免把示例学情误读为真实课堂表现。
+  const hasDemoProgress = activities.some((a) => (a.summary.demoCount ?? 0) > 0);
+
   const syncResultText = (result: { synced?: number; skipped?: number; failed?: number }) => {
     const synced = result.synced ?? 0;
     const skipped = result.skipped ?? 0;
@@ -308,6 +313,11 @@ export function ProgressPanel({ activityType }: { activityType?: string | null }
             {syncing ? '同步中…' : '同步已批阅成绩'}
           </button>
         </div>
+        {hasDemoProgress && (
+          <p className="mt-2 text-[11px] text-left text-amber-600" role="note">
+            含演示学情：标记「演示」的学生未真实作答，不计入完成率与成绩册。
+          </p>
+        )}
         {syncNotice && (
           <p
             className={`mt-2 text-[11px] text-left ${syncNotice.type === 'success' ? 'text-emerald-600' : 'text-rose-600'}`}
@@ -503,14 +513,27 @@ function StudentTable({
               <tr key={s.student_id} className="border-t border-theme/60 hover:bg-surface-secondary/30">
                 <th scope="row" className="text-left px-4 py-2 font-medium text-main">
                   {name}
+                  {s.is_demo && (
+                    <span className="ml-1 text-[10px] font-bold text-amber-600 border border-amber-500/30 rounded px-1 py-0.5">
+                      演示
+                    </span>
+                  )}
                 </th>
                 <td className="px-3 py-2">
-                  <span className={`text-[10px] px-1.5 py-0.5 rounded border ${st.cls}`}>{st.text}</span>
-                  {s.verified ? <span className="ml-1 text-[10px] text-emerald-600">✓</span> : null}
+                  {s.is_demo ? (
+                    <span className="text-[10px] text-amber-600">演示数据</span>
+                  ) : (
+                    <>
+                      <span className={`text-[10px] px-1.5 py-0.5 rounded border ${st.cls}`}>{st.text}</span>
+                      {s.verified ? <span className="ml-1 text-[10px] text-emerald-600">✓</span> : null}
+                    </>
+                  )}
                 </td>
-                <td className="px-3 py-2 text-muted text-xs">{s.progress_percent}%</td>
+                <td className="px-3 py-2 text-muted text-xs">{s.is_demo ? '—' : `${s.progress_percent}%`}</td>
                 <td className="px-3 py-2 text-xs text-main/70 max-w-[200px]">
-                  {s.submission_json ? (
+                  {s.is_demo ? (
+                    <span className="text-muted">演示样例，非真实作答</span>
+                  ) : s.submission_json ? (
                     <span className="block truncate" title={formatSubmission(s.submission_json)}>
                       {formatSubmission(s.submission_json)}
                     </span>
@@ -519,14 +542,16 @@ function StudentTable({
                   )}
                 </td>
                 <td className="px-3 py-2 text-xs font-bold">
-                  {s.score != null ? (
+                  {s.is_demo ? (
+                    <span className="text-muted">—</span>
+                  ) : s.score != null ? (
                     <span className="text-amber-600">{s.score}</span>
                   ) : (
                     <span className="text-muted">—</span>
                   )}
                 </td>
                 <td className="px-4 py-2 text-right space-x-1.5">
-                  {s.status !== 'graded' && (
+                  {!s.is_demo && s.status !== 'graded' && (
                     <button
                       type="button"
                       onClick={() => onNudge(s.student_id)}
@@ -536,7 +561,7 @@ function StudentTable({
                       催办{s.nudge_count ? ` ${s.nudge_count}` : ''}
                     </button>
                   )}
-                  {s.verified === 1 && s.score != null && (
+                  {!s.is_demo && s.verified === 1 && s.score != null && (
                     <button
                       type="button"
                       onClick={() => onSync(s.student_id)}

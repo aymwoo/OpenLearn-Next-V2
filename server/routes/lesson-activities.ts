@@ -117,6 +117,41 @@ interface ActivityProgressRow extends Record<string, unknown> {
   verified: number;
   progress_percent?: number;
   nudge_count?: number | null;
+  /** Issue IL0PCW：演示数据不是真实学情，前端需区分展示且不计入完成率/成绩册。 */
+  is_demo?: boolean;
+}
+
+/**
+ * Issue IL0PCW：演示学情识别。
+ *
+ * 优先以 `demo_data_registry` 的登记为准（播种时逐行登记，清理时按登记精确删除）；
+ * 老库或登记缺失时回退到行内 `{"demo":true}` 标记，避免演示数据被当作真实成绩。
+ */
+function loadDemoProgressIds(db: Database.Database): Set<string> {
+  try {
+    const rows = db
+      .prepare("SELECT entity_id FROM demo_data_registry WHERE entity_type = 'activity_progress'")
+      .all() as Array<{ entity_id: string }>;
+    return new Set(rows.map((r) => r.entity_id));
+  } catch {
+    return new Set();
+  }
+}
+
+function isDemoProgress(
+  row: { activity_id: string; student_id: string; submission_json?: string | null },
+  demoIds: Set<string>,
+): boolean {
+  if (demoIds.has(`${row.activity_id}::${row.student_id}`)) return true;
+  if (!row.submission_json) return false;
+  try {
+    const parsed = JSON.parse(row.submission_json) as unknown;
+    return Boolean(
+      parsed && typeof parsed === 'object' && !Array.isArray(parsed) && (parsed as { demo?: unknown }).demo === true,
+    );
+  } catch {
+    return false;
+  }
 }
 
 interface ActivityValue {
@@ -1540,17 +1575,28 @@ export function registerLessonActivitiesRoutes(ctx: ServerContext) {
     }
     const rows = readDb
       .prepare(
-        `SELECT ap.student_id, ap.score, ap.verified
+        `SELECT ap.student_id, ap.score, ap.verified, ap.submission_json
            FROM activity_progress ap
            JOIN class_students cs ON cs.class_id = ? AND cs.student_id = ap.student_id
           WHERE ${clauses.join(' AND ')}`,
       )
-      .all(classId, ...params) as ActivitySyncRow[];
+      .all(classId, ...params) as Array<ActivitySyncRow & { submission_json?: string | null }>;
 
+    const demoIds = loadDemoProgressIds(readDb);
     const { actorId, actorRole } = gradeActorFor(session);
     const summary: ActivitySyncSummary = { activityId: activity.id, synced: 0, skipped: 0, failed: 0, results: [] };
 
     for (const row of rows) {
+      // Issue IL0PCW：演示学情绝不写入真实成绩册。
+      if (
+        isDemoProgress(
+          { activity_id: activity.id, student_id: row.student_id, submission_json: row.submission_json },
+          demoIds,
+        )
+      ) {
+        summary.skipped++;
+        continue;
+      }
       // 只同步已批阅且有分的行；自报进度（verified=0）不进入成绩册。
       if (row.verified !== 1 || row.score == null) {
         summary.skipped++;
@@ -1968,8 +2014,10 @@ export function registerLessonActivitiesRoutes(ctx: ServerContext) {
         )
         .all(...activityIds, ...Array.from(allStudentIds)) as ActivityProgressRow[];
 
+      const demoIds = loadDemoProgressIds(readDb);
       const progressMap: Record<string, Record<string, ActivityProgressRow>> = {};
       for (const p of progressRows) {
+        p.is_demo = isDemoProgress(p, demoIds);
         if (!progressMap[p.activity_id]) progressMap[p.activity_id] = {};
         progressMap[p.activity_id][p.student_id] = p;
       }
@@ -1983,16 +2031,22 @@ export function registerLessonActivitiesRoutes(ctx: ServerContext) {
               status: 'not_started',
               progress_percent: 0,
               verified: 0,
+              is_demo: false,
             },
         );
-        const doneCount = rows.filter((r) => r.status === 'graded' || (r.verified && r.status === 'submitted')).length;
+        // Issue IL0PCW：演示行保留原样供识别，但不计入真实完成率。
+        const demoCount = rows.filter((r) => r.is_demo).length;
+        const doneCount = rows.filter(
+          (r) => !r.is_demo && (r.status === 'graded' || (r.verified && r.status === 'submitted')),
+        ).length;
         return {
           ...a,
           students: rows,
           summary: {
             total: rows.length,
             done: doneCount,
-            pending: rows.length - doneCount,
+            pending: rows.length - demoCount - doneCount,
+            demoCount,
           },
         };
       });
