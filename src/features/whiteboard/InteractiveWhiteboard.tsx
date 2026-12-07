@@ -331,6 +331,16 @@ export interface InteractiveWhiteboardProps {
    * 因此直接关掉入口（配合 useWhiteboardPages 的写入守卫双重保险）。
    */
   pagesReadOnly?: boolean;
+  /**
+   * 翻页时是否向同课节广播 `page-change`（默认 `!pagesReadOnly`）。
+   * 学生演示时页面结构仍只读，但演示者的翻页要驱动全班。
+   */
+  broadcastPageChanges?: boolean;
+  /**
+   * 学生演示：临时获得元素选择 / 拖拽 / 缩放等编辑能力。
+   * 服务端租约另行校验写入权限；这里只控制前端交互入口。
+   */
+  isPresenter?: boolean;
   /** 宿主注入到工具栏右侧的附加内容（如课堂倒计时）。 */
   toolbarExtras?: React.ReactNode;
   /** 页面列表与当前页状态回调，供外层边栏渲染大纲 */
@@ -419,6 +429,8 @@ export const InteractiveWhiteboard = forwardRef<WhiteboardHandle, InteractiveWhi
       onFullscreenSync,
       hidePageBar = false,
       pagesReadOnly = false,
+      broadcastPageChanges,
+      isPresenter = false,
       toolbarExtras,
       onPagesStateChange,
       segments,
@@ -427,6 +439,9 @@ export const InteractiveWhiteboard = forwardRef<WhiteboardHandle, InteractiveWhi
     }: InteractiveWhiteboardProps,
     ref,
   ) => {
+    // 演示者复用教师级的画布交互（选择 / 拖拽 / 缩放），但页面结构与环节指针仍按学生处理。
+    const canEditElements = userRole === 'teacher' || isPresenter;
+
     // 防御：确保 elements 始终是数组，并使用 useMemo 稳定数组引用防击穿下游
     // 授课模式下支持临时课件属性覆盖（仅当前课堂会话生效，不持久化到后端课程设置）
     const [temporaryElementOverrides, setTemporaryElementOverrides] = useState<Record<string, WhiteboardElement>>({});
@@ -505,6 +520,7 @@ export const InteractiveWhiteboard = forwardRef<WhiteboardHandle, InteractiveWhi
       lessonId,
       userRole,
       pagesReadOnly,
+      broadcastPageChanges,
       socketRef,
       onElementAdd,
       onElementUpdate,
@@ -1038,7 +1054,7 @@ export const InteractiveWhiteboard = forwardRef<WhiteboardHandle, InteractiveWhi
     } | null>(null);
     const [selectedShapeId, _setSelectedShapeId] = useState<string | null>(null);
     const setSelectedShapeId = (id: string | null | ((prev: string | null) => string | null)) => {
-      if (userRole === 'teacher') {
+      if (canEditElements) {
         if (typeof id === 'function') {
           _setSelectedShapeId(id);
         } else {
@@ -1049,7 +1065,7 @@ export const InteractiveWhiteboard = forwardRef<WhiteboardHandle, InteractiveWhi
 
     const [contextMenu, _setContextMenu] = useState<{ x: number; y: number; elementId?: string } | null>(null);
     const setContextMenu = (val: { x: number; y: number; elementId?: string } | null) => {
-      if (userRole === 'teacher') {
+      if (canEditElements) {
         _setContextMenu(val);
       }
     };
@@ -1379,7 +1395,7 @@ export const InteractiveWhiteboard = forwardRef<WhiteboardHandle, InteractiveWhi
     }, [onElementDropCheck]);
 
     const handleElementDragStart = (e: React.PointerEvent, elementId: string, elementData: any) => {
-      if (userRole !== 'teacher') return;
+      if (!canEditElements) return;
       e.preventDefault();
       // 优先从乐观覆盖层获取真实视觉位置，避免连续快速二次拖拽时从旧服务端坐标“起跳”
       const overlay = localGeometryRef.current.get(elementId);
@@ -1432,7 +1448,7 @@ export const InteractiveWhiteboard = forwardRef<WhiteboardHandle, InteractiveWhi
       currentWidth: number,
       currentHeight: number,
     ) => {
-      if (userRole !== 'teacher') return;
+      if (!canEditElements) return;
       e.preventDefault();
       e.stopPropagation();
 
@@ -3551,7 +3567,7 @@ export const InteractiveWhiteboard = forwardRef<WhiteboardHandle, InteractiveWhi
               tension={0.5}
               lineCap="round"
               lineJoin="round"
-              draggable={userRole === 'teacher' && tool === 'cursor'}
+              draggable={canEditElements && tool === 'cursor'}
               onClick={(e) => {
                 if (tool === 'cursor') {
                   e.cancelBubble = true;
@@ -3601,7 +3617,7 @@ export const InteractiveWhiteboard = forwardRef<WhiteboardHandle, InteractiveWhi
               lineCap="round"
               lineJoin="round"
               opacity={0.5}
-              draggable={userRole === 'teacher' && tool === 'cursor'}
+              draggable={canEditElements && tool === 'cursor'}
               onClick={(e) => {
                 if (tool === 'cursor') {
                   e.cancelBubble = true;
@@ -3651,7 +3667,7 @@ export const InteractiveWhiteboard = forwardRef<WhiteboardHandle, InteractiveWhi
               fill={data.fill || 'transparent'}
               stroke={isSelected ? '#3b82f6' : data.stroke || 'blue'}
               strokeWidth={isSelected ? 3 : 1}
-              draggable={userRole === 'teacher' && tool === 'cursor'}
+              draggable={canEditElements && tool === 'cursor'}
               onClick={(e) => {
                 if (tool === 'cursor') {
                   e.cancelBubble = true;
@@ -3681,7 +3697,7 @@ export const InteractiveWhiteboard = forwardRef<WhiteboardHandle, InteractiveWhi
               fill={data.fill || 'transparent'}
               stroke={isSelected ? '#3b82f6' : data.stroke || 'green'}
               strokeWidth={isSelected ? 3 : 1}
-              draggable={userRole === 'teacher' && tool === 'cursor'}
+              draggable={canEditElements && tool === 'cursor'}
               onClick={(e) => {
                 if (tool === 'cursor') {
                   e.cancelBubble = true;
@@ -3729,7 +3745,7 @@ export const InteractiveWhiteboard = forwardRef<WhiteboardHandle, InteractiveWhi
                       : data.color || 'black'
               }
               fontStyle={isSelected ? 'bold' : 'normal'}
-              draggable={userRole === 'teacher' && tool === 'cursor'}
+              draggable={canEditElements && tool === 'cursor'}
               onClick={(e) => {
                 if (tool === 'cursor') {
                   e.cancelBubble = true;
@@ -4542,6 +4558,7 @@ export const InteractiveWhiteboard = forwardRef<WhiteboardHandle, InteractiveWhi
         onToggleAutoTile={handleToggleAutoTileWithTransition}
         readOnly={readOnly}
         userRole={userRole}
+        canManageBoard={!isPresenter}
         isSyncing={isSyncing}
         setIsSyncing={setIsSyncing}
         handleClearBoard={handleClearBoard}

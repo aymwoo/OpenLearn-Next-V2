@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, type Dispatch, type SetStateAction } from 'react';
+import { useState, useEffect, useMemo, useRef, type Dispatch, type SetStateAction } from 'react';
 import type { StudentType, Lesson } from '../../types/app';
 import { StudentLessonHeader } from './StudentLessonHeader';
 import { ExtensionPointRenderer } from '../../plugin-host/extension-point-renderer';
@@ -13,6 +13,9 @@ import { useStudentActiveSession } from './useStudentActiveSession';
 import type { StudentFullscreenPanel } from './studentFullscreenLayout';
 import { useOptionalPluginHost } from '../../plugin-host/plugin-host-context';
 import { buildStudentWhiteboardHostProps } from '../whiteboard/host/whiteboard-host-contract';
+import { getOptionalSocket } from '../../services/socket-service';
+import { StudentPresentationBanner } from '../classroom/presentation/StudentPresentationBanner';
+import { useStudentPresentationProps } from './useStudentPresentationProps';
 import { WhiteboardPageBarPortalProvider } from '../whiteboard/page-bar-portal';
 import { extensionCoversSegmentType, normalizeSegmentType } from '../../../packages/core/plugin-host/mode-pack';
 import {
@@ -84,6 +87,7 @@ export function StudentLessonView(props: StudentLessonViewProps) {
     activeRole,
     fetchElements,
     addToast,
+    studentLessonTab,
   } = props;
   const segmentAccess = useSegmentAccess(selectedLesson, activeSegmentId);
   const checkingSegment = !!activeSegmentId && (segmentAccess.status === 'idle' || segmentAccess.status === 'loading');
@@ -148,7 +152,60 @@ export function StudentLessonView(props: StudentLessonViewProps) {
     return undefined;
   }, [studentHost]);
 
-  const interactionLocked = isInteractionLocked ?? (lockMode === 'navigation' ? false : isStudentLocked);
+  const {
+    isPresenter,
+    isFollowing: isFollowingPresentation,
+    page: presentationPage,
+    writes: presenterWrites,
+  } = useStudentPresentationProps({
+    lessonId: selectedLesson,
+    activeStudentId,
+    fetchElements,
+    addToast: (title, message, type) => addToast(title, message, type ?? 'info'),
+    lang,
+  });
+  const presenterAdd = presenterWrites.add;
+  const presenterUpdate = presenterWrites.update;
+  const presenterRemove = presenterWrites.remove;
+
+  // 演示者的真实 Tab 状态只在这一处（面板会为不同工具渲染多个实例，不能各自广播）。
+  const prevPresentationTabRef = useRef(studentLessonTab);
+  useEffect(() => {
+    if (!isPresenter || !selectedLesson) {
+      prevPresentationTabRef.current = studentLessonTab;
+      return;
+    }
+    const changed = prevPresentationTabRef.current !== studentLessonTab;
+    prevPresentationTabRef.current = studentLessonTab;
+    const socket = getOptionalSocket();
+    if (!socket) return;
+
+    // 只镜像共享课堂内容：作业 / 学案是个人化页面，不写租约也不劫持全班。
+    if (studentLessonTab !== 'whiteboard' && studentLessonTab !== 'courseware') {
+      if (changed) {
+        addToast(
+          lang === 'zh' ? '演示提示' : 'Presentation note',
+          lang === 'zh'
+            ? '作业 / 学案属于个人化页面，不会同步给全班。'
+            : 'Assignment / xuean pages are personal and are not mirrored to the class.',
+          'info',
+        );
+      }
+      return;
+    }
+
+    if (changed) {
+      // 服务端先写租约再广播，随后的 presenter-state 不会重复。
+      socket.emit('teacher-broadcast-tab', { lessonId: selectedLesson, tab: studentLessonTab });
+    } else {
+      // 初始对齐：白板 / 课件已在当前页时也要把租约补齐。
+      socket.emit('presenter-state', { lessonId: selectedLesson, tab: studentLessonTab });
+    }
+  }, [isPresenter, selectedLesson, studentLessonTab, lang, addToast]);
+
+  // 演示者豁免交互 / 导航锁；跟随者在演示期间强制只读。
+  const interactionLocked =
+    (isInteractionLocked ?? (lockMode === 'navigation' ? false : isStudentLocked)) && !isPresenter;
   const boardSegmentId = contentSegmentId || activeSegmentId;
   const studentName = students.find((s) => s.id === activeStudentId)?.name ?? null;
 
@@ -162,30 +219,54 @@ export function StudentLessonView(props: StudentLessonViewProps) {
         studentName,
         elements,
         userRole: activeRole,
-        readOnly: interactionLocked,
+        readOnly: interactionLocked || isFollowingPresentation,
+        pagesReadOnly: true,
+        broadcastPageChanges: isPresenter,
+        followRemoteFullscreen: !isPresenter,
+        followRemoteTiling: !isPresenter,
+        broadcastFullscreen: isPresenter,
+        broadcastTiling: isPresenter,
+        isPresenter,
+        initialPage: isFollowingPresentation ? (presentationPage ?? undefined) : undefined,
         activeSegmentId: boardSegmentId,
         onSegmentSync: (segId: string) => {
           if (contentSegmentId !== undefined && contentSegmentId !== activeSegmentId) return;
           setActiveSegmentId(segId);
         },
-        onElementUpdate: async () => {
-          /* readonly or sync */
-        },
-        onElementDelete: async (elementId: string) => {
-          if (interactionLocked) return;
-          if (!selectedLesson) return;
-          await fetch(`/api/lessons/${selectedLesson}/whiteboard/${elementId}`, { method: 'DELETE' });
-          fetchElements(selectedLesson);
-        },
-        onClearBoard: async () => {
-          if (interactionLocked) return;
-          if (!selectedLesson) return;
-          await fetch(`/api/lessons/${selectedLesson}/whiteboard`, { method: 'DELETE' });
-          fetchElements(selectedLesson);
-        },
-        onElementAdd: async () => {
-          /* readonly or sync */
-        },
+        onPagesStateChange: isPresenter
+          ? (state) => {
+              getOptionalSocket()?.emit('presenter-state', {
+                lessonId: selectedLesson,
+                page: state.currentPage,
+              });
+            }
+          : undefined,
+        onElementUpdate: isPresenter
+          ? presenterUpdate
+          : async () => {
+              /* readonly or sync */
+            },
+        onElementDelete: isPresenter
+          ? presenterRemove
+          : async (elementId: string) => {
+              if (interactionLocked) return;
+              if (!selectedLesson) return;
+              await fetch(`/api/lessons/${selectedLesson}/whiteboard/${elementId}`, { method: 'DELETE' });
+              fetchElements(selectedLesson);
+            },
+        onClearBoard: isPresenter
+          ? undefined
+          : async () => {
+              if (interactionLocked) return;
+              if (!selectedLesson) return;
+              await fetch(`/api/lessons/${selectedLesson}/whiteboard`, { method: 'DELETE' });
+              fetchElements(selectedLesson);
+            },
+        onElementAdd: isPresenter
+          ? presenterAdd
+          : async () => {
+              /* readonly or sync */
+            },
         onRefresh: () => {
           if (!selectedLesson) return;
           fetchElements(selectedLesson);
@@ -200,6 +281,12 @@ export function StudentLessonView(props: StudentLessonViewProps) {
       elements,
       activeRole,
       interactionLocked,
+      isPresenter,
+      isFollowingPresentation,
+      presentationPage,
+      presenterAdd,
+      presenterUpdate,
+      presenterRemove,
       boardSegmentId,
       contentSegmentId,
       activeSegmentId,
@@ -369,6 +456,7 @@ export function StudentLessonView(props: StudentLessonViewProps) {
         }
       />
       <SegmentGateBanner access={segmentAccess} lang={lang} />
+      <StudentPresentationBanner activeStudentId={activeStudentId} lang={lang} />
       <WhiteboardPageBarPortalProvider value={whiteboardPageBarHost}>
         {classroomMode === 'xuean' ? (
           <XueanStudentClassroom

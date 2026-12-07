@@ -1,6 +1,8 @@
 import { describe, it, expect, beforeEach, afterAll } from 'vitest';
 import { kernelContainer } from '../../packages/core/kernel/index.js';
 import { checkLessonOwnership, requireWhiteboardWriteAccess } from '../routes/lessons.js';
+import { presentationService } from '../services/presentation-service.js';
+import { lessonPresenters } from '../shared-state.js';
 import { v7 as uuidv7 } from 'uuid';
 
 describe('Lesson Ownership & IDOR Protection Suite', () => {
@@ -41,6 +43,7 @@ describe('Lesson Ownership & IDOR Protection Suite', () => {
   let legacyLessonId: string;
 
   beforeEach(() => {
+    lessonPresenters.clear();
     aliceLessonId = `lesson-alice-${uuidv7()}`;
     legacyLessonId = `lesson-legacy-${uuidv7()}`;
 
@@ -340,6 +343,47 @@ describe('Lesson Ownership & IDOR Protection Suite', () => {
       const req = { headers: {}, session: adminSession, params: { id: aliceLessonId } };
       const res = await executeMiddleware(mw, req);
       expect(res.nextCalled).toBe(true);
+    });
+
+    it('allows the designated presenter to write the lesson whiteboard until the lease ends', async () => {
+      const mw = requireWhiteboardWriteAccess();
+      const presenterSession = { ...studentSession, studentId };
+      const req = { headers: {}, session: presenterSession, params: { id: aliceLessonId } };
+
+      presentationService.start({
+        lessonId: aliceLessonId,
+        classId: null,
+        studentId,
+        studentName: 'Charlie Student',
+        socketId: 'sock-charlie',
+        startedBy: teacherAliceId,
+      });
+
+      const during = await executeMiddleware(mw, req);
+      expect(during.nextCalled).toBe(true);
+
+      presentationService.stop(aliceLessonId, 'teacher-stopped');
+      const after = await executeMiddleware(mw, req);
+      expect(after.nextCalled).toBe(false);
+      expect(after.status).toBe(403);
+    });
+
+    it('does not extend lesson-whiteboard writes to other students while a presentation is active', async () => {
+      const mw = requireWhiteboardWriteAccess();
+      presentationService.start({
+        lessonId: aliceLessonId,
+        classId: null,
+        studentId,
+        studentName: 'Charlie Student',
+        socketId: 'sock-charlie',
+        startedBy: teacherAliceId,
+      });
+
+      const otherSession = { ...studentSession, userId: 'usr_student_david', studentId: 'usr_student_david' };
+      const req = { headers: {}, session: otherSession, params: { id: aliceLessonId } };
+      const res = await executeMiddleware(mw, req);
+      expect(res.nextCalled).toBe(false);
+      expect(res.status).toBe(403);
     });
   });
 });

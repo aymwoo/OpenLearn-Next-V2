@@ -7,7 +7,15 @@ import type { LockMode } from '../../../types/app';
 
 type Lessons = React.ComponentProps<typeof LiveClassroomHeaderBar>['lessons'];
 
-function Harness({ lessons, lang = 'zh' }: { lessons: Lessons; lang?: string }) {
+function Harness({
+  lessons,
+  lang = 'zh',
+  presentation,
+}: {
+  lessons: Lessons;
+  lang?: string;
+  presentation?: { active?: boolean; onOpen?: () => void; onStop?: () => void };
+}) {
   const userReturnedToPortalRef = useRef(false);
   const enteredClassroomRef = useRef(false);
   const syncChannelRef = useRef<ClassroomSyncChannel | null>(null);
@@ -33,6 +41,10 @@ function Harness({ lessons, lang = 'zh' }: { lessons: Lessons; lang?: string }) 
       handleEditLesson={noop}
       handleOpenStudentWindow={noop}
       isStudentWindowOpen={false}
+      isPresentationActive={presentation?.active}
+      presenterName={presentation?.active ? '张三' : null}
+      onOpenPresentation={presentation?.onOpen}
+      onStopPresentation={presentation?.onStop}
       isClassLocked={false}
       classLockMode={'full' as LockMode}
       handleToggleClassLock={asyncNoop}
@@ -71,5 +83,21 @@ describe('LiveClassroomHeaderBar 授课课节下拉', () => {
       '板书画课（白板）',
       '导学课（学案）',
     ]);
+  });
+});
+
+describe('LiveClassroomHeaderBar 学生演示', () => {
+  it('未演示时提供指定入口，演示中显示演示者与停止按钮', () => {
+    const onOpen = vi.fn();
+    const onStop = vi.fn();
+    const { rerender } = render(<Harness lessons={[]} presentation={{ onOpen, onStop }} />);
+
+    screen.getByLabelText('指定学生演示').click();
+    expect(onOpen).toHaveBeenCalledTimes(1);
+
+    rerender(<Harness lessons={[]} presentation={{ active: true, onOpen, onStop }} />);
+    expect(screen.getByText(/张三/)).toBeTruthy();
+    screen.getByText('停止').click();
+    expect(onStop).toHaveBeenCalledTimes(1);
   });
 });
