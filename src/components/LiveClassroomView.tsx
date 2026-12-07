@@ -5,6 +5,9 @@ import { liveClassStore } from '../store/liveClassStore';
 import { useAppData } from '../context/AppDataContext';
 import type { WhiteboardPageItem, WhiteboardHandle } from '../features/whiteboard/InteractiveWhiteboard';
 import { buildTeacherWhiteboardHostProps } from '../features/whiteboard/host/whiteboard-host-contract';
+import { useLessonWhiteboardWrites } from '../features/whiteboard/hooks/useLessonWhiteboardWrites';
+import { StartStudentPresentationModal } from '../features/classroom/presentation/StartStudentPresentationModal';
+import { useStudentPresentationControl } from '../features/classroom/presentation/useStudentPresentationControl';
 import { extensionCoversSegmentType, normalizeSegmentType } from '../../packages/core/plugin-host/mode-pack';
 import { useOptionalPluginHost } from '../plugin-host/plugin-host-context';
 import {
@@ -226,6 +229,7 @@ export function LiveClassroomView({
   // 课程切换待选状态与确认弹窗
   const [pendingLessonId, setPendingLessonId] = useState<string | null>(selectedLesson);
   const [isSwitchLessonConfirmOpen, setIsSwitchLessonConfirmOpen] = useState(false);
+  const [isStartPresentationOpen, setIsStartPresentationOpen] = useState(false);
   // 课堂互动反馈流折叠状态
   const [isFeedCollapsed, setIsFeedCollapsed] = useState(false);
 
@@ -479,6 +483,50 @@ export function LiveClassroomView({
       setLiveClassFeed,
       hasActiveSession,
     });
+
+  const {
+    active: isPresentationActive,
+    presenter: presentationPresenter,
+    start: startPresentation,
+    stop: stopPresentation,
+  } = useStudentPresentationControl({
+    selectedLesson,
+    classId: liveClassSelectedClassId,
+    lang,
+    addToast,
+  });
+
+  // 演示期间学生页指针会被演示者改写；结束后把教师原来的页还给全班。
+  const pageBeforePresentationRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (isPresentationActive) {
+      if (pageBeforePresentationRef.current === null) pageBeforePresentationRef.current = currentWhiteboardPage;
+      return;
+    }
+    const page = pageBeforePresentationRef.current;
+    pageBeforePresentationRef.current = null;
+    if (page === null || !selectedLesson) return;
+    socketRef.current?.emit('whiteboard-update', {
+      roomId: selectedLesson,
+      type: 'page-change',
+      payload: { page },
+    });
+  }, [isPresentationActive, selectedLesson, currentWhiteboardPage, socketRef]);
+
+  const handleStopPresentation = useCallback(() => {
+    if (!isPresentationActive) return;
+    const name = presentationPresenter?.studentName || (lang === 'zh' ? '该学生' : 'the student');
+    if (
+      !window.confirm(
+        lang === 'zh'
+          ? `结束 ${name} 的演示？全班将回到你的课堂视图。`
+          : `End ${name}'s presentation? The class returns to your view.`,
+      )
+    ) {
+      return;
+    }
+    stopPresentation();
+  }, [isPresentationActive, presentationPresenter?.studentName, lang, stopPresentation]);
 
   const handleFullscreenSync = useCallback(
     (elId: string | null, mode: 'board' | 'browser' | 'fill' = 'board') => {
@@ -876,79 +924,16 @@ export function LiveClassroomView({
     [],
   );
 
-  const lastSaveFailureToastAtRef = useRef(0);
-  const notifyWhiteboardSaveFailure = useCallback(
-    (status: number) => {
-      const now = Date.now();
-      if (now - lastSaveFailureToastAtRef.current < 5000) return;
-      lastSaveFailureToastAtRef.current = now;
-      const isRateLimited = status === 429;
-      stableAddToast(
-        lang === 'zh' ? '白板保存失败' : 'Whiteboard save failed',
-        lang === 'zh'
-          ? isRateLimited
-            ? '请求过于频繁，本次改动未保存。请稍后重试（课堂内多台设备共用同一出口 IP 时容易触发）。'
-            : `服务端返回 HTTP ${status}，本次改动未保存，请稍后重试。`
-          : isRateLimited
-            ? 'Too many requests — the change was not saved. Please retry in a moment.'
-            : `Server returned HTTP ${status}; the change was not saved.`,
-        'warning',
-      );
-    },
-    [lang, stableAddToast],
-  );
-
-  const handleElementAdd = useCallback(
-    async (type: string, data: any, options?: { elementId?: string }) => {
-      if (!selectedLesson) return;
-      const res = await fetch(`/api/lessons/${selectedLesson}/whiteboard`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        // elementId：调用方自带 id 时原样落库（IKZ57Y）。
-        body: JSON.stringify({ type, data, elementId: options?.elementId }),
-      });
-      if (!res.ok) {
-        notifyWhiteboardSaveFailure(res.status);
-        return;
-      }
-      fetchElements(selectedLesson);
-      const payload = await res.json().catch(() => null);
-      return payload?.elementId ?? options?.elementId;
-    },
-    [selectedLesson, notifyWhiteboardSaveFailure, fetchElements],
-  );
-
-  const handleElementUpdate = useCallback(
-    async (elementId: string, data: any) => {
-      if (!selectedLesson) return;
-      const res = await fetch(`/api/lessons/${selectedLesson}/whiteboard/${elementId}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ data }),
-      });
-      if (!res.ok) {
-        notifyWhiteboardSaveFailure(res.status);
-        return;
-      }
-      fetchElements(selectedLesson);
-    },
-    [selectedLesson, notifyWhiteboardSaveFailure, fetchElements],
-  );
-
-  const handleElementDelete = useCallback(
-    async (elementId: string) => {
-      if (!selectedLesson) return;
-      const res = await fetch(`/api/lessons/${selectedLesson}/whiteboard/${elementId}`, {
-        method: 'DELETE',
-      });
-      if (!res.ok) {
-        notifyWhiteboardSaveFailure(res.status);
-        return;
-      }
-      fetchElements(selectedLesson);
-    },
-    [selectedLesson, notifyWhiteboardSaveFailure, fetchElements],
-  );
+  const {
+    add: handleElementAdd,
+    update: handleElementUpdate,
+    remove: handleElementDelete,
+  } = useLessonWhiteboardWrites({
+    lessonId: selectedLesson,
+    fetchElements,
+    addToast: stableAddToast,
+    lang: lang === 'en' ? 'en' : 'zh',
+  });
 
   const showcaseCandidateWorks = useMemo(
     () => buildShowcaseDiffCandidateWorks(showcaseWorks, attempts, students),
@@ -1384,6 +1369,10 @@ export function LiveClassroomView({
         handleEditLesson={handleEditLesson}
         handleOpenStudentWindow={handleOpenStudentWindow}
         isStudentWindowOpen={isStudentWindowOpen}
+        isPresentationActive={isPresentationActive}
+        presenterName={presentationPresenter?.studentName ?? null}
+        onOpenPresentation={() => setIsStartPresentationOpen(true)}
+        onStopPresentation={handleStopPresentation}
         isClassLocked={isClassLocked}
         classLockMode={classLockMode}
         handleToggleClassLock={handleToggleClassLock}
@@ -1643,6 +1632,23 @@ export function LiveClassroomView({
           fetchElements={fetchElements}
           addToast={addToast}
           onClose={() => setIsSwitchLessonConfirmOpen(false)}
+        />
+      )}
+
+      {isStartPresentationOpen && (
+        <StartStudentPresentationModal
+          open
+          onClose={() => setIsStartPresentationOpen(false)}
+          lang={lang === 'zh' ? 'zh' : 'en'}
+          students={students}
+          onlineStudentIds={onlineStudentIds}
+          activeStudentLessons={activeStudentLessons}
+          lessonId={selectedLesson}
+          onStart={(studentId) => {
+            startPresentation(studentId, (ok) => {
+              if (ok) setIsStartPresentationOpen(false);
+            });
+          }}
         />
       )}
 

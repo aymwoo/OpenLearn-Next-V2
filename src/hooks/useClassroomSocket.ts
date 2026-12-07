@@ -13,6 +13,7 @@ import { pointsLedgerStore } from '../store/pointsLedgerStore';
 import { appStore } from '../store/appStore';
 import { whiteboardEventSlot } from '../features/whiteboard/events';
 import { errorStore } from '../store/errorStore';
+import { presentationStore, type StudentPresentationChangedPayload } from '../store/presentationStore';
 import { EVALUATION_CONFIGS, type EvaluationRating } from '../features/whiteboard/services/fair-picker-engine';
 import type { Lesson, StudentType } from '../types/app';
 import type { StackDirection } from '../features/whiteboard/utils/auto-tiling';
@@ -618,6 +619,7 @@ export function useClassroomSocket(options: UseClassroomSocketOptions) {
     socket.on(
       'student-lesson-tab-changed',
       (data: { lessonId?: string; tab?: 'whiteboard' | 'courseware' | 'assignment' | 'xuean' }) => {
+        if (data?.tab) presentationStore.getState().setTab(data.tab);
         if (activeRoleRef.current === 'student' && data?.tab) {
           if (!data.lessonId || data.lessonId === selectedLessonRef.current) {
             setStudentLessonTab(data.tab);
@@ -625,6 +627,60 @@ export function useClassroomSocket(options: UseClassroomSocketOptions) {
         }
       },
     );
+
+    /**
+     * 学生演示（课堂界面同步）状态。
+     *
+     * 服务端是唯一真值：active/presenter/tab/page 都来自租约广播。
+     * 只处理当前课节的事件，避免 A 班演示串到 B 班。
+     */
+    socket.on('student-presentation-changed', (data: StudentPresentationChangedPayload) => {
+      if (!data?.lessonId) return;
+      if (selectedLessonRef.current && data.lessonId !== selectedLessonRef.current) return;
+      presentationStore.getState().setFromEvent(data);
+
+      // 只给学生端提示；教师端有自己的演示横幅 / 顶栏胶囊。
+      if (activeRoleRef.current !== 'student' && !isStudentLiveTab()) return;
+      const selfId = activeStudentIdRef.current;
+      const isSelf = !!data.presenter?.studentId && data.presenter.studentId === selfId;
+      if (data.active) {
+        addToastRef.current(
+          langRef.current === 'zh'
+            ? isSelf
+              ? '🎤 你正在向全班演示'
+              : '🎤 学生演示开始'
+            : isSelf
+              ? '🎤 You are presenting'
+              : '🎤 Student presentation started',
+          langRef.current === 'zh'
+            ? isSelf
+              ? '你的课堂界面正在同步给全班，可随时在横幅上结束演示。'
+              : `正在跟随 ${data.presenter?.studentName ?? '同学'} 的课堂演示。`
+            : isSelf
+              ? 'Your classroom view is being mirrored to the class. You can stop it from the banner.'
+              : `Following ${data.presenter?.studentName ?? 'a student'}'s presentation.`,
+          'info',
+        );
+      } else if (data.reason) {
+        addToastRef.current(
+          langRef.current === 'zh' ? '学生演示已结束' : 'Student presentation ended',
+          langRef.current === 'zh' ? '已回到教师课堂视图。' : 'Returned to the teacher view.',
+          'info',
+        );
+      }
+    });
+
+    // 演示期间的舞台所有权冲突：统一给出可读提示，而不是静默失败。
+    socket.on('error', (data: { code?: string; message?: string }) => {
+      if (data?.code !== 'PRESENTATION_ACTIVE') return;
+      addToastRef.current(
+        langRef.current === 'zh' ? '演示进行中' : 'Presentation in progress',
+        langRef.current === 'zh'
+          ? '请先结束学生演示或点击接管，再执行该操作。'
+          : 'Stop the student presentation (or take over) before doing that.',
+        'warning',
+      );
+    });
 
     socket.on('teacher-switched-lesson', (data: { lessonId?: string }) => {
       if (activeRoleRef.current === 'student' && data?.lessonId) {
@@ -635,6 +691,12 @@ export function useClassroomSocket(options: UseClassroomSocketOptions) {
 
     socket.on('whiteboard-sync', (data: any) => {
       const { roomId, type } = data || {};
+      // 演示者翻页：白板组件自己会应用 page-change，这里额外缓存一份，
+      // 供白板卸载后重挂 / 迟到进入时恢复演示页。
+      if (type === 'page-change' && roomId && roomId === selectedLessonRef.current) {
+        const page = Number(data?.payload?.page);
+        presentationStore.getState().setPage(Number.isInteger(page) && page >= 0 ? page : null);
+      }
       if (type !== 'refresh' || !roomId) return;
       // 白板刷新事件会经全局广播房间 `whiteboard-broadcast` 推给**所有**已连接客户端
       // （服务端不知道每个客户端当前在看哪个课节），因此这里必须按当前课节做一次过滤：

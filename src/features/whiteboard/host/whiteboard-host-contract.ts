@@ -111,9 +111,15 @@ export function findWhiteboardHostContractViolations(kind: WhiteboardHostKind, p
       if (props.broadcastTiling !== true) violations.push('broadcastTiling must be true');
       break;
     case 'student-classroom':
-      if (props.followRemoteFullscreen !== true) violations.push('followRemoteFullscreen must be true');
-      // 平铺状态广播：教师只发状态，学生用自己的画布尺寸重算（Issue IL043R）
-      if (props.followRemoteTiling !== true) violations.push('followRemoteTiling must be true');
+      // 演示者自己是广播源，不再跟随远程全屏 / 平铺；普通学生必须跟随。
+      if (props.isPresenter) {
+        if (props.followRemoteFullscreen) violations.push('presenter must not follow remote fullscreen');
+        if (props.followRemoteTiling) violations.push('presenter must not follow remote tiling');
+      } else {
+        if (props.followRemoteFullscreen !== true) violations.push('followRemoteFullscreen must be true');
+        // 平铺状态广播：教师只发状态，学生用自己的画布尺寸重算（Issue IL043R）
+        if (props.followRemoteTiling !== true) violations.push('followRemoteTiling must be true');
+      }
       if (typeof props.readOnly !== 'boolean') violations.push('readOnly must be a boolean');
       // 学生端页面清单由教师设定：允许翻页/浏览大纲，不得改页面结构
       if (props.pagesReadOnly !== true) violations.push('pagesReadOnly must be true in student classroom');
@@ -200,8 +206,20 @@ export interface StudentWhiteboardHostInput {
   readOnly: boolean;
   /** 页面大纲只读（默认 true）：学生只读教师设定的页面，仅保留翻页与大纲浏览 */
   pagesReadOnly?: boolean;
+  /** 学生演示：翻页时向全班广播（页面结构仍由 pagesReadOnly 守住） */
+  broadcastPageChanges?: boolean;
+  /** 学生演示：自己就是最大化 / 平铺广播源，不再跟随远程 */
+  followRemoteFullscreen?: boolean;
+  followRemoteTiling?: boolean;
+  broadcastFullscreen?: boolean;
+  broadcastTiling?: boolean;
+  /** 学生演示：解锁元素选择 / 拖拽 / 缩放（服务端租约另有校验） */
+  isPresenter?: boolean;
+  /** 恢复演示页 / 教师页：白板卸载后重挂时使用 */
+  initialPage?: number;
   activeSegmentId?: string | null;
   onSegmentSync?: InteractiveWhiteboardProps['onSegmentSync'];
+  onPagesStateChange?: InteractiveWhiteboardProps['onPagesStateChange'];
   onElementAdd: InteractiveWhiteboardProps['onElementAdd'];
   onElementUpdate?: InteractiveWhiteboardProps['onElementUpdate'];
   onElementDelete?: InteractiveWhiteboardProps['onElementDelete'];
@@ -219,8 +237,16 @@ export function buildStudentWhiteboardHostProps(input: StudentWhiteboardHostInpu
     userRole: input.userRole ?? 'student',
     readOnly: input.readOnly,
     pagesReadOnly: input.pagesReadOnly ?? true,
-    followRemoteFullscreen: true,
-    followRemoteTiling: true,
+    followRemoteFullscreen: input.followRemoteFullscreen ?? true,
+    followRemoteTiling: input.followRemoteTiling ?? true,
+    // 演示相关字段按需出现：普通学生保持与原有宿主契约完全相同的键集合。
+    ...(input.broadcastPageChanges !== undefined ? { broadcastPageChanges: input.broadcastPageChanges } : {}),
+    ...(input.broadcastFullscreen !== undefined ? { broadcastFullscreen: input.broadcastFullscreen } : {}),
+    ...(input.broadcastTiling !== undefined ? { broadcastTiling: input.broadcastTiling } : {}),
+    ...(input.isPresenter !== undefined ? { isPresenter: input.isPresenter } : {}),
+    ...(input.isPresenter && input.classId ? { fullscreenBroadcastClassId: input.classId } : {}),
+    ...(input.initialPage !== undefined ? { initialPage: input.initialPage } : {}),
+    ...(input.onPagesStateChange ? { onPagesStateChange: input.onPagesStateChange } : {}),
     activeSegmentId: input.activeSegmentId,
     onSegmentSync: input.onSegmentSync,
     onElementAdd: input.onElementAdd,

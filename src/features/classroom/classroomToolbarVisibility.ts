@@ -44,6 +44,7 @@ export const CLASSROOM_TOOLBAR_FEATURES: ClassroomToolbarFeature[] = [
   { id: 'session_manager', group: 'manage', zh: '会话档案', en: 'Sessions' },
   { id: 'lesson_switch', group: 'manage', zh: '课节切换与编辑', en: 'Lesson Switch' },
   { id: 'student_window', group: 'manage', zh: '学生视角预览（独立 Tab）', en: 'Student Preview' },
+  { id: 'student_presentation', group: 'manage', zh: '学生演示（指定学生上台）', en: 'Student Presentation' },
 ];
 
 export type ClassroomToolbarVisibility = Record<string, boolean>;

@@ -54,6 +54,8 @@ export interface WhiteboardToolbarProps {
   /** 只读态（他人课程预览、学生端）下不提供布局改写入口 */
   readOnly?: boolean;
   userRole?: 'teacher' | 'student';
+  /** 是否显示清空 / 重置等破坏性入口；学生演示时关闭。 */
+  canManageBoard?: boolean;
   isSyncing: boolean;
   setIsSyncing: (syncing: boolean) => void;
   handleClearBoard: () => void | Promise<void>;
@@ -97,6 +99,7 @@ export const WhiteboardToolbar: React.FC<WhiteboardToolbarProps> = ({
   onToggleAutoTile,
   readOnly = false,
   userRole = 'teacher',
+  canManageBoard = true,
   isSyncing,
   setIsSyncing,
   handleClearBoard,
@@ -681,23 +684,25 @@ export const WhiteboardToolbar: React.FC<WhiteboardToolbarProps> = ({
           </button>
         )}
 
-        {userRole !== 'student' ? (
-          <button
-            onClick={handleClearBoard}
-            className="w-7 h-7 flex items-center justify-center rounded-lg text-muted hover:text-rose-500 hover:bg-rose-500/10 transition-all cursor-pointer"
-            title="清空白板 (Clear Board)"
-          >
-            <Eraser size={14} />
-          </button>
-        ) : (
-          <button
-            onClick={handleResetBoard}
-            className="w-7 h-7 flex items-center justify-center rounded-lg text-muted hover:text-amber-500 hover:bg-amber-500/10 transition-all cursor-pointer"
-            title="重置白板 (Reset Board)"
-          >
-            <RotateCcw size={14} />
-          </button>
-        )}
+        {canManageBoard ? (
+          userRole !== 'student' ? (
+            <button
+              onClick={handleClearBoard}
+              className="w-7 h-7 flex items-center justify-center rounded-lg text-muted hover:text-rose-500 hover:bg-rose-500/10 transition-all cursor-pointer"
+              title="清空白板 (Clear Board)"
+            >
+              <Eraser size={14} />
+            </button>
+          ) : (
+            <button
+              onClick={handleResetBoard}
+              className="w-7 h-7 flex items-center justify-center rounded-lg text-muted hover:text-amber-500 hover:bg-amber-500/10 transition-all cursor-pointer"
+              title="重置白板 (Reset Board)"
+            >
+              <RotateCcw size={14} />
+            </button>
+          )
+        ) : null}
 
         {isSyncing && <Loader2 size={13} className="text-primary-theme animate-spin ml-0.5" />}
       </div>

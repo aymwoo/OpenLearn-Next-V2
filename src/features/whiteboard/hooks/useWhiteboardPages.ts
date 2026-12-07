@@ -41,6 +41,13 @@ export interface UseWhiteboardPagesOptions<T extends WhiteboardElementLike> {
    * 避免本地改完被下一次广播覆盖（也避免误以为自己的改动生效）。
    */
   pagesReadOnly?: boolean;
+  /**
+   * 翻页时是否向同课节广播 `page-change`。
+   *
+   * 与 `pagesReadOnly` 解耦：学生演示时页面结构仍只读（不可增删改），
+   * 但演示者的翻页必须驱动全班。默认沿用旧行为 `!pagesReadOnly`。
+   */
+  broadcastPageChanges?: boolean;
   socketRef: React.MutableRefObject<{ emit?: (event: string, ...args: unknown[]) => void } | null | undefined>;
   onElementAdd?: (type: string, data: Record<string, unknown>) => Promise<unknown> | void;
   onElementUpdate?: (elementId: string, data: Record<string, unknown>) => Promise<unknown> | void;
@@ -65,6 +72,7 @@ export function useWhiteboardPages<T extends WhiteboardElementLike>({
   lessonId,
   userRole,
   pagesReadOnly = false,
+  broadcastPageChanges = !pagesReadOnly,
   socketRef,
   onElementAdd,
   onElementUpdate,
@@ -205,8 +213,8 @@ export function useWhiteboardPages<T extends WhiteboardElementLike>({
       programmaticPageSwitchRef.current = true;
       setCurrentPage(idx);
       setActiveMenuPageIdx(null);
-      // 只读大纲（学生端）：本地翻页可以，但不得把全班的页指针拽到自己这里
-      if (!pagesReadOnly && socketRef.current?.emit) {
+      // 只读大纲（学生端）默认不广播；学生演示时由 broadcastPageChanges 单独放开。
+      if (broadcastPageChanges && socketRef.current?.emit) {
         socketRef.current.emit('whiteboard-update', {
           roomId: lessonId,
           type: 'page-change',
@@ -216,7 +224,7 @@ export function useWhiteboardPages<T extends WhiteboardElementLike>({
       // 会话保存：防抖回写当前页（教师离开后重进可恢复）
       persistPageChange(idx);
     },
-    [pagesReadOnly, socketRef, lessonId, persistPageChange],
+    [broadcastPageChanges, socketRef, lessonId, persistPageChange],
   );
 
   const handleAddPage = useCallback(

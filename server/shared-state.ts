@@ -76,6 +76,53 @@ export function getLessonTilingState(lessonId: string): LessonTilingState | unde
   return lessonTilingStates.get(lessonId);
 }
 
+// ── Lesson Presentation (学生演示) ──────────────────────────────────────────
+/**
+ * 课堂演示租约：同一课节同一时刻只允许一名学生演示。
+ *
+ * 与平铺状态一样是**运行时状态**：服务端重启后丢失，由教师重新发起。
+ * 权限判定（白板写入、界面广播）全部以这里的租约为准，客户端不能自称演示者。
+ */
+export type StudentLessonTabId = 'whiteboard' | 'courseware' | 'assignment' | 'xuean';
+
+export interface LessonPresenterState {
+  lessonId: string;
+  classId: string | null;
+  studentId: string;
+  studentName: string;
+  /** 当前拥有广播权的学生 socket；多标签页时只有一个 owner。 */
+  socketId: string;
+  startedBy: string;
+  startedAt: number;
+  tab: StudentLessonTabId;
+  page: number | null;
+  segmentId: string | null;
+  /** 断线宽限的到期时间；存在表示 owner socket 已断开、等待重连。 */
+  expiresAt?: number;
+}
+
+const MAX_LESSON_PRESENTERS = 500;
+export const lessonPresenters = new Map<string, LessonPresenterState>();
+
+export function setLessonPresenter(lessonId: string, state: LessonPresenterState): void {
+  if (!lessonId) return;
+  if (!lessonPresenters.has(lessonId) && lessonPresenters.size >= MAX_LESSON_PRESENTERS) {
+    const oldestKey = lessonPresenters.keys().next().value;
+    if (oldestKey !== undefined) lessonPresenters.delete(oldestKey);
+  }
+  lessonPresenters.set(lessonId, state);
+}
+
+export function getLessonPresenter(lessonId: string): LessonPresenterState | undefined {
+  return lessonPresenters.get(lessonId);
+}
+
+export function deleteLessonPresenter(lessonId: string): LessonPresenterState | undefined {
+  const state = lessonPresenters.get(lessonId);
+  lessonPresenters.delete(lessonId);
+  return state;
+}
+
 // ── Classroom Active Countdowns ──────────────────────────────────────────────
 export interface ActiveCountdownState {
   totalDuration: number;
@@ -111,4 +158,5 @@ export function clearLessonRuntimeState(lessonId: string): void {
   lessonActiveSegments.delete(lessonId);
   activeCountdowns.delete(lessonId);
   lessonTilingStates.delete(lessonId);
+  lessonPresenters.delete(lessonId);
 }

@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState, type MutableRefObject } from 'react';
 import { createPortal } from 'react-dom';
-import { School, ArrowLeftRight, Edit3, Eye, Shield, ShieldAlert, FileEdit } from 'lucide-react';
+import { School, ArrowLeftRight, Edit3, Eye, Shield, ShieldAlert, FileEdit, Presentation } from 'lucide-react';
 import { uiStore } from '../../store/uiStore';
 import { classLockHint } from './class-session-lock';
 import { ClassroomToolbarQuickActions } from './ClassroomToolbarQuickActions';
@@ -29,6 +29,10 @@ export function LiveClassroomHeaderBar({
   handleEditLesson,
   handleOpenStudentWindow,
   isStudentWindowOpen,
+  isPresentationActive = false,
+  presenterName = null,
+  onOpenPresentation,
+  onStopPresentation,
   isClassLocked,
   classLockMode,
   handleToggleClassLock,
@@ -75,6 +79,11 @@ export function LiveClassroomHeaderBar({
   handleEditLesson: (lessonId: string) => void;
   handleOpenStudentWindow: () => void;
   isStudentWindowOpen: boolean;
+  /** 学生演示中：顶栏显示演示者并允许教师随时停止。 */
+  isPresentationActive?: boolean;
+  presenterName?: string | null;
+  onOpenPresentation?: () => void;
+  onStopPresentation?: () => void;
   isClassLocked: boolean;
   classLockMode: LockMode;
   handleToggleClassLock: (lock: boolean, mode?: 'full' | 'navigation') => Promise<void>;
@@ -422,6 +431,34 @@ export function LiveClassroomHeaderBar({
                 </span>
               )}
             </button>
+          ) : null}
+          {showSecondary && isEnabled('student_presentation') && onOpenPresentation ? (
+            isPresentationActive ? (
+              <div className="flex h-8 items-center gap-1 rounded-lg bg-emerald-600 px-2 text-white shadow-sm">
+                <Presentation size={14} />
+                <span className="max-w-[7rem] truncate text-xs font-bold">
+                  {presenterName || (lang === 'zh' ? '学生' : 'Student')}
+                  {lang === 'zh' ? ' 演示中' : ' presenting'}
+                </span>
+                <button
+                  type="button"
+                  onClick={onStopPresentation}
+                  className="ml-1 cursor-pointer rounded bg-white/20 px-1.5 py-0.5 text-[10px] font-bold hover:bg-white/30"
+                >
+                  {lang === 'zh' ? '停止' : 'Stop'}
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={onOpenPresentation}
+                title={lang === 'zh' ? '指定学生演示' : 'Start student presentation'}
+                aria-label={lang === 'zh' ? '指定学生演示' : 'Start student presentation'}
+                className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-sm transition-all hover:from-emerald-700 hover:to-teal-700 active:scale-95"
+              >
+                <Presentation size={16} />
+              </button>
+            )
           ) : null}
           {isClassLocked ? (
             <div className="inline-flex rounded-lg shadow-sm shrink-0">

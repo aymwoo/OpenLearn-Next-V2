@@ -3,6 +3,8 @@ import type { StudentType } from '../../types/app';
 import { BookOpen, Minimize2, Maximize2, ChevronRight, Folder, Globe, BookOpenCheck } from 'lucide-react';
 import { LazyWhiteboard } from '../../components/LazyWhiteboard';
 import { buildStudentWhiteboardHostProps } from '../whiteboard/host/whiteboard-host-contract';
+import { getOptionalSocket } from '../../services/socket-service';
+import { useStudentPresentationProps } from './useStudentPresentationProps';
 import { LazyCourseware } from '../../components/LazyCourseware';
 import { StudentAssignmentEvalPanel } from '../../components/StudentAssignmentEvalPanel';
 import { ExtensionPointRenderer } from '../../plugin-host/extension-point-renderer';
@@ -87,12 +89,41 @@ export function StudentLessonInteractionPanel(props: StudentLessonInteractionPan
     chrome = 'tabs',
   } = props;
 
-  const navigationLocked = isNavigationLocked ?? isStudentLocked;
-  const interactionLocked = isInteractionLocked ?? (lockMode === 'navigation' ? false : isStudentLocked);
+  const {
+    isPresenter,
+    isFollowing: isFollowingPresentation,
+    page: presentationPage,
+    writes: presenterWrites,
+  } = useStudentPresentationProps({
+    lessonId: selectedLesson,
+    activeStudentId,
+    fetchElements,
+    addToast: (title, message, type) => addToast(title, message, type ?? 'info'),
+    lang,
+  });
+  const presenterAdd = presenterWrites.add;
+  const presenterUpdate = presenterWrites.update;
+  const presenterRemove = presenterWrites.remove;
+
+  // 演示者豁免锁定；跟随者在演示期间强制只读。
+  const navigationLocked = (isNavigationLocked ?? isStudentLocked) && !isPresenter;
+  const interactionLocked =
+    (isInteractionLocked ?? (lockMode === 'navigation' ? false : isStudentLocked)) && !isPresenter;
   const isAnswerMode = (lockMode || (!interactionLocked && navigationLocked ? 'navigation' : 'full')) === 'navigation';
 
   // 锁定期间禁止自行切换标签页，仅允许跟随教师端广播的 TEACHER_CHANGE_TAB
   const handleTabChange = (tab: 'whiteboard' | 'courseware' | 'assignment' | 'xuean') => {
+    // 跟随演示期间由演示者控制页面，本地切换不生效（远程广播仍会直接 setStudentLessonTab）。
+    if (isFollowingPresentation) {
+      if (tab !== studentLessonTab) {
+        addToast(
+          lang === 'zh' ? '跟随演示中' : 'Following presentation',
+          lang === 'zh' ? '请跟随演示者当前页面，等待其切换。' : 'Please follow the presenter; they control the page.',
+          'info',
+        );
+      }
+      return;
+    }
     if (navigationLocked) {
       if (tab !== studentLessonTab) {
         addToast(
@@ -268,32 +299,56 @@ export function StudentLessonInteractionPanel(props: StudentLessonInteractionPan
             studentName: studentName ?? null,
             elements,
             userRole: activeRole,
-            readOnly: interactionLocked,
+            readOnly: interactionLocked || isFollowingPresentation,
+            pagesReadOnly: true,
+            broadcastPageChanges: isPresenter,
+            followRemoteFullscreen: !isPresenter,
+            followRemoteTiling: !isPresenter,
+            broadcastFullscreen: isPresenter,
+            broadcastTiling: isPresenter,
+            isPresenter,
+            initialPage: isFollowingPresentation ? (presentationPage ?? undefined) : undefined,
             activeSegmentId: boardSegmentId,
             onSegmentSync: (segId: string) => {
               if (contentSegmentId !== undefined && contentSegmentId !== activeSegmentId) return;
               setActiveSegmentId(segId);
             },
-            onElementUpdate: async () => {
-              /* readonly or sync */
-            },
-            onElementDelete: async (elementId: string) => {
-              // 完全锁定期间白板只读：拒绝任何删除写入
-              if (interactionLocked) return;
-              if (!selectedLesson) return;
-              await fetch(`/api/lessons/${selectedLesson}/whiteboard/${elementId}`, { method: 'DELETE' });
-              fetchElements(selectedLesson);
-            },
-            onClearBoard: async () => {
-              // 完全锁定期间白板只读：拒绝清空写入
-              if (interactionLocked) return;
-              if (!selectedLesson) return;
-              await fetch(`/api/lessons/${selectedLesson}/whiteboard`, { method: 'DELETE' });
-              fetchElements(selectedLesson);
-            },
-            onElementAdd: async () => {
-              /* readonly or sync */
-            },
+            onPagesStateChange: isPresenter
+              ? (state) => {
+                  getOptionalSocket()?.emit('presenter-state', {
+                    lessonId: selectedLesson,
+                    page: state.currentPage,
+                  });
+                }
+              : undefined,
+            onElementUpdate: isPresenter
+              ? presenterUpdate
+              : async () => {
+                  /* readonly or sync */
+                },
+            onElementDelete: isPresenter
+              ? presenterRemove
+              : async (elementId: string) => {
+                  // 完全锁定期间白板只读：拒绝任何删除写入
+                  if (interactionLocked) return;
+                  if (!selectedLesson) return;
+                  await fetch(`/api/lessons/${selectedLesson}/whiteboard/${elementId}`, { method: 'DELETE' });
+                  fetchElements(selectedLesson);
+                },
+            onClearBoard: isPresenter
+              ? undefined
+              : async () => {
+                  // 完全锁定期间白板只读：拒绝清空写入
+                  if (interactionLocked) return;
+                  if (!selectedLesson) return;
+                  await fetch(`/api/lessons/${selectedLesson}/whiteboard`, { method: 'DELETE' });
+                  fetchElements(selectedLesson);
+                },
+            onElementAdd: isPresenter
+              ? presenterAdd
+              : async () => {
+                  /* readonly or sync */
+                },
             onRefresh: () => {
               if (!selectedLesson) return;
               fetchElements(selectedLesson);
