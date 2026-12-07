@@ -132,6 +132,53 @@ describe('LiveClassroomView - Student Pop-up & Sync', () => {
     }
   };
 
+  /** Issue IL10C4：起始门户相关 fetch 的统一桩，便于断言是否误发 lock_lesson。 */
+  const mockPortalFetch = () => {
+    const fetchMock = vi.fn().mockImplementation((url: string) => {
+      const u = String(url);
+      if (u.includes('/api/schedules/today')) {
+        return Promise.resolve({ ok: true, json: async () => ({ success: true, schedules: [] }) });
+      }
+      if (u.includes('/api/classroom/teaching-modes')) {
+        return Promise.resolve({ ok: true, json: async () => ({ success: true, modes: [] }) });
+      }
+      if (u.includes('/api/classroom/sessions?')) {
+        return Promise.resolve({ ok: true, json: async () => ({ items: [], total: 0 }) });
+      }
+      if (u.includes('/api/classroom/sessions/')) {
+        return Promise.resolve({ ok: true, json: async () => ({ hasActiveSession: false }) });
+      }
+      return Promise.resolve({ ok: true, json: async () => ({}) });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    return fetchMock;
+  };
+
+  /** 起始门户受控宿主：班级/课程由门户下拉写入真实 state。 */
+  function PortalHost() {
+    const [lesson, setLesson] = React.useState<string | null>(null);
+    const [klass, setKlass] = React.useState<string | null>(null);
+    return (
+      <AppDataProvider
+        value={
+          {
+            ...defaultProps,
+            classes: [
+              { id: 'class-g1', name: '高一1班' },
+              { id: 'class-other', name: '高二2班' },
+            ],
+            selectedLesson: lesson,
+            setSelectedLesson: setLesson,
+            liveClassSelectedClassId: klass,
+            setLiveClassSelectedClassId: setKlass,
+          } as any
+        }
+      >
+        <LiveClassroomView initialPortalOpen={true} />
+      </AppDataProvider>
+    );
+  }
+
   it('renders "学生视角预览 (独立Tab)" button instead of the old inline role toggle', () => {
     render(
       <AppDataProvider value={defaultProps as any}>
@@ -890,6 +937,70 @@ describe('LiveClassroomView - Student Pop-up & Sync', () => {
     expect(screen.queryByTestId('teacher-learning-topic')).toBeNull();
   });
 
+  it('Issue IL10C4: 门户里仅选择/切换班级与课程不会锁定全班', async () => {
+    const fetchMock = mockPortalFetch();
+    uiStore.getState().setPendingLiveClassLaunch(null);
+
+    render(<PortalHost />);
+    expect(await screen.findByTestId('classroom-home')).toBeTruthy();
+
+    fireEvent.change(screen.getByTestId('quick-class-select'), { target: { value: 'class-g1' } });
+    fireEvent.change(screen.getByTestId('quick-lesson-select'), { target: { value: 'lesson-101' } });
+    await screen.findByTestId('classroom-home');
+    fireEvent.change(screen.getByTestId('quick-class-select'), { target: { value: 'class-other' } });
+    await screen.findByTestId('classroom-home');
+
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/lock_lesson'))).toBe(false);
+  });
+
+  it('Issue IL10C4: 点击「开始上课」成功后才锁定全班', async () => {
+    const fetchMock = mockPortalFetch();
+    uiStore.getState().setPendingLiveClassLaunch(null);
+
+    render(<PortalHost />);
+    expect(await screen.findByTestId('classroom-home')).toBeTruthy();
+
+    fireEvent.change(screen.getByTestId('quick-class-select'), { target: { value: 'class-g1' } });
+    fireEvent.change(screen.getByTestId('quick-lesson-select'), { target: { value: 'lesson-101' } });
+    await screen.findByTestId('classroom-home');
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/lock_lesson'))).toBe(false);
+
+    fireEvent.click(screen.getByTestId('quick-start'));
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/api/classes/class-g1/lock_lesson',
+        expect.objectContaining({
+          method: 'POST',
+          body: JSON.stringify({ lessonId: 'lesson-101', mode: 'full' }),
+        }),
+      );
+    });
+  });
+
+  it('Issue IL10C4: 点击「课前检查」成功后才锁定全班', async () => {
+    const fetchMock = mockPortalFetch();
+    uiStore.getState().setPendingLiveClassLaunch(null);
+
+    render(<PortalHost />);
+    expect(await screen.findByTestId('classroom-home')).toBeTruthy();
+
+    fireEvent.change(screen.getByTestId('quick-class-select'), { target: { value: 'class-g1' } });
+    fireEvent.change(screen.getByTestId('quick-lesson-select'), { target: { value: 'lesson-101' } });
+    await screen.findByTestId('classroom-home');
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/lock_lesson'))).toBe(false);
+
+    fireEvent.click(screen.getByTestId('quick-preclass'));
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/api/classes/class-g1/lock_lesson',
+        expect.objectContaining({
+          method: 'POST',
+          body: JSON.stringify({ lessonId: 'lesson-101', mode: 'full' }),
+        }),
+      );
+    });
+  });
+
   it('handles lesson switching with secondary confirmation modal', async () => {
     const setSelectedLessonMock = vi.fn();
     const fetchElementsMock = vi.fn().mockResolvedValue(undefined);
@@ -1349,11 +1460,14 @@ describe('LiveClassroomView - Student Pop-up & Sync', () => {
     expect(focusBtn).toBeTruthy();
     expect(answerBtn).toBeTruthy();
 
-    // 等待挂载时的自动锁定完成并解开 disabled
+    // Issue IL10C4：按钮直接可用（不再等挂载时的自动锁定）
     await waitFor(() => {
       expect((focusBtn as HTMLButtonElement).disabled).toBe(false);
       expect((answerBtn as HTMLButtonElement).disabled).toBe(false);
     });
+
+    // 仅进入授课视图不应产生整班锁定请求
+    expect(fetchSpy).not.toHaveBeenCalledWith('/api/classes/class-g1/lock_lesson', expect.anything());
 
     fetchSpy.mockClear();
 

@@ -171,10 +171,6 @@ export function LiveClassroomView({
   // R-8：旧每秒定时器已删，timerRef 一并移除；prevTimerRunningRef 供
   // onTimeRemainingChange 回调识别 running→false 转换（触发「时间到」toast）
   const prevTimerRunningRef = useRef(false);
-  const lastAutoLockedRef = useRef<{ lesson: string | null; classId: string | null }>({
-    lesson: null,
-    classId: null,
-  });
 
   const [, setLiveClassFullscreenElementId] = useState<string | null>(null);
 
@@ -281,6 +277,8 @@ export function LiveClassroomView({
     void fetchElements(initialLaunchSignal.lessonId);
     userReturnedToPortalRef.current = false;
     uiStore.getState().setPendingLiveClassLaunch(null);
+    // 一键开课属于显式进课，落一次整班锁定（Issue IL10C4）
+    applyLaunchLock(initialLaunchSignal.lessonId, initialLaunchSignal.classId ?? null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const [isGrowthProfileOpen, setIsGrowthProfileOpen] = useState(false);
@@ -450,10 +448,17 @@ export function LiveClassroomView({
       addToast,
       fetchStudents,
       setLiveClassFeed,
-      lastAutoLockedRef,
       macroRuntimeRef,
       fetchAttempts,
     });
+
+  /**
+   * Issue IL10C4：整班锁定只能由显式开课动作触发（开始上课 / 课前检查 / 恢复会话）。
+   * 显式传 lessonId/classId，避免 initSession 之后 React state 尚未刷新时按旧选中态锁错班级。
+   */
+  const applyLaunchLock = (lessonId: string, classId: string | null) => {
+    void handleToggleClassLock(true, 'full', { lessonId, classId });
+  };
 
   // 专注锁定（full）下教师铺满白板才同步给学生；navigation 答题锁定保持本地视图。
   // classLockMode 在无锁定学生时默认返回 'full'，必须与 isClassLocked 做与运算。
@@ -674,6 +679,7 @@ export function LiveClassroomView({
     if (session.classId) setLiveClassSelectedClassId(session.classId);
     setClassroomStage(session.stage || 'IN_CLASS_TEACHING');
     setShowEntryPortal(false);
+    applyLaunchLock(session.lessonId, session.classId ?? null);
   };
 
   /** 从首页「重新开课」：为已归档课节新建 PRE_CLASS_READY 会话并进入课前检查。 */
@@ -688,6 +694,7 @@ export function LiveClassroomView({
     enteredClassroomRef.current = true;
     rememberActiveLesson(session.lessonId);
     setShowEntryPortal(false);
+    applyLaunchLock(session.lessonId, session.classId ?? null);
   };
 
   /** 首页「开始上课 / 课前检查」：先判定同课节是否已有未结束会话，再裁决冲突。 */
@@ -716,6 +723,7 @@ export function LiveClassroomView({
         enteredClassroomRef.current = true;
         userReturnedToPortalRef.current = false;
         setShowEntryPortal(false);
+        applyLaunchLock(lessonId, existing.classId ?? classId);
         return;
       }
       // PRE_CLASS_READY：复用会话，按目标进入课前检查或直接授课。
@@ -725,9 +733,11 @@ export function LiveClassroomView({
         setClassroomStage('PRE_CLASS_READY');
         userReturnedToPortalRef.current = false;
         setShowEntryPortal(false);
+        applyLaunchLock(lessonId, effectiveClassId);
         return;
       }
       await advanceToTeaching(lessonId, effectiveClassId);
+      applyLaunchLock(lessonId, effectiveClassId);
       return;
     }
 
@@ -736,9 +746,11 @@ export function LiveClassroomView({
       setClassroomStage('PRE_CLASS_READY');
       userReturnedToPortalRef.current = false;
       setShowEntryPortal(false);
+      applyLaunchLock(lessonId, classId);
       return;
     }
     await advanceToTeaching(lessonId, classId);
+    applyLaunchLock(lessonId, classId);
   };
 
   /** PRE_CLASS_READY → IN_CLASS_TEACHING，服务端通过后才关闭首页。 */
@@ -1205,6 +1217,7 @@ export function LiveClassroomView({
           setClassroomStage(session.stage || 'IN_CLASS_TEACHING');
           setShowSessionManager(false);
           setShowEntryPortal(false);
+          applyLaunchLock(session.lessonId, session.classId ?? null);
         }}
         onViewReport={(session: ClassroomSessionItem) => {
           viewingSpecificReportRef.current = session.id;

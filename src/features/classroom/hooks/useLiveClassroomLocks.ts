@@ -14,7 +14,6 @@ export function useLiveClassroomLocks(options: {
   addToast: (title: string, message: string, type?: 'info' | 'success' | 'warning' | 'error') => void;
   fetchStudents: () => Promise<void>;
   setLiveClassFeed: Dispatch<SetStateAction<any[]>>;
-  lastAutoLockedRef: MutableRefObject<{ lesson: string | null; classId: string | null }>;
   macroRuntimeRef: MutableRefObject<{
     selectedLesson: string | null;
     classId: string | null;
@@ -33,7 +32,6 @@ export function useLiveClassroomLocks(options: {
     addToast,
     fetchStudents,
     setLiveClassFeed,
-    lastAutoLockedRef,
     macroRuntimeRef,
     fetchAttempts,
   } = options;
@@ -47,8 +45,18 @@ export function useLiveClassroomLocks(options: {
       ? 'navigation'
       : 'full';
 
-  const handleToggleClassLock = async (lock: boolean, mode: 'full' | 'navigation' = 'full') => {
-    if (!liveClassSelectedClassId || !selectedLesson) {
+  /**
+   * 切换整班锁定。ctx 用于在「刚 init 完会话、React state 尚未刷新」时显式传入
+   * lessonId / classId（Issue IL10C4），避免按旧选中态锁错班级。
+   */
+  const handleToggleClassLock = async (
+    lock: boolean,
+    mode: 'full' | 'navigation' = 'full',
+    ctx?: { lessonId?: string | null; classId?: string | null },
+  ) => {
+    const lessonId = ctx && 'lessonId' in ctx ? ctx.lessonId : selectedLesson;
+    const classId = ctx && 'classId' in ctx ? ctx.classId : liveClassSelectedClassId;
+    if (!classId || !lessonId) {
       addToast(
         lang === 'zh' ? '⚠️ 无法操作' : '⚠️ Action Prevented',
         lang === 'zh' ? '请先选择需要授课的课节及班级。' : 'Please select a lesson and class first.',
@@ -59,14 +67,12 @@ export function useLiveClassroomLocks(options: {
 
     setLockingClass(true);
     try {
-      const endpoint = lock
-        ? `/api/classes/${liveClassSelectedClassId}/lock_lesson`
-        : `/api/classes/${liveClassSelectedClassId}/unlock_lesson`;
+      const endpoint = lock ? `/api/classes/${classId}/lock_lesson` : `/api/classes/${classId}/unlock_lesson`;
 
       const res = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: lock ? JSON.stringify({ lessonId: selectedLesson, mode }) : undefined,
+        body: lock ? JSON.stringify({ lessonId, mode }) : undefined,
       });
 
       if (res.ok) {
@@ -149,21 +155,6 @@ export function useLiveClassroomLocks(options: {
       console.error('Failed to toggle student lock', e);
     }
   };
-
-  useEffect(() => {
-    if (!selectedLesson || !liveClassSelectedClassId) {
-      lastAutoLockedRef.current = { lesson: null, classId: null };
-      return;
-    }
-
-    if (
-      lastAutoLockedRef.current.lesson !== selectedLesson ||
-      lastAutoLockedRef.current.classId !== liveClassSelectedClassId
-    ) {
-      lastAutoLockedRef.current = { lesson: selectedLesson, classId: liveClassSelectedClassId };
-      void handleToggleClassLock(true);
-    }
-  }, [selectedLesson, liveClassSelectedClassId]);
 
   useEffect(() => {
     macroRuntimeRef.current = {

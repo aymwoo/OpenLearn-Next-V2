@@ -58,6 +58,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Fixes
 
+- **门户里仅选班级/课程就误锁全班（Issue IL10C4）**：教师进入「互动课堂」起始门户后，只要在「快速上课」选中或切换班级/课程、或点「今日教学排期」卡片，`useLiveClassroomLocks` 的挂载副作用就会因选中态变化立即 `POST /api/classes/:classId/lock_lesson`（`full`），学生端被锁进只读跟随态；该行为与课堂阶段、是否仍在门户、是否显式开课均无关，且「返回上课门户」后再次切换会重复锁班。现在移除按选中态自动锁定的 effect，整班锁定只在**显式进课动作成功后**发生：门户「开始上课」/「课前检查」、会话恢复 / 重新开课、课表一键开课（`pendingLiveClassLaunch`）与会话档案「进入课堂」。锁定函数支持显式传入 `lessonId` / `classId`，规避 `initSession` 后 React state 尚未刷新时按旧选中态锁错班级；门户浏览、切换与「返回上课门户」不再产生 `lock_lesson`。手动「专注锁定 / 答题锁定 / 解锁」与单个学生锁定行为不变，归档时服务端既有清理仍会释放本课节残留锁定。新增回归测试覆盖「仅选择/切换不锁定」与「开始上课 / 课前检查后才锁定」。
+
 - **学生交完结课通票仍卡在锁定课堂（Issue IL0ZVP）**：学生在 `WRAP_UP_EXIT_TICKET` 提交通票并点「完成」后，原先只把 `exitTicketSubmitted` 置 true，既不解锁也不跳转，只能等教师手动解除或结束课堂。现在模态框只在「提交成功后的完成」触发宿主回调（未提交时关闭不触发、重复点击不重复触发），宿主调用新端点 `POST /api/classroom/sessions/:lessonId/exit-ticket/complete`：仅学生本人可用，要求该课节有活动会话且本人通票已落库，只清本人 `locked_lesson_id` 正好指向本课节的锁定（`full` / `navigation` 同口径，教师单独锁定与全班锁定一致），再按用户房间定向广播 `class-lock-status-changed`；服务端确认成功后才 `setStudentViewStatus('dashboard')`，失败给明确 error toast 且不静默停留在锁定态。教师全班解锁端点保持管理员能力不变，教师学情汇总口径不变。e2e 第 9 步先给该学生上锁，完成后断言锁定标记消失且进入学生 dashboard。
 
 - **差异化课后巩固派发中枢的假成功派发（Issue IL0ZWT）**：原先点「一键派发」只是 600ms `setTimeout` + 翻转本地状态，没有 fetch/落库；唯一生产调用点又没有传 `onDispatchHomework`，而测试里手动注入的 mock 回调掩盖了断点 —— 教师看到成功 toast，学生端作业与通知却什么都没有。现在派发由宿主按梯队走统一写入口 `POST /api/learning-surface-assignments`（`kind: traditional`）真实落库：现有写入口没有按学生定向字段，故**每个非空梯队建一份班级作业**，标题与描述写明梯队和成员名单，全部拿到 `assignmentId` 才视为成功；任一步失败弹 error toast 且不显示「已派发到位」。生产调用点补齐派发执行器与 `onBroadcastNotice`，用「梯队→学生→资源包」文案走既有教师通知通道做实时提醒（广播失败不回退写入结果）；学情报告异步到达后中枢同步梯队，避免把占位分流写进作业。回归测试直接 mock fetch 断言 POST 请求体与失败路径，不再靠注入回调掩盖链路断点。
