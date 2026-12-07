@@ -236,6 +236,12 @@ test.describe('在线教学 60s 自适应结课通票（Adaptive Exit Ticket）�
       });
       expect(stageRes.ok()).toBeTruthy();
 
+      // IL0ZVP：结课通票阶段先给该学生上全班专注锁定，验证提交完成后会自动解除。
+      const lockRes = await request.post(`/api/classes/${classId}/lock_lesson`, {
+        data: { lessonId, mode: 'full' },
+      });
+      expect(lockRes.ok()).toBeTruthy();
+
       // 4. 断言学生端感知阶段流转，自动弹出自适应通票模态框
       const ticketModal = page.locator('[data-testid="adaptive-exit-ticket-modal"]');
       await expect(ticketModal).toBeVisible({ timeout: 25_000 });
@@ -281,8 +287,24 @@ test.describe('在线教学 60s 自适应结课通票（Adaptive Exit Ticket）�
       await expect(page.getByText('结课通票提交成功！')).toBeVisible({ timeout: 15_000 });
       const doneBtn = ticketModal.getByRole('button', { name: '完成' });
       await expect(doneBtn).toBeVisible();
+
+      // IL0ZVP：完成前该学生确实处于本课节锁定态
+      const lockedBefore = await context.request.get(`/api/students/${studentId}/dashboard`);
+      expect(lockedBefore.ok()).toBeTruthy();
+      const beforeJson = (await lockedBefore.json()) as { profile?: { locked_lesson_id?: string | null } };
+      expect(beforeJson.profile?.locked_lesson_id).toBe(lessonId);
+
       await doneBtn.click();
       await expect(ticketModal).toBeHidden({ timeout: 10_000 });
+
+      // 9b. 完成通票后自动解锁并进入学生 dashboard
+      await expect(
+        page.locator('[data-testid="student-dashboard-columns"], [data-testid="student-dashboard-empty"]').first(),
+      ).toBeVisible({ timeout: 15_000 });
+      const unlockedAfter = await context.request.get(`/api/students/${studentId}/dashboard`);
+      expect(unlockedAfter.ok()).toBeTruthy();
+      const afterJson = (await unlockedAfter.json()) as { profile?: { locked_lesson_id?: string | null } };
+      expect(afterJson.profile?.locked_lesson_id).toBeNull();
 
       // 10. 验证教师端学情接口汇总与分层统计正确归档
       const summaryRes = await request.get(`/api/classroom/sessions/${lessonId}/exit-ticket-summary`);

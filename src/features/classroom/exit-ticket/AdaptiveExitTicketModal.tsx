@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { CheckCircle2, X, Star, Sparkles, HelpCircle, AlertCircle, Award, ChevronRight, BookOpen } from 'lucide-react';
 import type { AdaptiveCoreQuestion, AdaptiveChallengeQuestion, ExitTicketTier } from './types';
 
@@ -11,6 +11,11 @@ export interface AdaptiveExitTicketModalProps {
   coreQuestion?: AdaptiveCoreQuestion;
   challengeQuestion?: AdaptiveChallengeQuestion;
   onSubmitSuccess?: () => void;
+  /**
+   * 提交成功后点「完成」时触发（宿主负责解锁课节锁定 + 回 dashboard）。
+   * 模态框本身不感知锁与路由，只提供回调；未提交时关闭不触发。
+   */
+  onExitTicketFinish?: () => void | Promise<void>;
 }
 
 export const DEFAULT_CORE_QUESTION: AdaptiveCoreQuestion = {
@@ -50,6 +55,7 @@ export const AdaptiveExitTicketModal: React.FC<AdaptiveExitTicketModalProps> = (
   coreQuestion,
   challengeQuestion,
   onSubmitSuccess,
+  onExitTicketFinish,
 }) => {
   const [selectedCoreOption, setSelectedCoreOption] = useState<string | null>(null);
   const [coreAnswered, setCoreAnswered] = useState(false);
@@ -66,6 +72,16 @@ export const AdaptiveExitTicketModal: React.FC<AdaptiveExitTicketModalProps> = (
   const [feedbackNotes, setFeedbackNotes] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
+  const finishHandledRef = useRef(false);
+
+  // 同一组件实例可能被复用打开多次：重新打开时重置「已完成」标记，
+  // 否则第二次点「完成」会静默跳过解锁与跳转。
+  useEffect(() => {
+    if (isOpen) {
+      setSubmitted(false);
+      finishHandledRef.current = false;
+    }
+  }, [isOpen]);
 
   // 校验必做题
   const handleCheckCoreAnswer = () => {
@@ -120,6 +136,10 @@ export const AdaptiveExitTicketModal: React.FC<AdaptiveExitTicketModalProps> = (
   };
 
   const handleFinish = () => {
+    if (submitted && !finishHandledRef.current) {
+      finishHandledRef.current = true;
+      void onExitTicketFinish?.();
+    }
     onSubmitSuccess?.();
     onClose();
   };

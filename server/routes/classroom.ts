@@ -9,7 +9,13 @@ import type { ClassroomFeedService } from '../services/classroom-feed-service.js
 import type { ServerContext } from '../context.js';
 import { sendSafeError } from '../utils/error-handler.js';
 import { randomId } from '../utils/id.js';
-import { emitClassroomEvent, getOnlineStudentIds, joinStaffSocketRooms, markStudentCheckedIn } from '../presence.js';
+import {
+  emitClassroomEvent,
+  getOnlineStudentIds,
+  joinStaffSocketRooms,
+  markStudentCheckedIn,
+  userRoom,
+} from '../presence.js';
 import { publishActivityCompleted } from '../../packages/core/events/activity-events.js';
 import { loadLessonClassId } from '../services/classroom-class-lock.js';
 import { diagnosticService } from '../services/diagnostic-service.js';
@@ -1884,6 +1890,67 @@ export function registerClassroomRoutes(
 
         res.json({ success: true, totalSubmitted: countRow?.count || 1 });
       } catch (e: any) {
+        sendSafeError(res, e, 500);
+      }
+    },
+  );
+
+  /**
+   * IL0ZVP：学生提交结课通票并点「完成」后，只解除**本人、本课节**的课堂锁定。
+   *
+   * 不使用教师全班解锁端点（那是管理员能力，且会释放同班其他学生）。
+   * 三重约束：① 必须有该课节活动会话且未归档；② 本人确实已落库通票；
+   * ③ 只更新 locked_lesson_id 正好指向本课节的那一行（full/navigation 同口径，
+   * 教师单独锁定与全班锁定写的是同一组列）。成功后按用户房间定向广播解锁事件，
+   * 与 useClassroomSocket 的锁状态消费口径一致。
+   */
+  app.post(
+    '/api/classroom/sessions/:lessonId/exit-ticket/complete',
+    requireAuth('student'),
+    async (req: Request, res: Response) => {
+      try {
+        const { lessonId } = req.params;
+        const session = (req as Request & { session?: { studentId?: string; userId?: string } }).session;
+        const studentId = session?.studentId || session?.userId || getActorId(req);
+        if (!studentId) return res.status(403).json({ error: '未识别当前学生身份' });
+
+        const activeSession = db
+          .prepare(
+            'SELECT id, lesson_id, class_id, stage FROM classroom_sessions WHERE lesson_id = ? ORDER BY created_at DESC LIMIT 1',
+          )
+          .get(lessonId) as { id: string; class_id: string | null; stage: string } | undefined;
+        if (!activeSession) {
+          return res.status(404).json({ error: '当前课节没有进行中的课堂会话' });
+        }
+        if (activeSession.stage === ARCHIVED_REPORT_STAGE) {
+          return res.status(409).json({ error: '课堂已归档，无需再解锁' });
+        }
+
+        const ticket = db
+          .prepare('SELECT id FROM classroom_exit_tickets WHERE session_id = ? AND student_id = ? LIMIT 1')
+          .get(activeSession.id, studentId);
+        if (!ticket) {
+          return res.status(409).json({ error: '尚未提交本课结课通票，不能解锁' });
+        }
+
+        const result = db
+          .prepare(
+            "UPDATE students SET locked_lesson_id = NULL, lock_mode = 'full', lock_target = NULL WHERE id = ? AND locked_lesson_id = ?",
+          )
+          .run(studentId, lessonId);
+        const unlocked = result.changes > 0;
+
+        if (unlocked && io) {
+          io.to(userRoom(String(studentId))).emit('class-lock-status-changed', {
+            lessonId,
+            classId: activeSession.class_id ?? null,
+            locked: false,
+            mode: 'full',
+            target: null,
+          });
+        }
+        res.json({ success: true, unlocked });
+      } catch (e: unknown) {
         sendSafeError(res, e, 500);
       }
     },

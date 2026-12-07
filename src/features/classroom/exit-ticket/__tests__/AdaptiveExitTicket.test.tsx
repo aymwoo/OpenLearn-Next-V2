@@ -119,12 +119,14 @@ describe('Adaptive Exit Ticket & Knowledge Tree Subsystem', () => {
     it('提交自适应结课通票并调用 API', async () => {
       const onSuccess = vi.fn();
       const onClose = vi.fn();
+      const onFinish = vi.fn();
       render(
         <AdaptiveExitTicketModal
           isOpen={true}
           onClose={onClose}
           lessonId="les-1"
           onSubmitSuccess={onSuccess}
+          onExitTicketFinish={onFinish}
           coreQuestion={TEST_CORE_QUESTION}
           challengeQuestion={TEST_CHALLENGE_QUESTION}
         />,
@@ -144,11 +146,29 @@ describe('Adaptive Exit Ticket & Knowledge Tree Subsystem', () => {
         expect(onSuccess).toHaveBeenCalledTimes(1);
       });
 
-      // 成功页「完成」关闭弹窗
+      // 提交本身不触发解锁/跳转；只有点「完成」才交给宿主处理
+      expect(onFinish).not.toHaveBeenCalled();
+
+      // 成功页「完成」关闭弹窗，并把解锁+回看板交给宿主
       fireEvent.click(screen.getByText('完成'));
       await waitFor(() => {
         expect(onClose).toHaveBeenCalled();
+        expect(onFinish).toHaveBeenCalledTimes(1);
       });
+      // 重复点击不应重复解锁
+      fireEvent.click(screen.getByText('完成'));
+      expect(onFinish).toHaveBeenCalledTimes(1);
+    });
+
+    it('未提交时关闭不触发完成回调', () => {
+      const onFinish = vi.fn();
+      const onClose = vi.fn();
+      render(
+        <AdaptiveExitTicketModal isOpen={true} onClose={onClose} lessonId="les-1" onExitTicketFinish={onFinish} />,
+      );
+      fireEvent.click(screen.getByLabelText('Close'));
+      expect(onClose).toHaveBeenCalled();
+      expect(onFinish).not.toHaveBeenCalled();
     });
   });
 

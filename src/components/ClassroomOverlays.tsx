@@ -22,6 +22,59 @@ export interface ClassroomOverlaysProps {
   isInteractionLocked?: boolean;
   addToast?: any;
   setReadNotifications?: any;
+  /** 学生视图状态切换（由 AppData 提供）；通票完成后回到 dashboard。 */
+  setStudentViewStatus?: (status: 'dashboard' | 'lesson' | 'assignment') => void;
+}
+
+type ToastLike = (title: string, message: string, type?: 'info' | 'success' | 'warning' | 'error') => void;
+
+/**
+ * IL0ZVP：通票提交成功后的解锁 + 回看板。
+ *
+ * 解锁是成功与否的唯一依据：只有服务端确认（学生本人、本课节、通票已落库）
+ * 才切换 studentViewStatus；失败给出明确 toast，不静默停在锁定态。
+ * 独立成函数便于直接测试，不把锁/路由逻辑塞进模态框。
+ */
+export async function completeExitTicketAndUnlock(
+  lessonId: string | null,
+  deps: {
+    onUnlocked: () => void;
+    onError: ToastLike;
+    lang?: 'zh' | 'en';
+    fetchImpl?: typeof fetch;
+  },
+): Promise<void> {
+  const zh = deps.lang !== 'en';
+  if (!lessonId) {
+    deps.onError(
+      zh ? '无法完成结课通票' : 'Cannot Complete Exit Ticket',
+      zh ? '未识别当前课节，无法解除课堂锁定。' : 'No active lesson; classroom lock was not released.',
+      'warning',
+    );
+    return;
+  }
+  try {
+    const doFetch = deps.fetchImpl ?? fetch;
+    const res = await doFetch(`/api/classroom/sessions/${encodeURIComponent(lessonId)}/exit-ticket/complete`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}',
+    });
+    const data = await res.json().catch(() => null);
+    if (!res.ok || !data?.success) {
+      throw new Error(data?.error || `HTTP ${res.status}`);
+    }
+    deps.onUnlocked();
+  } catch (e) {
+    const reason = e instanceof Error ? e.message : '';
+    deps.onError(
+      zh ? '结课通票完成失败' : 'Exit Ticket Completion Failed',
+      zh
+        ? `未能解除课堂锁定：${reason || '请求失败'}。请保持本页面，联系老师手动解除后再离开。`
+        : `Classroom lock was not released: ${reason || 'request failed'}. Ask your teacher to unlock manually.`,
+      'error',
+    );
+  }
 }
 
 export function ClassroomOverlays(props: ClassroomOverlaysProps) {
@@ -49,6 +102,15 @@ export function ClassroomOverlays(props: ClassroomOverlaysProps) {
     props.isInteractionLocked !== undefined ? props.isInteractionLocked : (appData?.isInteractionLocked ?? false);
   const addToast = props.addToast ?? appData?.addToast ?? (() => {});
   const setReadNotifications = props.setReadNotifications ?? appData?.setReadNotifications ?? (() => {});
+  const setStudentViewStatus = props.setStudentViewStatus ?? appData?.setStudentViewStatus ?? (() => {});
+
+  const handleExitTicketComplete = () => {
+    void completeExitTicketAndUnlock(selectedLesson, {
+      onUnlocked: () => setStudentViewStatus('dashboard'),
+      onError: (title, message, type) => addToast(title, message, type),
+      lang,
+    });
+  };
 
   return (
     <>
@@ -153,6 +215,7 @@ export function ClassroomOverlays(props: ClassroomOverlaysProps) {
           }
           lang={lang as any}
           interactionLocked={isInteractionLocked}
+          onExitTicketComplete={handleExitTicketComplete}
         />
       )}
     </>

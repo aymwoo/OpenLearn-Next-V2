@@ -36,6 +36,8 @@ export interface StudentInteractiveOverlayProps {
    * 答题锁定（navigation 模式）时为 false —— 那时学生需要继续作答。
    */
   interactionLocked?: boolean;
+  /** 通票提交后点「完成」的宿主回调：由宿主负责解锁当前课节并回到 dashboard。 */
+  onExitTicketComplete?: () => void | Promise<void>;
 }
 
 export function StudentInteractiveOverlay({
@@ -45,6 +47,7 @@ export function StudentInteractiveOverlay({
   classId,
   lang = 'zh',
   interactionLocked = false,
+  onExitTicketComplete,
 }: StudentInteractiveOverlayProps) {
   const [activePoll, setActivePoll] = useState<any>(null);
   const [activeBuzzer, setActiveBuzzer] = useState<any>(null);
@@ -843,6 +846,7 @@ export function StudentInteractiveOverlay({
           exitTicketSubmittedRef.current = true;
           setExitTicketSubmitted(true);
         }}
+        onExitTicketFinish={onExitTicketComplete}
       />
 
       {/* 课内即时测评：收到发起广播后的提示卡片 */}
