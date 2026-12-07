@@ -5,7 +5,7 @@
  * - 上移 / 下移 重排（pointer 拖拽是后续增强，先提供可访问的键盘按钮）
  * - 状态标签（required / visible / peer_review）
  */
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useState, type ReactNode } from 'react';
 import {
   bindAssessmentActivity,
   createLessonActivity,
@@ -42,6 +42,8 @@ type Activity = {
   created_at: number;
   updated_at: number;
   surface_id?: string | null;
+  /** Issue IL14JX：显式归属的教学环节 id。 */
+  segment_id?: string | null;
 };
 
 type SurfaceRenderer = { id: string; label: string; sourceKinds: string[] };
@@ -166,6 +168,8 @@ export function XueanActivitiesPanel() {
   const appData = useOptionalAppData();
   const lang = useAppStore((s) => s.lang);
   const lessonId = appData?.selectedLesson ?? '';
+  // 环节列表复用宿主已加载的 timeline；未加载时留空，活动仍可保存（走 type 规则兜底）。
+  const segments = (appData?.timelineSegments ?? []) as Array<{ id: string; title?: string }>;
   const [activities, setActivities] = useState<Activity[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -315,6 +319,7 @@ export function XueanActivitiesPanel() {
       {showNewForm && (
         <ActivityEditor
           lessonId={lessonId}
+          segments={segments}
           types={typeOptions}
           onClose={() => setShowNewForm(false)}
           onSaved={async () => {
@@ -326,6 +331,7 @@ export function XueanActivitiesPanel() {
       {editing && (
         <ActivityEditor
           lessonId={lessonId}
+          segments={segments}
           existing={editing}
           types={typeOptions}
           onClose={() => setEditing(null)}
@@ -492,21 +498,25 @@ function ActivityCard({
 
 function ActivityEditor({
   lessonId,
+  segments,
   existing,
   types,
   onClose,
   onSaved,
 }: {
   lessonId: string;
+  segments: Array<{ id: string; title?: string }>;
   existing?: Activity;
   types: ActivityTypeOption[];
   onClose: () => void;
   onSaved: () => void;
 }) {
   const lang = useAppStore((s) => s.lang);
+  const segmentSelectId = useId();
   const [form, setForm] = useState({
     type: existing?.type ?? 'reading',
     title: existing?.title ?? '',
+    segmentId: existing?.segment_id ?? '',
     submissionType: existing?.submission_type ?? '',
     required: existing ? Boolean(existing.required) : true,
     visible: existing ? Boolean(existing.visible) : true,
@@ -631,6 +641,7 @@ function ActivityEditor({
         title: form.title.trim(),
         required: form.required,
         visible: form.visible,
+        segmentId: form.segmentId || null,
       });
       setSaving(false);
       if (!bound.ok) {
@@ -644,6 +655,7 @@ function ActivityEditor({
     const payload: Record<string, unknown> = {
       type: form.type,
       title: form.title.trim(),
+      segmentId: form.segmentId || null,
       required: form.required,
       visible: form.visible,
       peerReview: form.peerReview,
@@ -757,6 +769,30 @@ function ActivityEditor({
                 autoFocus
               />
             </div>
+          </div>
+          <div className="space-y-2">
+            <label htmlFor={segmentSelectId} className="block text-xs font-semibold text-muted">
+              {lang === 'zh' ? '归属教学环节（可选）' : 'Segment (optional)'}
+            </label>
+            <select
+              id={segmentSelectId}
+              name="segmentId"
+              value={form.segmentId}
+              onChange={(e) => setForm({ ...form, segmentId: e.target.value })}
+              className="w-full px-3 py-2 text-sm rounded-lg border border-theme bg-surface text-main focus:outline-none focus:ring-2 focus:ring-primary-theme/40"
+            >
+              <option value="">{lang === 'zh' ? '自动推断（按活动类型）' : 'Infer from activity type'}</option>
+              {segments.map((seg) => (
+                <option key={seg.id} value={seg.id}>
+                  {seg.title || seg.id}
+                </option>
+              ))}
+            </select>
+            <p className="text-[10px] text-muted">
+              {lang === 'zh'
+                ? '留空时按活动类型推断归属；无法推断的活动在课堂进度表「未归属」区展示。'
+                : 'Leave empty to infer from type; unmatched activities show in the Unassigned section.'}
+            </p>
           </div>
         </FormSection>
 

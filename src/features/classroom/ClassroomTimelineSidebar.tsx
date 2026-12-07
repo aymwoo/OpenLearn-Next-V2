@@ -20,6 +20,7 @@ import { isModePacksEnabled } from './mode-pack/flags';
 import { resolveOutlineContribution } from './mode-pack/outlineContribution';
 import { useModePackCatalog } from './mode-pack/useModePackCatalog';
 import { getLessonActivities } from '../../services/lessonActivitiesService.js';
+import { groupXueanActivities } from './xueanActivityGrouping';
 import type { StudentProgressType } from '../../types/app';
 
 /** 学案活动大纲行（只取渲染所需字段，避免把 config_json 等重字段传进插件指针） */
@@ -27,6 +28,8 @@ type OutlineActivity = {
   id: string;
   title: string;
   type: string;
+  /** Issue IL14JX：显式归属的环节 id；空则由归类逻辑按 type 推断。 */
+  segment_id?: string | null;
   order_index?: number;
   required?: boolean | number;
 };
@@ -90,6 +93,50 @@ export function parseCompletedSegments(raw: string | null | undefined): string[]
   }
 }
 
+/** 学案活动行：环节抽屉与「未归属」兜底区共用，避免两处渲染漂移。 */
+function OutlineActivityRows({
+  activities,
+  segment,
+  lessonId,
+  lang,
+}: {
+  activities: OutlineActivity[];
+  segment: TimelineSegmentItem;
+  lessonId: string | null;
+  lang: string;
+}) {
+  return (
+    <div className="flex flex-col gap-1">
+      {activities.map((activity, activityIndex) => (
+        <div
+          key={activity.id}
+          data-testid="outline-xuean-activity-row"
+          className="flex items-center justify-between gap-1 px-2 py-1.5 rounded-lg text-xs bg-surface border border-theme/40"
+        >
+          <div className="flex items-center gap-1.5 min-w-0">
+            <span className="text-[10px] px-1.5 py-0.2 rounded font-mono font-bold bg-surface-secondary text-muted shrink-0">
+              A{activityIndex + 1}
+            </span>
+            <span className="truncate tracking-tight font-medium">
+              {activity.title || `${lang === 'zh' ? '活动' : 'Activity'} ${activityIndex + 1}`}
+            </span>
+            <span className="text-[10px] px-1 py-0.2 rounded border border-theme/50 text-muted shrink-0">
+              {activity.type}
+            </span>
+          </div>
+          {/* 活动行级操作槽：重新派发 / 跳转批阅 / 附加资源等 */}
+          <div className="flex items-center gap-1 shrink-0 empty:hidden">
+            <ExtensionPointRenderer
+              slot="classroom.outline.activity_action"
+              slotProps={{ activity, activityIndex, segment, lessonId, lang }}
+            />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export function ClassroomTimelineSidebar({
   timelineSegments,
   activeSegmentId,
@@ -111,8 +158,8 @@ export function ClassroomTimelineSidebar({
   const modePacks = useModePackCatalog();
   const pluginHost = useOptionalPluginHost();
 
-  // 学案活动大纲：活动是**课时级**数据（lesson_activities 无 segment_id），
-  // 只在当前正在演示的学案环节里列出，避免每个环节重复同一份活动列表。
+  // 学案活动大纲：一次拉取课时级活动，再按 segment_id / type 规则归类到各环节。
+  // 未指派且无法推断的活动进「未归属」兜底区，不丢失、不重复。
   const [outlineActivities, setOutlineActivities] = useState<OutlineActivity[]>([]);
   const [activitiesLoading, setActivitiesLoading] = useState(false);
   const [activitiesError, setActivitiesError] = useState(false);
@@ -152,6 +199,12 @@ export function ClassroomTimelineSidebar({
       cancelled = true;
     };
   }, [selectedLesson, needsOutlineActivities]);
+
+  // 环节归类：显式 segment_id 优先，未指派按 type 推断；未命中的活动单独兜底展示。
+  const groupedActivities = useMemo(
+    () => groupXueanActivities(outlineActivities, timelineSegments),
+    [outlineActivities, timelineSegments],
+  );
 
   // 环节级班级完成度：`completed_segments` 是各学生的已完成环节 id 数组（JSON 串）。
   // 页行只关心自己所在环节的完成比例，先按环节汇总一次，避免逐页重复解析。
@@ -233,6 +286,29 @@ export function ClassroomTimelineSidebar({
       <div className="flex-1 overflow-y-auto min-h-0 p-2.5 flex flex-col gap-2 scrollbar-thin">
         {selectedLesson ? (
           <div className="space-y-2">
+            {/* 未归属活动兜底：既没有显式指派，也无法按 type 推断到任何环节 */}
+            {needsOutlineActivities && groupedActivities.unassigned.length > 0 && (
+              <div
+                data-testid="xuean-unassigned-activities"
+                className="rounded-xl border border-dashed border-amber-500/40 bg-amber-500/5 px-2.5 py-2 flex flex-col gap-1"
+              >
+                <div className="flex items-center justify-between text-[11px] font-bold text-amber-700">
+                  <span>{lang === 'zh' ? '未归属学案活动' : 'Unassigned Activities'}</span>
+                  <span className="text-[10px] font-medium">{groupedActivities.unassigned.length}</span>
+                </div>
+                <p className="text-[10px] text-muted">
+                  {lang === 'zh'
+                    ? '未指派环节且无法按类型推断，仍对学生可见。可在备课中指定归属环节。'
+                    : 'Not assigned to a segment; still visible to students.'}
+                </p>
+                <OutlineActivityRows
+                  activities={groupedActivities.unassigned}
+                  segment={{ id: '__unassigned__', title: lang === 'zh' ? '未归属' : 'Unassigned' }}
+                  lessonId={selectedLesson}
+                  lang={lang}
+                />
+              </div>
+            )}
             {timelineSegments.map((seg, idx) => {
               const isActive = activeSegmentId === seg.id;
               const isOpen = expandedSegmentMap[seg.id] ?? seg.id === activeSegmentId;
@@ -410,73 +486,38 @@ export function ClassroomTimelineSidebar({
                           // 没有任何贡献时回退白板页面大纲（阶段 8 决策）。
                         }
                         if (outline.kind === 'xuean-activities') {
+                          const segmentActivities = groupedActivities.bySegmentId.get(seg.id) ?? [];
                           return (
                             <div
                               data-testid="mode-pack-outline-xuean"
                               data-outline-id={outline.outlineContributionId}
+                              data-segment-id={seg.id}
                               className="flex flex-col gap-1"
                             >
                               <div className="flex items-center justify-between text-[11px] text-muted px-0.5 font-bold">
                                 <span>{lang === 'zh' ? '学案活动大纲' : 'Xuean Activities'}</span>
                                 <span className="text-[10px] font-medium text-muted/80">
-                                  {lang === 'zh' ? '课时活动' : 'Lesson-wide'}
+                                  {lang === 'zh' ? '本环节活动' : 'This segment'}
                                 </span>
                               </div>
-                              {isActive ? (
-                                activitiesLoading ? (
-                                  <div className="text-[11px] text-muted italic px-2 py-1.5 text-center">
-                                    {lang === 'zh' ? '加载活动…' : 'Loading activities…'}
-                                  </div>
-                                ) : activitiesError ? (
-                                  <div className="text-[11px] text-rose-600 px-2 py-1.5 text-center bg-rose-500/5 rounded-lg border border-dashed border-rose-500/30">
-                                    {lang === 'zh' ? '活动加载失败' : 'Failed to load activities'}
-                                  </div>
-                                ) : outlineActivities.length > 0 ? (
-                                  <div className="flex flex-col gap-1">
-                                    {outlineActivities.map((activity, activityIndex) => (
-                                      <div
-                                        key={activity.id}
-                                        data-testid="outline-xuean-activity-row"
-                                        className="flex items-center justify-between gap-1 px-2 py-1.5 rounded-lg text-xs bg-surface border border-theme/40"
-                                      >
-                                        <div className="flex items-center gap-1.5 min-w-0">
-                                          <span className="text-[10px] px-1.5 py-0.2 rounded font-mono font-bold bg-surface-secondary text-muted shrink-0">
-                                            A{activityIndex + 1}
-                                          </span>
-                                          <span className="truncate tracking-tight font-medium">
-                                            {activity.title ||
-                                              `${lang === 'zh' ? '活动' : 'Activity'} ${activityIndex + 1}`}
-                                          </span>
-                                          <span className="text-[10px] px-1 py-0.2 rounded border border-theme/50 text-muted shrink-0">
-                                            {activity.type}
-                                          </span>
-                                        </div>
-                                        {/* 活动行级操作槽：重新派发 / 跳转批阅 / 附加资源等 */}
-                                        <div className="flex items-center gap-1 shrink-0 empty:hidden">
-                                          <ExtensionPointRenderer
-                                            slot="classroom.outline.activity_action"
-                                            slotProps={{
-                                              activity,
-                                              activityIndex,
-                                              segment: seg,
-                                              lessonId: selectedLesson,
-                                              lang,
-                                            }}
-                                          />
-                                        </div>
-                                      </div>
-                                    ))}
-                                  </div>
-                                ) : (
-                                  <div className="text-[11px] text-muted italic px-2 py-1.5 text-center bg-surface/50 rounded-lg border border-dashed border-theme/50">
-                                    {lang === 'zh' ? '本课时还没有学案活动' : 'No activities in this lesson yet'}
-                                  </div>
-                                )
+                              {activitiesLoading ? (
+                                <div className="text-[11px] text-muted italic px-2 py-1.5 text-center">
+                                  {lang === 'zh' ? '加载活动…' : 'Loading activities…'}
+                                </div>
+                              ) : activitiesError ? (
+                                <div className="text-[11px] text-rose-600 px-2 py-1.5 text-center bg-rose-500/5 rounded-lg border border-dashed border-rose-500/30">
+                                  {lang === 'zh' ? '活动加载失败' : 'Failed to load activities'}
+                                </div>
+                              ) : segmentActivities.length > 0 ? (
+                                <OutlineActivityRows
+                                  activities={segmentActivities}
+                                  segment={seg}
+                                  lessonId={selectedLesson}
+                                  lang={lang}
+                                />
                               ) : (
                                 <div className="text-[11px] text-muted italic px-2 py-1.5 text-center bg-surface/50 rounded-lg border border-dashed border-theme/50">
-                                  {lang === 'zh'
-                                    ? '进入本环节后可查看课时活动大纲（活动为课时级，不在各环节重复）'
-                                    : 'Open this segment to see lesson-wide activities.'}
+                                  {lang === 'zh' ? '本环节暂无学案活动' : 'No activities in this segment'}
                                 </div>
                               )}
                               {/* 内置学案大纲也接受插件贡献（追加，不替换内置内容） */}

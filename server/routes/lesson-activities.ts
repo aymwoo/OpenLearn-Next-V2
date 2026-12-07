@@ -157,6 +157,8 @@ function isDemoProgress(
 interface ActivityValue {
   type: string;
   title: string;
+  /** Issue IL14JX：显式归属的教学环节 id；null 表示交给前端按 type 规则推断。 */
+  segmentId: string | null;
   configJson: string | null;
   required: number;
   visible: number;
@@ -183,7 +185,38 @@ function now() {
   return Date.now();
 }
 
-function parseActivity(body: unknown): ParseResult<ActivityValue> {
+/** 课节 timeline（JSON）里的环节 id 集合；JSON 损坏 / 无环节时按空处理。 */
+function loadLessonSegmentIds(db: Database.Database, lessonId: string): Set<string> {
+  const row = db.prepare('SELECT timeline FROM lessons WHERE id = ?').get(lessonId) as
+    { timeline?: string | null } | undefined;
+  if (!row?.timeline) return new Set();
+  try {
+    const parsed: unknown = JSON.parse(row.timeline);
+    if (!Array.isArray(parsed)) return new Set();
+    const ids = new Set<string>();
+    for (const seg of parsed) {
+      if (seg && typeof seg === 'object' && typeof (seg as { id?: unknown }).id === 'string') {
+        ids.add((seg as { id: string }).id);
+      }
+    }
+    return ids;
+  } catch {
+    return new Set();
+  }
+}
+
+/**
+ * 活动归属环节校验：显式 id 必须属于本课时 timeline。
+ * undefined / null / 空串 = 不指派，落 NULL 由前端按 type 规则推断。
+ */
+function parseActivitySegmentId(raw: unknown, validSegmentIds: Set<string>): string | null | { error: string } {
+  if (raw === undefined || raw === null || raw === '') return null;
+  if (typeof raw !== 'string' || !raw.trim()) return { error: 'Invalid segmentId' };
+  const id = raw.trim();
+  return validSegmentIds.has(id) ? id : { error: 'segmentId does not belong to this lesson timeline' };
+}
+
+function parseActivity(body: unknown, validSegmentIds: Set<string>): ParseResult<ActivityValue> {
   const { type, title, config, required, visible, peerReview, groupMode, submissionType, rubric, releaseAt, dueAt } =
     (body || {}) as Record<string, unknown>;
 
@@ -193,6 +226,16 @@ function parseActivity(body: unknown): ParseResult<ActivityValue> {
   if (typeof title !== 'string' || !title.trim()) {
     return { ok: false, error: 'Title is required', status: 400 };
   }
+  // 更新路径会合并旧行（snake_case），两种键名都接受，避免把已有归属清空。
+  const record = body as Record<string, unknown>;
+  const segmentIdResult = parseActivitySegmentId(
+    record.segmentId !== undefined ? record.segmentId : record.segment_id,
+    validSegmentIds,
+  );
+  if (segmentIdResult && typeof segmentIdResult === 'object') {
+    return { ok: false, error: segmentIdResult.error, status: 400 };
+  }
+  const segmentId = segmentIdResult;
   let configJson: string | null = null;
   if (config != null) {
     try {
@@ -235,6 +278,7 @@ function parseActivity(body: unknown): ParseResult<ActivityValue> {
     value: {
       type,
       title: title.trim(),
+      segmentId,
       configJson,
       required: required !== false ? 1 : 0,
       visible: visible !== false ? 1 : 0,
@@ -586,16 +630,28 @@ export function registerLessonActivitiesRoutes(ctx: ServerContext) {
         title: outputTitle,
       });
 
+      // 试题活动同样支持显式归属；未传时保留旧归属。
+      const segmentIdResult = parseActivitySegmentId(
+        body.segmentId !== undefined ? body.segmentId : existingActivity?.segment_id,
+        loadLessonSegmentIds(readDb, lessonId),
+      );
+      if (segmentIdResult && typeof segmentIdResult === 'object') {
+        return res.status(400).json({ success: false, error: segmentIdResult.error });
+      }
+      const segmentId = segmentIdResult;
+
       const nowTs = now();
       const tx = db.transaction(() => {
         if (existingActivity) {
           db.prepare(
             `UPDATE lesson_activities
-                SET type = 'quiz', title = ?, config_json = ?, required = ?, visible = ?, updated_at = ?
+                SET type = 'quiz', title = ?, config_json = ?, segment_id = ?,
+                    required = ?, visible = ?, updated_at = ?
               WHERE id = ?`,
           ).run(
             outputTitle,
             configJson,
+            segmentId,
             typeof body.required === 'boolean' ? (body.required ? 1 : 0) : Number(existingActivity.required ?? 1),
             typeof body.visible === 'boolean' ? (body.visible ? 1 : 0) : Number(existingActivity.visible ?? 1),
             nowTs,
@@ -612,16 +668,17 @@ export function registerLessonActivitiesRoutes(ctx: ServerContext) {
         ).m;
         db.prepare(
           `INSERT INTO lesson_activities
-             (id, lesson_id, order_index, type, title, config_json, required, visible,
+             (id, lesson_id, order_index, type, title, config_json, segment_id, required, visible,
               peer_review, group_mode, submission_type, rubric_json, release_at, due_at,
               created_at, updated_at)
-           VALUES (?, ?, ?, 'quiz', ?, ?, ?, ?, 0, 'none', NULL, NULL, NULL, NULL, ?, ?)`,
+           VALUES (?, ?, ?, 'quiz', ?, ?, ?, ?, ?, 0, 'none', NULL, NULL, NULL, NULL, ?, ?)`,
         ).run(
           id,
           lessonId,
           maxOrder + 1,
           outputTitle,
           configJson,
+          segmentId,
           body.required === false ? 0 : 1,
           body.visible === false ? 0 : 1,
           nowTs,
@@ -659,7 +716,7 @@ export function registerLessonActivitiesRoutes(ctx: ServerContext) {
       const session = requestSession(req);
       if (rejectUnless(res, authorizeLessonStaff(readDb, session, lessonId))) return;
 
-      const parsed = parseActivity(req.body);
+      const parsed = parseActivity(req.body, loadLessonSegmentIds(readDb, lessonId));
       if (!parsed.ok) return res.status(parsed.status).json({ success: false, error: parsed.error });
       const surfaceInput = parseSurfaceInput(req.body);
       if (!surfaceInput.ok) return res.status(surfaceInput.status).json({ success: false, error: surfaceInput.error });
@@ -676,10 +733,10 @@ export function registerLessonActivitiesRoutes(ctx: ServerContext) {
       const tx = db.transaction(() => {
         db.prepare(
           `INSERT INTO lesson_activities
-            (id, lesson_id, order_index, type, title, config_json, required, visible,
+            (id, lesson_id, order_index, type, title, config_json, segment_id, required, visible,
              peer_review, group_mode, submission_type, rubric_json, release_at, due_at,
              created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         ).run(
           id,
           lessonId,
@@ -687,6 +744,7 @@ export function registerLessonActivitiesRoutes(ctx: ServerContext) {
           parsed.value.type,
           parsed.value.title,
           parsed.value.configJson,
+          parsed.value.segmentId,
           parsed.value.required,
           parsed.value.visible,
           parsed.value.peerReview,
@@ -720,7 +778,7 @@ export function registerLessonActivitiesRoutes(ctx: ServerContext) {
       if (!existing) return res.status(404).json({ success: false, error: 'Activity not found' });
       if (rejectUnless(res, authorizeLessonStaff(readDb, session, existing.lesson_id))) return;
 
-      const parsed = parseActivity({ ...existing, ...req.body });
+      const parsed = parseActivity({ ...existing, ...req.body }, loadLessonSegmentIds(readDb, existing.lesson_id));
       if (!parsed.ok) return res.status(parsed.status).json({ success: false, error: parsed.error });
       const surfaceInput = parseSurfaceInput(req.body);
       if (!surfaceInput.ok) return res.status(surfaceInput.status).json({ success: false, error: surfaceInput.error });
@@ -733,7 +791,7 @@ export function registerLessonActivitiesRoutes(ctx: ServerContext) {
       const tx = db.transaction(() => {
         db.prepare(
           `UPDATE lesson_activities
-           SET type = ?, title = ?, config_json = ?, required = ?, visible = ?,
+           SET type = ?, title = ?, config_json = ?, segment_id = ?, required = ?, visible = ?,
                peer_review = ?, group_mode = ?, submission_type = ?, rubric_json = ?,
                release_at = ?, due_at = ?, order_index = ?, updated_at = ?
            WHERE id = ?`,
@@ -741,6 +799,7 @@ export function registerLessonActivitiesRoutes(ctx: ServerContext) {
           parsed.value.type,
           parsed.value.title,
           parsed.value.configJson,
+          parsed.value.segmentId,
           parsed.value.required,
           parsed.value.visible,
           parsed.value.peerReview,
@@ -1004,8 +1063,9 @@ export function registerLessonActivitiesRoutes(ctx: ServerContext) {
 
       const activities = readDb
         .prepare(
-          `SELECT la.type, la.title, la.config_json, la.required, la.visible, la.peer_review, la.group_mode,
-                  la.submission_type, la.rubric_json, la.release_at, la.due_at, la.order_index,
+          `SELECT la.type, la.title, la.config_json, la.segment_id, la.required, la.visible,
+                  la.peer_review, la.group_mode, la.submission_type, la.rubric_json,
+                  la.release_at, la.due_at, la.order_index,
                   ls.content_ref_json AS surface_content_ref_json
              FROM lesson_activities la
              LEFT JOIN learning_surfaces ls ON ls.id = la.surface_id
@@ -1064,8 +1124,10 @@ export function registerLessonActivitiesRoutes(ctx: ServerContext) {
         for (const a of activities) {
           const activityId = randomId();
           db.prepare(
-            `INSERT INTO lesson_activities (id, lesson_id, order_index, type, title, config_json, required, visible, peer_review, group_mode, submission_type, rubric_json, release_at, due_at, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            `INSERT INTO lesson_activities (id, lesson_id, order_index, type, title, config_json, segment_id,
+                    required, visible, peer_review, group_mode, submission_type, rubric_json,
+                    release_at, due_at, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           ).run(
             activityId,
             lessonId,
@@ -1073,6 +1135,7 @@ export function registerLessonActivitiesRoutes(ctx: ServerContext) {
             a.type ?? 'other',
             a.title ?? '未命名活动',
             a.config_json ?? null,
+            a.segment_id ?? a.segmentId ?? null,
             a.required ? 1 : 0,
             a.visible ? 1 : 0,
             a.peer_review ? 1 : 0,

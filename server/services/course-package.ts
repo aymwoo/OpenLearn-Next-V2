@@ -119,6 +119,8 @@ const ElementSchema = z.object({
 const ActivitySchema = z.object({
   type: z.string().min(1),
   title: z.string().min(1),
+  /** Issue IL14JX：显式归属的环节 id；旧包缺省，导入端按 type 规则兜底。 */
+  segmentId: z.string().optional(),
   config: z.record(z.string(), z.unknown()).optional(),
   required: z.boolean().optional(),
   visible: z.boolean().optional(),
@@ -834,6 +836,7 @@ function buildXueanTemplateCoursePackage(): CoursePackage {
         {
           type: 'reading',
           title: '预习：阅读导学材料',
+          segmentId: XUEAN_SEG.preview,
           config: {
             content: [
               '# 导学材料',
@@ -850,6 +853,7 @@ function buildXueanTemplateCoursePackage(): CoursePackage {
         {
           type: 'submission',
           title: '研读：提交阅读收获',
+          segmentId: XUEAN_SEG.study,
           submissionType: 'text',
           config: {
             instructions: '用 2-3 句话写下本节材料最重要的一个观点，以及你的疑问。',
@@ -861,6 +865,7 @@ function buildXueanTemplateCoursePackage(): CoursePackage {
         {
           type: 'discussion',
           title: '练习：课堂讨论',
+          segmentId: XUEAN_SEG.drill,
           config: {
             prompt: '学案活动与白板组件各适合什么样的课堂场景？请结合本节例子说明。',
             allowReplies: true,
