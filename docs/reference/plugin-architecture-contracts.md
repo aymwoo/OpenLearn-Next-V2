@@ -10,7 +10,9 @@
 
 ## 1. 契约背景与核心设计哲学
 
-OpenLearn V2 是一套基于分布式沙箱与强类型微内核架构的教育操作系统。为了保证课堂高频协作下的**多租户隔离、崩溃韧性与零信任安全**，平台在进程层（Process/Worker 沙箱）、DOM 层（Iframe Opaque Origin）、RPC 通信层（ServiceHost 三重守卫）和数据库层（SQL-Guard 静态 AST 审计）设立了纵深防御机制。
+OpenLearn V2 是一套基于分布式沙箱与强类型微内核架构的教育操作系统。为了保证课堂高频协作下的**故障隔离、崩溃韧性与零信任安全**，平台在进程层（Process/Worker 沙箱）、DOM 层（Iframe Opaque Origin）、RPC 通信层（ServiceHost 三重守卫）和数据库层（SQL-Guard 静态 AST 审计）设立了纵深防御机制。
+
+> **术语澄清（Issue IL0WSX）**：这里的「隔离」是**进程 / DOM / RPC / 数据库层的安全与故障隔离**，不是数据多租户。平台是单租户（一校一实例一库）模型，见 [ADR-001](../architecture/adr-001-tenant-and-db-abstraction.md)。教师个人插件开关（`plugin_user_scopes`）只表达用户偏好，不引入租户列或插件实例。
 
 在课堂互动类插件（如互动随堂测验、随堂小组白板协作、互动投票等）的实战开发中，第三方开发者与 AI Agent 极易受到常规单体 Web 应用经验的误导，进而触发平台安全拦截。本文档将 6 大核心架构契约与硬性安全红线完整收敛成文。
 

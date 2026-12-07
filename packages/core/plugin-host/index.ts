@@ -36,6 +36,15 @@ export { PluginRuntimeComposition } from './plugin-runtime-composition.js';
 export { PluginContextAdapter, type IUnifiedPluginContext } from './plugin-context-adapter.js';
 export { PluginLifecycleManager, type IPluginLifecycleManager } from './plugin-lifecycle-manager.js';
 export {
+  getUserPluginScope,
+  listUserPluginScopes,
+  setUserPluginScope,
+  isPluginEffective,
+  clearUserPluginScopes,
+  clearUserPluginScopesForUser,
+  type UserPluginScope,
+} from './user-scope.js';
+export {
   PluginCapabilityGateway,
   type IPluginCapabilityGateway,
   type CapabilityMetadata,

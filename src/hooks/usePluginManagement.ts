@@ -1,6 +1,11 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 import type { AIProvider, PluginType, SessionType } from '../types/app';
-import type { OrphanDataItem, PluginDataPolicy, PluginStoreTab } from '../components/plugin-center/types';
+import type {
+  MyPluginScopeItem,
+  OrphanDataItem,
+  PluginDataPolicy,
+  PluginStoreTab,
+} from '../components/plugin-center/types';
 import { contentEqual } from '../utils/contentEqual.js';
 
 export const DEFAULT_PLUGIN_CODE = `exports.default = {
@@ -29,6 +34,9 @@ export function usePluginManagement(options: UsePluginManagementOptions) {
   const { session, host, lang, addToast, setChatLog, setTeacherTab, fetchLessons } = options;
 
   const [plugins, setPlugins] = useState<PluginType[]>([]);
+  // Issue IL0WSX：教师个人插件启用偏好（投影视图，不触碰全局生命周期）。
+  const [myScopes, setMyScopes] = useState<MyPluginScopeItem[]>([]);
+  const [myScopesLoading, setMyScopesLoading] = useState(false);
   const [aiProviders, setAiProviders] = useState<AIProvider[]>([]);
   const [isAIProviderModalOpen, setIsAIProviderModalOpen] = useState(false);
   const [editingAIProvider, setEditingAIProvider] = useState<AIProvider | null>(null);
@@ -138,6 +146,38 @@ export function usePluginManagement(options: UsePluginManagementOptions) {
     }
   }, []);
 
+  const fetchMyScopes = useCallback(async () => {
+    setMyScopesLoading(true);
+    try {
+      const res = await fetch('/api/plugins/my-scopes');
+      if (res.ok) {
+        const data = await res.json();
+        setMyScopes(Array.isArray(data?.plugins) ? data.plugins : []);
+      }
+    } catch (e) {
+      console.warn('Failed to fetch plugin scopes', e);
+    } finally {
+      setMyScopesLoading(false);
+    }
+  }, []);
+
+  /** 只写当前教师那一份；成功后同时刷新列表让前端宿主按 effective 重新激活/下线。 */
+  const setMyScope = useCallback(
+    async (pluginId: string, enabled: boolean) => {
+      const res = await fetch(`/api/plugins/${encodeURIComponent(pluginId)}/my-scope`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ enabled }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data?.success !== true) {
+        throw new Error(data?.error || 'Failed to update personal plugin scope');
+      }
+      await Promise.all([fetchMyScopes(), fetchPlugins()]);
+    },
+    [fetchMyScopes, fetchPlugins],
+  );
+
   const fetchAIProviders = useCallback(async () => {
     try {
       const res = await fetch('/api/ai-providers');
@@ -154,8 +194,9 @@ export function usePluginManagement(options: UsePluginManagementOptions) {
     fetchPlugins();
     if (session && session.role !== 'student') {
       fetchAIProviders();
+      fetchMyScopes();
     }
-  }, [fetchPlugins, fetchAIProviders, session?.role]);
+  }, [fetchPlugins, fetchAIProviders, fetchMyScopes, session?.role]);
 
   const fetchEvents = useCallback(async () => {
     try {
@@ -582,6 +623,10 @@ export function usePluginManagement(options: UsePluginManagementOptions) {
     plugins,
     setPlugins,
     fetchPlugins,
+    myScopes,
+    myScopesLoading,
+    fetchMyScopes,
+    setMyScope,
     aiProviders,
     setAiProviders,
     fetchAIProviders,

@@ -4,6 +4,7 @@ import type { PluginType } from '../../store/appStore';
 
 import type { Language } from '../../i18n';
 import { useOptionalAppData } from '../../context/AppDataContext';
+import { useLiveClassStore } from '../../store/liveClassStore';
 import type { PluginStoreTab } from '../../components/plugin-center/types';
 
 export interface PluginViewProps {
@@ -46,6 +47,7 @@ export function PluginView(props: PluginViewProps = {}) {
   const isAdmin = session
     ? (session.role as string) === 'administrator' || session.subRole === 'administrator'
     : undefined;
+  const classroomInProgress = useLiveClassStore((s) => s.liveClassIsActive);
 
   return (
     <PluginCenter
@@ -63,6 +65,10 @@ export function PluginView(props: PluginViewProps = {}) {
       onZipUpload={onZipUpload}
       onToggle={onToggle}
       onDelete={onDelete}
+      myScopes={appData?.myScopes}
+      onSetMyScope={appData?.setMyScope}
+      onRefreshMyScopes={appData?.fetchMyScopes}
+      classroomInProgress={classroomInProgress}
       orphanData={appData?.orphanData}
       orphanDataLoading={appData?.orphanDataLoading}
       fetchOrphanData={appData?.fetchOrphanData}

@@ -23,6 +23,14 @@
 - 卸载会精确删除该安装实例对应的复合前缀与 UUID 前缀表；仅在无其他兄弟插件共享同一 `manifest.id` 时才清理历史旧前缀表，杜绝误删风险。
 - `plugin_research_` 只给 `OPENLEARN_RESEARCH_SQL_PLUGINS` 里的精确 id。变量未设置时默认只有 `lianyun-course`。设成空字符串则关闭。
 
+## 教师个人启用开关（Issue IL0WSX）
+
+- `plugin_user_scopes`（迁移 094）记录「用户 × 插件」的个人启用偏好，**缺行 = 继承全局**；`effective = 全局 active AND 个人未停用`。
+- 个人开关是**投影视图**：不调用 `activate`/`deactivate`、不新增 worker、不重建插件实例、不改动 `plugins.status`。
+- **个人开关不绕过任何审批链**：`capabilitiesProposed` 的 `plugin_capability_grants`、网络出站 `plugin_net_host_grants`、公开路由 `plugin_public_routes` 仍由管理员唯一把关；教师只是在全局已授权的范围内选择自己是否使用。
+- 服务端是唯一授权边界：插件列表、contributions、命令派发（`execute-command` / `sandbox-command`）与 REST 网关都按会话身份校验；`CapabilityGuard` 的 teacher 兜底含 `plugin:*`，因此**不能**靠 capability 串区分教师与管理员。
+- 管理员恒等于全局（D3），学生本期不变（D2）；`plugin.set_user_scope` 为 `exposeToAgent: false`，不进入 AI 工具箱。
+
 ## 命令身份与沙箱桥
 
 - 前端沙箱通过专用通道 `POST /api/plugins/:id/sandbox-command` 派发命令，由服务端权威数据库绑定 `plugin:<manifestId>` actor，剥离 `metadata.approved`。

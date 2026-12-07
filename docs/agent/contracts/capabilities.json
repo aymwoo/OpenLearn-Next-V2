@@ -52,6 +52,7 @@
     "management:read",
     "management:write",
     "plugin:read",
+    "plugin:self_scope",
     "plugin:write",
     "process:read",
     "process:write",

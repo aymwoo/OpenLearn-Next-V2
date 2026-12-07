@@ -12,6 +12,7 @@ import { hashPassword as bcryptHashPassword } from '../../packages/core/db/index
 import { randomId } from '../utils/id.js';
 import { generateStudentNumber } from '../routes/shared.js';
 import { recordSecurityAudit } from '../../packages/core/observability/audit-log.js';
+import { clearUserPluginScopesForUser } from '../../packages/core/plugin-host/user-scope.js';
 import type { Pagination } from '../utils/pagination.js';
 import { openClassPasscode, sealClassPasscode } from '../../packages/core/db/class-passcode-crypto.js';
 import { sanitizePrivateNotes } from '../../packages/core/security/html-sanitize.js';
@@ -719,6 +720,12 @@ export class RosterService {
         this.db.prepare('DELETE FROM student_point_logs WHERE student_id = ?').run(studentId);
       } catch {
         // 表可能未建
+      }
+      // Issue IL0WSX：账号物理删除时一并清掉插件个人偏好（表可能未建）。
+      try {
+        clearUserPluginScopesForUser(this.db, studentId);
+      } catch {
+        // 迁移 094 未应用的旧库
       }
       this.db.prepare('DELETE FROM students WHERE id = ?').run(studentId);
     });

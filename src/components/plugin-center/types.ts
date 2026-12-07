@@ -15,6 +15,12 @@ export interface PluginType {
   has_frontend?: boolean;
   /** 平台版本适配结论（Issue IL0HAI）—— 服务端判定后下发。 */
   platformCompat?: PlatformCompat | null;
+  /** Issue IL0WSX：全局状态（管理员唯一真相源）。 */
+  globalStatus?: string;
+  /** Issue IL0WSX：`null` = 无个人偏好行（继承全局）。 */
+  userEnabled?: boolean | null;
+  /** Issue IL0WSX：全局 active AND 个人未停用。 */
+  effective?: boolean;
 }
 
 export interface ParsedManifest {
@@ -54,7 +60,7 @@ export interface OrphanDataItem {
 }
 
 /** 插件中心内建子标签页。 */
-export type BuiltinPluginStoreTab = 'store' | 'widgets' | 'dev' | 'logs' | 'community' | 'data';
+export type BuiltinPluginStoreTab = 'store' | 'widgets' | 'dev' | 'logs' | 'community' | 'data' | 'my-scope';
 
 /**
  * 插件中心子标签页。
@@ -64,6 +70,17 @@ export type BuiltinPluginStoreTab = 'store' | 'widgets' | 'dev' | 'logs' | 'comm
  * 字面量提示，用 `(string & {})` 既保留提示又允许任意贡献 id。
  */
 export type PluginStoreTab = BuiltinPluginStoreTab | (string & {});
+
+/** Issue IL0WSX：教师个人插件开关（服务端投影视图）。 */
+export interface MyPluginScopeItem {
+  id: string;
+  manifestId: string;
+  name: string;
+  globalStatus: string;
+  /** `null` = 缺行，继承全局。 */
+  userEnabled: boolean | null;
+  effective: boolean;
+}
 
 export interface PluginCenterProps {
   plugins: PluginType[];
@@ -87,6 +104,12 @@ export interface PluginCenterProps {
   ) => Promise<void>;
   onToggle: (id: string) => void;
   onDelete: (id: string, dataPolicy?: PluginDataPolicy) => void;
+  /** Issue IL0WSX：教师「我的插件」个人开关数据。 */
+  myScopes?: MyPluginScopeItem[];
+  onSetMyScope?: (pluginId: string, enabled: boolean) => Promise<void> | void;
+  onRefreshMyScopes?: () => Promise<void> | void;
+  /** 课堂进行中时，切换个人开关需要二次确认。 */
+  classroomInProgress?: boolean;
 }
 
 export const CAPABILITY_INFO: Record<

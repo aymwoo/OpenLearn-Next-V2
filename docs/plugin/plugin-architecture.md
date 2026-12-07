@@ -4,7 +4,9 @@
 
 > **适用范围**：`@openlearn/plugin-sdk@3.8.0`
 
-OpenLearn V2 的插件系统为全栈、可伸缩、多租户隔离的微前端与 Worker 进程隔离架构。本文档详细解析插件宿主的物理结构、模块职责、沙箱机制、组件通信与服务代理模型。
+OpenLearn V2 的插件系统为全栈、可伸缩的微前端与 Worker 进程隔离架构。本文档详细解析插件宿主的物理结构、模块职责、沙箱机制、组件通信与服务代理模型。
+
+> **术语澄清（Issue IL0WSX）**：此前的「多租户隔离」措辞不准确。本平台采用**一校一实例 / 一库**的单租户模型（见 [ADR-001](../architecture/adr-001-tenant-and-db-abstraction.md)），插件表中的隔离指的是**进程层（Process/Worker）、DOM 层（opaque-origin iframe）、RPC 层（ServiceHost 守卫）与数据库层（SQL-Guard + 插件私有表前缀）的故障与权限隔离**，不是数据多租户（不存在 `school_id` 横切列）。教师个人启用偏好（`plugin_user_scopes`，迁移 094）是**用户偏好投影**，不构成租户维度。
 
 ---
 

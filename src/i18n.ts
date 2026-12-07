@@ -64,6 +64,14 @@ const baseTranslations: Record<Language, Record<string, string>> = {
     noClasses: '暂无班级',
     noStudents: '暂无学生',
     openInNewTab: '在新标签页打开',
+    // Issue IL0WSX：教师个人插件启用偏好
+    myPluginScopeTab: '我的插件',
+    myPluginScopeTitle: '我的插件（个人启用）',
+    myPluginScopeHint:
+      '这里的开关只影响你自己，不会影响其他教师或管理员。全局停用的插件无法在这里启用；个人开关不会绕过插件的能力与网络授权审批。',
+    pluginDisabledByAdmin: '管理员已停用（个人开关不可用）',
+    pluginScopeConfirmTitle: '确认切换插件启用状态？',
+    pluginScopeConfirmBody: '课堂正在进行中，切换插件可能导致已打开的插件面板失效。确定要继续吗？',
   },
   en: {
     // Phase 9: Extension Points & Plugin Migration
@@ -128,6 +136,14 @@ const baseTranslations: Record<Language, Record<string, string>> = {
     noClasses: 'No classes found',
     noStudents: 'No students found',
     openInNewTab: 'Open in new tab',
+    // Issue IL0WSX: personal plugin enablement
+    myPluginScopeTab: 'My Plugins',
+    myPluginScopeTitle: 'My Plugins (personal enablement)',
+    myPluginScopeHint:
+      'These switches affect only you — other teachers and administrators are unaffected. Plugins disabled globally cannot be enabled here; personal switches never bypass capability or network approvals.',
+    pluginDisabledByAdmin: 'Disabled by administrator (personal switch unavailable)',
+    pluginScopeConfirmTitle: 'Confirm plugin enablement change?',
+    pluginScopeConfirmBody: 'A class is in progress. Changing a plugin may close open plugin panels. Continue?',
   },
 };
 

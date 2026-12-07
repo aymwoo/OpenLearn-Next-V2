@@ -99,6 +99,8 @@ export interface ClassroomSliceParams {
     isolation_mode?: string;
     /** 历史字段：加载器代际（`esm` / `legacy`），不能当沙箱档用。 */
     execution_mode?: string;
+    /** Issue IL0WSX：全局 active AND 个人未停用；旧服务端缺失时回退 status。 */
+    effective?: boolean;
   }>;
 }
 
@@ -251,8 +253,10 @@ export function useClassroomSlice(params: ClassroomSliceParams) {
 
     const store = usePluginHostStore.getState();
 
-    // 1. Activate active plugins (re-activate when version changes after in-place update)
-    const activePluginsFromServer = plugins.filter((p) => p.status === 'active');
+    // 1. Activate effective plugins (Issue IL0WSX：个人停用只下线当前用户，不影响全局)
+    // 旧服务端不返回 effective，回退到 status 判定以保持前后端版本兼容。
+    const isEffective = (p: (typeof plugins)[number]) => p.effective ?? p.status === 'active';
+    const activePluginsFromServer = plugins.filter(isEffective);
     for (const plugin of activePluginsFromServer) {
       if (activatingPluginsRef.current.has(plugin.id)) {
         continue;
@@ -327,8 +331,8 @@ export function useClassroomSlice(params: ClassroomSliceParams) {
       }
     }
 
-    // 2. Deactivate deactivated plugins
-    const deactivatedPluginsFromServer = plugins.filter((p) => p.status !== 'active');
+    // 2. Deactivate plugins that are no longer effective for this user
+    const deactivatedPluginsFromServer = plugins.filter((p) => !isEffective(p));
     for (const plugin of deactivatedPluginsFromServer) {
       const localPlugin = store.activePlugins.find((p) => p.id === plugin.id);
       if (localPlugin && localPlugin.state === PluginState.ACTIVE) {

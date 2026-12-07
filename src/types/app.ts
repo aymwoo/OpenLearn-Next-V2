@@ -61,6 +61,12 @@ export type PluginType = {
    * 由服务端判定后下发 —— 前端不自行 semver，避免出现第二份判定实现。
    */
   platformCompat?: PlatformCompat | null;
+  /** Issue IL0WSX：全局状态（管理员唯一真相源）。 */
+  globalStatus?: string;
+  /** Issue IL0WSX：`null` = 无个人偏好行（继承全局）。 */
+  userEnabled?: boolean | null;
+  /** Issue IL0WSX：全局 active AND 个人未停用。 */
+  effective?: boolean;
 };
 
 export type VFSNode = {

@@ -50,6 +50,7 @@ import {
 // R-4：命令 handler 的 base64 Buffer → 临时 ZIP 文件（安装链路只持路径）
 import { removeTempZip, writeBufferToTempZip } from '../core/esm-loader/install-utils.js';
 import { recordSecurityAudit } from '../core/observability/audit-log.js';
+import { setUserPluginScope } from '../core/plugin-host/user-scope.js';
 // Issue #227：口令摘要统一走 bcrypt（与种子账号 / 名册入口同源）。
 import { hashPassword } from '../core/db/index.js';
 // IL00IP：课件元数据统一写入口（原始文件名 / 大小 / 上传者快照）。
@@ -1236,6 +1237,60 @@ export const BuiltinPlugin = {
           });
         }
         return { success: true, status: newStatus };
+      },
+    });
+
+    // 7.4. PLUGIN SET USER SCOPE HANDLER（Issue IL0WSX / F-0028）
+    // 教师个人启用偏好：只投影当前用户，不触碰全局生命周期 / 审批链。
+    // - isHighRisk:false，避免教师落入 pending_commands 人工审批；
+    // - exposeToAgent:false，不进 AI Agent 工具箱（D5 决策）；
+    // - userId 只从 command.actorId 解析，payload 里的任何 userId 一律忽略。
+    const setUserScopeCmdType = 'plugin.set_user_scope';
+    await actionRegistry.register({
+      id: 'core-plugin-set-user-scope',
+      commandType: setUserScopeCmdType,
+      description: '设置当前教师本人对某个插件的个人启用偏好（只影响自己，不改动全局与其它教师）。',
+      capabilityRequired: 'plugin:self_scope',
+      isHighRisk: false,
+      exposeToAgent: false,
+      inputSchema: {
+        type: 'OBJECT',
+        properties: {
+          pluginId: {
+            type: 'STRING',
+            description: '插件的数据库 UUID 或 manifest.id 别名，两者均可识别',
+          },
+          enabled: {
+            type: 'BOOLEAN',
+            description: 'true = 个人启用（仍受全局状态约束），false = 个人停用',
+          },
+        },
+        required: ['pluginId', 'enabled'],
+      },
+    });
+
+    await commandBus.registerHandler(setUserScopeCmdType, {
+      async execute(command) {
+        const payload = command.payload as { pluginId?: unknown; enabled?: unknown };
+        const userId = actorUserId(command.actorId);
+        if (!userId) throw new Error('plugin.set_user_scope requires a user actor');
+
+        const manifestIdOrUuid = String(payload?.pluginId ?? '').trim();
+        if (!manifestIdOrUuid) throw new Error('pluginId is required');
+        const pluginId = pluginHost.resolvePluginUuid(manifestIdOrUuid);
+        if (!pluginHost.getPluginManifest(pluginId)) throw new Error(`Plugin not found: ${manifestIdOrUuid}`);
+
+        const enabled = payload?.enabled === true;
+        setUserPluginScope(db, pluginId, userId, enabled, Date.now());
+
+        const manifest = pluginHost.getPluginManifest(pluginId) as { id?: string } | undefined;
+        recordSecurityAudit('plugin.user_scope_changed', {
+          actorId: command.actorId,
+          pluginId,
+          manifestId: manifest?.id ?? manifestIdOrUuid,
+          enabled,
+        });
+        return { success: true, pluginId, enabled };
       },
     });
 

@@ -14,6 +14,7 @@ import { PluginHostInstall } from './install.js';
 import { PluginState, normalizeExecutionMode, requiresIsolatedExecution } from './types.js';
 import { isSafePluginTablePrefix, pluginTablePrefix, listAllowedPluginTablePrefixes } from './plugin-tables.js';
 import { clearPublicRouteApprovals } from './public-routes.js';
+import { clearUserPluginScopes } from './user-scope.js';
 import { purgePluginSnapshots } from './update-snapshot.js';
 import {
   deleteOrphanDataRecord,
@@ -226,6 +227,15 @@ export abstract class PluginHostUninstall extends PluginHostInstall {
     let totalDropped = 0;
     let orphanRegistered = false;
     if (dataPolicy === 'purge') {
+      // Issue IL0WSX：个人启用偏好随插件数据一并清除；keep 策略下保留，
+      // 重装同 manifest.id 复用 plugin_id 时教师偏好自然恢复。
+      // 旧库 / 未跑迁移的测试库可能没有这张表，清理失败不影响卸载。
+      try {
+        clearUserPluginScopes(this.db, pluginId);
+      } catch {
+        /* plugin_user_scopes 不存在 */
+      }
+
       // 插件键空间总是可以删；manifestId 共享键空间仅在无其他持有者时删除
       this.db.prepare('DELETE FROM plugin_storage WHERE plugin_id = ?').run(pluginId);
       const sharedOwners = hasOtherDataOwners(this.db, manifestId, pluginId);

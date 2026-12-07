@@ -23,6 +23,7 @@ import type { CommunityPlugin } from './plugin-center/sub-views/community-format
 import { PluginDevPanel } from './plugin-center/sub-views/PluginDevPanel';
 import { PluginLogsPanel } from './plugin-center/sub-views/PluginLogsPanel';
 import { PluginDataPanel } from './plugin-center/sub-views/PluginDataPanel';
+import { PluginMyScopePanel } from './plugin-center/sub-views/PluginMyScopePanel';
 import { PluginUninstallDialog } from './PluginUninstallDialog';
 import { PluginSnapshotRollbackModal } from './PluginSnapshotRollbackModal';
 import { excludeSystemPlugins } from './plugin-center/utils/pluginCenterUtils';
@@ -71,6 +72,10 @@ export function PluginCenter({
   onZipUpload,
   onToggle,
   onDelete,
+  myScopes = [],
+  onSetMyScope,
+  onRefreshMyScopes,
+  classroomInProgress = false,
   orphanData = [],
   orphanDataLoading = false,
   fetchOrphanData,
@@ -382,6 +387,19 @@ export function PluginCenter({
                 {lang === 'zh' ? 'Openlearn Next 插件中心' : 'Openlearn Next App Store'}
               </h2>
               <div className="flex bg-gray-200/50 p-1 rounded-lg">
+                {isAdmin === false && (
+                  <button
+                    data-testid="plugin-center-tab-my-scope"
+                    onClick={() => setStoreTab('my-scope')}
+                    className={`px-4 py-1.5 text-sm font-medium rounded-md transition-colors flex items-center gap-1 cursor-pointer ${
+                      storeTab === 'my-scope'
+                        ? 'bg-white shadow text-indigo-600 font-bold'
+                        : 'text-gray-600 hover:text-gray-900'
+                    }`}
+                  >
+                    <Puzzle size={14} /> {lang === 'zh' ? '我的插件' : 'My Plugins'}
+                  </button>
+                )}
                 <button
                   onClick={() => setStoreTab('store')}
                   className={`px-4 py-1.5 text-sm font-medium rounded-md transition-colors flex items-center gap-1.5 cursor-pointer ${
@@ -513,7 +531,15 @@ export function PluginCenter({
             }}
           />
 
-          {storeTab === 'store' ? (
+          {storeTab === 'my-scope' && isAdmin === false ? (
+            <PluginMyScopePanel
+              lang={lang}
+              items={myScopes}
+              classroomInProgress={classroomInProgress}
+              onSetScope={(pluginId, enabled) => void onSetMyScope?.(pluginId, enabled)}
+              onRefresh={() => void onRefreshMyScopes?.()}
+            />
+          ) : storeTab === 'store' ? (
             <PluginStorePanel
               plugins={visiblePlugins}
               lang={lang}

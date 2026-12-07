@@ -31,6 +31,7 @@ import { parseRequiresEntry } from '../../packages/core/esm-loader/manifest-util
 import { IAuthSessionBridgeToken } from '../../packages/core/di/interfaces.js';
 import { runWithLessonViewer } from '../../packages/core/di/lesson-viewer.js';
 import { lessonViewerFromRequest } from '../services/lesson-viewer-http.js';
+import { checkPluginEffectiveForRequester, type ScopeRequester } from '../services/plugin-user-scope.js';
 
 /** 平台已有的保留管理动作路径（当只有单段子路径且完全匹配时放行给后续 Express 路由） */
 const RESERVED_ACTIONS = new Set([
@@ -353,6 +354,23 @@ export async function pluginApiGatewayMiddleware(req: Request, res: Response, ne
   if (requiresAuth && !auth.isAuthenticated) {
     res.status(401).json({ success: false, error: 'Authentication required' });
     return;
+  }
+
+  // 6.1.1 Issue IL0WSX：用户作用域守卫。
+  // 已认证且非管理员的教师若个人停用了该插件，其 REST 网关调用一律 403。
+  // 管理员批准的 public 路由（匿名）本就公开，不受影响；学生按 D2 本期不变。
+  // 网关未经过 requireAuth，req.session 不存在，故由 resolveAuthContext 构造 requester。
+  if (auth.isAuthenticated && auth.role !== 'administrator' && resolvedUuid) {
+    const requester: ScopeRequester = {
+      isAdmin: false,
+      isTeacher: auth.role === 'teacher',
+      userId: auth.userId,
+    };
+    const denial = checkPluginEffectiveForRequester(requester, resolvedUuid);
+    if (denial !== true) {
+      res.status(denial.status).json({ success: false, code: denial.code, error: denial.error });
+      return;
+    }
   }
 
   // 6.2 角色白名单守卫（RBAC）

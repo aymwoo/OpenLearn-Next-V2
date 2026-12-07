@@ -16,7 +16,15 @@ import { getActorId, requireAuth } from '../middleware/auth.js';
 import { runWithLessonViewer } from '../../packages/core/di/lesson-viewer.js';
 import { lessonViewerFromRequest } from '../services/lesson-viewer-http.js';
 import { requireScopedAuth } from '../middleware/data-scope.js';
-import { isAdministrator } from '../services/class-access.js';
+import { isAdministrator, isTeacher, type AccessSession } from '../services/class-access.js';
+import {
+  checkPluginEffectiveForRequest,
+  isPluginEffectiveForRequest,
+  projectPluginScope,
+  readUserScopeMapForRequest,
+  resolveOwningPluginId,
+  scopeRequesterFromRequest,
+} from '../services/plugin-user-scope.js';
 import { recordSecurityAudit } from '../../packages/core/observability/audit-log.js';
 import { sendSafeError } from '../utils/error-handler.js';
 import { resolvePluginGuidePath } from '../utils/docs-paths.js';
@@ -671,6 +679,81 @@ export function registerPluginsRoutes(ctx: ServerContext) {
     }
   });
 
+  // ── Issue IL0WSX：教师个人插件开关（只写自己那一份）─────────────────────
+  // 必须注册在 `GET /api/plugins/:id(*)` 之前，否则 /my-scopes 会被当成插件 id。
+  const requireMyScopeActor = (req: express.Request, res: express.Response): boolean => {
+    const session = (req as express.Request & { session?: AccessSession }).session;
+    if (isAdministrator(session) || isTeacher(session)) return true;
+    res.status(403).json({
+      success: false,
+      code: 'PLUGIN_SCOPE_FORBIDDEN',
+      error: 'Forbidden: only teachers and administrators can manage personal plugin scopes',
+    });
+    return false;
+  };
+
+  app.get('/api/plugins/my-scopes', requireScopedAuth('self'), (req, res) => {
+    if (!requireMyScopeActor(req, res)) return;
+    try {
+      const requester = scopeRequesterFromRequest(req);
+      const scopeMap = readUserScopeMapForRequest(req);
+      const list = kernelContainer.pluginLifecycleManager.listPlugins() as ReadonlyArray<{
+        id: string;
+        name?: string;
+        status?: string;
+        manifest?: string;
+      }>;
+      const plugins = list.map((plugin) => {
+        const manifestId = (() => {
+          try {
+            const parsed = typeof plugin.manifest === 'string' ? JSON.parse(plugin.manifest) : plugin.manifest;
+            return typeof parsed?.id === 'string' ? parsed.id : String(plugin.id);
+          } catch {
+            return String(plugin.id);
+          }
+        })();
+        const scope = projectPluginScope(requester, String(plugin.id), String(plugin.status ?? 'inactive'), scopeMap);
+        return {
+          id: String(plugin.id),
+          manifestId,
+          name: String(plugin.name ?? manifestId),
+          ...scope,
+        };
+      });
+      res.json({ success: true, plugins });
+    } catch (e: unknown) {
+      sendSafeError(res, e);
+    }
+  });
+
+  app.put('/api/plugins/:id(*)/my-scope', requireScopedAuth('self'), async (req, res) => {
+    if (!requireMyScopeActor(req, res)) return;
+    try {
+      if (typeof req.body?.enabled !== 'boolean') {
+        return res.status(400).json({
+          success: false,
+          code: 'INVALID_ENABLED',
+          error: 'Body must contain a boolean `enabled`',
+        });
+      }
+      // userId 只取会话：经 getActorId → command.actorId，handler 内忽略 payload.userId。
+      const rawId = decodeURIComponent(req.params.id);
+      const pluginId = kernelContainer.pluginHost.resolvePluginUuid(rawId);
+      if (!kernelContainer.pluginHost.getPluginManifest(pluginId)) {
+        return res.status(404).json({ success: false, code: 'PLUGIN_NOT_FOUND', error: `Plugin "${rawId}" not found` });
+      }
+      const cmd = await kernelContainer.commandBus.createCommand(
+        'plugin.set_user_scope',
+        { pluginId, enabled: req.body.enabled },
+        getActorId(req),
+      );
+      const result = await kernelContainer.commandBus.execute(cmd);
+      res.json({ success: true, ...(result as object) });
+    } catch (e: unknown) {
+      sendSafeError(res, e);
+    }
+  });
+
   // Plugin APIs
   // 列表响应额外补齐 `capabilitiesProposed`（string[]）：内核 PluginInfo 只暴露
   // manifest 原文，前端 plugin-host 需要这个扁平字段把能力声明送进 Worker 模式的
@@ -678,12 +761,18 @@ export function registerPluginsRoutes(ctx: ServerContext) {
   // 空数组（只读）。这里是纯展示层补字段，不改变内核的授权判定。
   app.get('/api/plugins', requireScopedAuth('authenticated'), (req, res) => {
     const list = kernelContainer.pluginLifecycleManager.listPlugins() as ReadonlyArray<Record<string, any>>;
+    // Issue IL0WSX：一次索引查询取出当前教师的全部偏好，逐条投影。
+    // 管理员（D3）与学生（D2）不读个人偏好，行为与升级前一致。
+    const requester = scopeRequesterFromRequest(req);
+    const scopeMap = readUserScopeMapForRequest(req);
     res.json(
       list.map((plugin) => {
         // Issue IL0HAI：附带平台版本适配结论（前端按 reason 本地化，不自行 semver）。
         const platformCompat = platformCompatOf(plugin.manifest);
+        const scope = projectPluginScope(requester, String(plugin.id), String(plugin.status ?? 'inactive'), scopeMap);
+        const withScope = { ...plugin, ...scope, platformCompat };
         if (Array.isArray(plugin.capabilitiesProposed)) {
-          return { ...plugin, platformCompat };
+          return withScope;
         }
         let caps: string[] = [];
         try {
@@ -694,7 +783,7 @@ export function registerPluginsRoutes(ctx: ServerContext) {
         } catch {
           // manifest 解析失败 —— 回退为空数组（前端按只读处理）
         }
-        return { ...plugin, capabilitiesProposed: caps, platformCompat };
+        return { ...withScope, capabilitiesProposed: caps };
       }),
     );
   });
@@ -1432,6 +1521,12 @@ export function registerPluginsRoutes(ctx: ServerContext) {
   app.get('/api/plugins/:id(*)/contributions', requireScopedAuth('authenticated'), (req, res) => {
     try {
       const rawId = decodeURIComponent(req.params.id);
+      // Issue IL0WSX：个人停用的插件对当前教师不暴露任何 UI 贡献。
+      // 学生（D2）与管理员（D3）仍按全局状态，行为不变。
+      const pluginId = kernelContainer.pluginHost.resolvePluginUuid(rawId);
+      if (!isPluginEffectiveForRequest(req, pluginId)) {
+        return res.json({ success: true, result: [] });
+      }
       const summary = kernelContainer.pluginHost.listContributions(rawId);
       res.json({ success: true, result: summary });
     } catch (e: any) {
@@ -2178,6 +2273,16 @@ export function registerPluginsRoutes(ctx: ServerContext) {
         });
       }
 
+      // Issue IL0WSX：能确定插件归属的命令必须按会话身份校验个人作用域。
+      // 内核命令（无法归属）保持现状，避免打断核心功能。
+      const owningPluginId = resolveOwningPluginId(resolvedType);
+      if (owningPluginId) {
+        const denial = checkPluginEffectiveForRequest(req, owningPluginId);
+        if (denial !== true) {
+          return res.status(denial.status).json({ success: false, code: denial.code, error: denial.error });
+        }
+      }
+
       const cmd = await kernelContainer.commandBus.createCommand(resolvedType, payload ?? {}, getActorId(req));
       const viewer = lessonViewerFromRequest(req);
       const result = viewer
@@ -2206,6 +2311,12 @@ export function registerPluginsRoutes(ctx: ServerContext) {
         return res
           .status(404)
           .json({ success: false, code: 'PLUGIN_NOT_FOUND', error: `Plugin "${targetId}" not found` });
+      }
+
+      // Issue IL0WSX：沙箱命令必须按当前会话身份校验该插件的个人作用域。
+      const denial = checkPluginEffectiveForRequest(req, pluginId);
+      if (denial !== true) {
+        return res.status(denial.status).json({ success: false, code: denial.code, error: denial.error });
       }
 
       const manifestId = manifest.id;

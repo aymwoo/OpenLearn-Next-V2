@@ -35,6 +35,22 @@ PluginHttpRouter.handle(req)                            ← packages/core/plugin
 （`/health`），宿主已经带了命名空间；前端调用时才写全路径 `/api/plugins/<manifest.id>/health`。
 ```
 
+### 网关与「个人启用偏好」的关系（Issue IL0WSX）
+
+教师可对全局已启用的插件做个人停用（`plugin_user_scopes`，迁移 094；缺行 = 继承全局）。
+宿主网关在身份提取之后、manifest RBAC 之前插入**用户作用域守卫**：已认证且非管理员的会话
+若个人停用了目标插件，REST 调用返回 `403 { code: 'PLUGIN_NOT_ENABLED_FOR_USER' }`。
+管理员批准的匿名 public 路由不受影响；管理员恒等于全局；学生本期仍按全局状态生效。
+
+新增的两个自助端点（仅教师 / 管理员，userId 只取会话）：
+
+| 方法  | 路径                           | 说明                                                                            |
+| :---- | :----------------------------- | :------------------------------------------------------------------------------ |
+| `GET` | `/api/plugins/my-scopes`       | 返回全局已安装插件的 `globalStatus` / `userEnabled`（`null`=继承）/ `effective` |
+| `PUT` | `/api/plugins/:id(*)/my-scope` | body `{ "enabled": boolean }`，只写当前会话用户那一份；`userId` 字段被忽略      |
+
+`GET /api/plugins` 的每条记录也附带 `globalStatus` / `userEnabled` / `effective`，原有 `status` 字段语义保持不变（前后端版本兼容）。
+
 ---
 
 ## 2. `IPluginHttpRouter` 完整接口

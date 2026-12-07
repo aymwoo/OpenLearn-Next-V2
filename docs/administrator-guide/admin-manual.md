@@ -96,6 +96,7 @@
 | 用户 CRUD                       |      ✅       |     ❌     |      ❌      |
 | AI Provider 增删改              |      ✅       | ❌（只读） |      ❌      |
 | 插件安装 / 卸载 / 启停 / 改配置 |      ✅       |     ❌     |      ❌      |
+| 插件个人启用开关（只影响自己）  |      ✅       |     ✅     |      ❌      |
 | 班级 / 学生 CRUD                |      ✅       |     ✅     |      ❌      |
 | 课件成绩录入                    |      ✅       |     ✅     |      ❌      |
 | 学生自身数据                    |      ✅       |     ✅     | ✅（仅自己） |
@@ -195,6 +196,10 @@
 | POST   | `/api/plugins/:id/toggle`              | `requireAuth('administrator')` | 启用 / 停用                                     |
 | DELETE | `/api/plugins/:id`                     | `requireAuth('administrator')` | 卸载（`plugin.uninstall`）                      |
 | POST   | `/api/plugins/execute-command`         | `requireAuth()`                | 执行插件注册的命名命令                          |
+| GET    | `/api/plugins/my-scopes`               | `requireScopedAuth('self')`    | 教师 / 管理员读取个人插件启用偏好（学生 403）   |
+| PUT    | `/api/plugins/:id/my-scope`            | `requireScopedAuth('self')`    | 教师 / 管理员切换自己的插件开关（学生 403）     |
+
+> 个人开关（Issue IL0WSX）只投影当前用户，不改动 `plugins.status`、不触发 activate/deactivate，也不绕过能力 / 网络 / 公开路由审批。全局停用的插件无法被个人启用。管理员恒等于全局状态。`GET /api/plugins` 额外返回 `globalStatus` / `userEnabled` / `effective`，原 `status` 字段语义不变。
 
 ### 4.2 ZIP 上传的请求头约定
 
