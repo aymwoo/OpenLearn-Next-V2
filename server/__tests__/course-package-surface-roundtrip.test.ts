@@ -71,4 +71,38 @@ describe('课程包 v2 Surface 往返', () => {
       source: { kind: 'courseware', id: 'cw-pkg-1' },
     });
   });
+
+  it('学案活动的环节归属随课程包导出/导入往返（IL14JX）', async () => {
+    const suffix = randomUUID().slice(0, 8);
+    const lessonId = `lesson-pkg-seg-${suffix}`;
+    db.prepare(
+      'INSERT INTO lessons (id, title, content, creator_id, created_at, updated_at, timeline, delivery_mode) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    ).run(
+      lessonId,
+      '归属往返测试',
+      '正文',
+      'teacher-pkg',
+      now,
+      now,
+      JSON.stringify([
+        { id: 'seg-a', title: '导学', type: 'xuean:preview' },
+        { id: 'seg-b', title: '练习', type: 'xuean:drill' },
+      ]),
+      'xuean',
+    );
+    db.prepare(
+      'INSERT INTO lesson_activities (id, lesson_id, order_index, type, title, segment_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    ).run(`act-seg-${suffix}`, lessonId, 0, 'reading', '导学活动', 'seg-a', now, now);
+
+    const exported = await exportLessonAsCoursePackage(lessonId, { db });
+    const activity = exported.package.lesson.activities.find((a) => a.title === '导学活动');
+    const exportedIds = exported.package.lesson.timeline.map((segment) => segment.id);
+    expect(activity?.segmentId).toBeTruthy();
+    expect(exportedIds).toContain(activity!.segmentId);
+
+    const imported = await importCoursePackage(exported.package, { creatorId: 'teacher-pkg', db });
+    const row = db.prepare('SELECT segment_id FROM lesson_activities WHERE lesson_id = ?').get(imported.lessonId) as
+      { segment_id: string | null } | undefined;
+    expect(row?.segment_id).toBe(activity!.segmentId);
+  });
 });

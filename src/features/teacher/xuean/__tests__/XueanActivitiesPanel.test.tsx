@@ -8,7 +8,13 @@ import { XueanActivitiesPanel } from '../XueanActivitiesPanel';
 const assessmentList = vi.hoisted(() => vi.fn());
 
 vi.mock('../../../../context/AppDataContext', () => ({
-  useOptionalAppData: () => ({ selectedLesson: 'lesson-1' }),
+  useOptionalAppData: () => ({
+    selectedLesson: 'lesson-1',
+    timelineSegments: [
+      { id: 'seg-1', title: '导学' },
+      { id: 'seg-2', title: '练习' },
+    ],
+  }),
 }));
 
 vi.mock('../../../assessment/api', () => ({
@@ -131,8 +137,9 @@ describe('XueanActivitiesPanel', () => {
     expect(await screen.findByRole('option', { name: '高一(1)班' })).toBeTruthy();
 
     fireEvent.change(screen.getByPlaceholderText('例如：阅读第 3 章'), { target: { value: '随堂测' } });
-    fireEvent.change(screen.getAllByRole('combobox')[1], { target: { value: 'a1' } });
-    fireEvent.change(screen.getAllByRole('combobox')[2], { target: { value: 'class-1' } });
+    // combobox 顺序：活动类型(0) / 归属环节(1) / 试卷(2) / 班级(3)
+    fireEvent.change(screen.getAllByRole('combobox')[2], { target: { value: 'a1' } });
+    fireEvent.change(screen.getAllByRole('combobox')[3], { target: { value: 'class-1' } });
     fireEvent.click(screen.getByRole('button', { name: '保存' }));
 
     await waitFor(() => expect(state.assessmentBodies).toHaveLength(1));
@@ -142,6 +149,7 @@ describe('XueanActivitiesPanel', () => {
       title: '随堂测',
       required: true,
       visible: true,
+      segmentId: null,
     });
   });
 
@@ -159,6 +167,25 @@ describe('XueanActivitiesPanel', () => {
       type: 'reading',
       title: '阅读第一章',
       config: { content: '第一章正文' },
+    });
+  });
+
+  it('新增活动时可显式指派教学环节', async () => {
+    render(<XueanActivitiesPanel />);
+    await screen.findByText('还没有活动');
+
+    fireEvent.click(screen.getByRole('button', { name: '+ 新增活动' }));
+    fireEvent.change(screen.getByPlaceholderText('例如：阅读第 3 章'), { target: { value: '导学材料' } });
+    fireEvent.change(screen.getByRole('combobox', { name: '归属教学环节（可选）' }), {
+      target: { value: 'seg-2' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '保存' }));
+
+    await waitFor(() => expect(state.createBodies).toHaveLength(1));
+    expect(state.createBodies[0]).toMatchObject({
+      type: 'reading',
+      title: '导学材料',
+      segmentId: 'seg-2',
     });
   });
 

@@ -871,4 +871,61 @@ describe('学案式课时包路由 (IKVO15 · P0)', () => {
       }
     });
   });
+
+  describe('活动归属教学环节 (IL14JX)', () => {
+    beforeAll(() => {
+      db.prepare('UPDATE lessons SET timeline = ? WHERE id = ?').run(
+        JSON.stringify([
+          { id: 'seg-preview', title: '预习', type: 'xuean:preview' },
+          { id: 'seg-drill', title: '练习', type: 'xuean:drill' },
+        ]),
+        lessonId,
+      );
+    });
+
+    it('新增活动接受属于本课时 timeline 的 segmentId', async () => {
+      const res = await fetchJson(`${baseUrl}/api/lessons/${lessonId}/activities`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...teacherCookie },
+        body: JSON.stringify({ type: 'reading', title: '归属预习的活动', segmentId: 'seg-preview' }),
+      });
+      expect(res.status).toBe(201);
+      expect(res.body.segment_id).toBe('seg-preview');
+    });
+
+    it('拒绝不属于本课时 timeline 的 segmentId', async () => {
+      const res = await fetchJson(`${baseUrl}/api/lessons/${lessonId}/activities`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...teacherCookie },
+        body: JSON.stringify({ type: 'reading', title: '非法归属', segmentId: 'seg-not-exist' }),
+      });
+      expect(res.status).toBe(400);
+    });
+
+    it('更新活动可改写归属，未传 segmentId 时保留原归属', async () => {
+      const created = await fetchJson<{ id: string }>(`${baseUrl}/api/lessons/${lessonId}/activities`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...teacherCookie },
+        body: JSON.stringify({ type: 'quiz', title: '归属练习', segmentId: 'seg-drill' }),
+      });
+      expect(created.status).toBe(201);
+      const id = created.body.id;
+
+      const kept = await fetchJson(`${baseUrl}/api/lesson-activities/${id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', ...teacherCookie },
+        body: JSON.stringify({ title: '改名但保留归属' }),
+      });
+      expect(kept.status).toBe(200);
+      expect(kept.body.segment_id).toBe('seg-drill');
+
+      const moved = await fetchJson(`${baseUrl}/api/lesson-activities/${id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', ...teacherCookie },
+        body: JSON.stringify({ segmentId: 'seg-preview' }),
+      });
+      expect(moved.status).toBe(200);
+      expect(moved.body.segment_id).toBe('seg-preview');
+    });
+  });
 });

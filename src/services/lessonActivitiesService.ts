@@ -63,6 +63,8 @@ export async function bindAssessmentActivity(
     title?: string;
     required?: boolean;
     visible?: boolean;
+    /** Issue IL14JX：显式归属的教学环节 id；null = 交给 type 规则推断。 */
+    segmentId?: string | null;
   },
 ) {
   const res = await fetch(`/api/lessons/${lessonId}/activities/assessment`, {

@@ -266,13 +266,15 @@ function resolvePackageActivities(pkg: CoursePackage): CoursePackageActivity[] {
   const content = (pkg.lesson.content ?? '').trim();
   return pkg.lesson.timeline.map((segment) => {
     const type = xueanActivityTypeForSegment(segment.type);
+    // 环节即活动：自动生成的活动直接显式归属到来源环节，导入后进度表按环节归类。
+    const segmentId = segment.id;
     if (type === 'reading' && content) {
-      return { type, title: segment.title, config: { content } };
+      return { type, title: segment.title, segmentId, config: { content } };
     }
     if (type === 'submission') {
-      return { type, title: segment.title, config: { acceptText: true, acceptLink: true } };
+      return { type, title: segment.title, segmentId, config: { acceptText: true, acceptLink: true } };
     }
-    return { type, title: segment.title };
+    return { type, title: segment.title, segmentId };
   });
 }
 
@@ -395,9 +397,9 @@ export async function importCoursePackage(
   );
   const insertActivity = db.prepare(
     'INSERT INTO lesson_activities ' +
-      '(id, lesson_id, order_index, type, title, config_json, required, visible, peer_review, ' +
+      '(id, lesson_id, order_index, type, title, config_json, segment_id, required, visible, peer_review, ' +
       'group_mode, submission_type, rubric_json, release_at, due_at, created_at, updated_at) ' +
-      'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
   );
   const insertBlock = db.prepare(
     'INSERT INTO lesson_activity_blocks (id, lesson_id, block_type, order_index, content_json, created_at, updated_at) ' +
@@ -514,6 +516,7 @@ export async function importCoursePackage(
           activity.type,
           activity.title,
           activity.config === undefined ? null : JSON.stringify(activity.config),
+          activity.segmentId ?? null,
           activity.required === false ? 0 : 1,
           activity.visible === false ? 0 : 1,
           activity.peerReview ? 1 : 0,

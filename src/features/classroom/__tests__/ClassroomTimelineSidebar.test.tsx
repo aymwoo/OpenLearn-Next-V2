@@ -1,6 +1,6 @@
 import React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, fireEvent, cleanup } from '@testing-library/react';
+import { render, screen, fireEvent, cleanup, within } from '@testing-library/react';
 import { ClassroomTimelineSidebar, stripHtml, type TimelineSegmentItem } from '../ClassroomTimelineSidebar';
 import type { WhiteboardPageItem } from '../../whiteboard/InteractiveWhiteboard';
 import type { StudentProgressType } from '../../../types/app';
@@ -253,29 +253,64 @@ describe('ClassroomTimelineSidebar', () => {
     expect(actionSlots).toHaveLength(2);
   });
 
-  it('非当前学案环节只提示进入后可查看，不重复列出课时活动', async () => {
+  it('学案环节按显式归属与类型规则归类，切换环节时大纲随环节变化', async () => {
     setModePacksEnabledForTests(true);
     mockGetLessonActivities.mockResolvedValue({
       ok: true,
-      data: [{ id: 'a1', title: '阅读材料', type: 'reading', order_index: 0 }],
+      data: [
+        { id: 'a1', title: '阅读材料', type: 'reading', segment_id: 'seg-preview' },
+        { id: 'a2', title: '随堂测验', type: 'quiz', segment_id: 'seg-drill' },
+        { id: 'a3', title: '课堂讨论', type: 'discussion' },
+      ],
     });
     const xueanSegments: TimelineSegmentItem[] = [
-      { id: 'seg-x', title: '研读环节', type: 'xuean' },
-      { id: 'seg-y', title: '练习环节', type: 'xuean' },
+      { id: 'seg-preview', title: '预习', type: 'xuean:preview' },
+      { id: 'seg-study', title: '研读', type: 'xuean' },
+      { id: 'seg-drill', title: '练习', type: 'xuean:drill' },
     ];
 
     render(
       <ClassroomTimelineSidebar
         {...defaultProps}
         timelineSegments={xueanSegments}
-        activeSegmentId="seg-y"
-        expandedSegmentMap={{ 'seg-x': true, 'seg-y': false }}
+        activeSegmentId="seg-preview"
+        expandedSegmentMap={{ 'seg-preview': true, 'seg-study': true, 'seg-drill': true }}
         getPagesForSegment={() => []}
       />,
     );
 
-    expect(await screen.findByText(/进入本环节后可查看课时活动大纲/)).toBeTruthy();
-    expect(screen.queryByText('阅读材料')).toBeNull();
+    await screen.findByText('课堂讨论');
+    const pane = (id: string) =>
+      screen.getAllByTestId('mode-pack-outline-xuean').find((el) => el.getAttribute('data-segment-id') === id)!;
+
+    expect(within(pane('seg-preview')).getByText('阅读材料')).toBeTruthy();
+    expect(within(pane('seg-preview')).queryByText('随堂测验')).toBeNull();
+    expect(within(pane('seg-study')).getByText('课堂讨论')).toBeTruthy();
+    expect(within(pane('seg-drill')).getByText('随堂测验')).toBeTruthy();
+    expect(screen.queryByTestId('xuean-unassigned-activities')).toBeNull();
+  });
+
+  it('无法归类到环节的学案活动在「未归属」兜底区展示', async () => {
+    setModePacksEnabledForTests(true);
+    mockGetLessonActivities.mockResolvedValue({
+      ok: true,
+      data: [{ id: 'a9', title: '插件活动', type: 'prov_openai:essay' }],
+    });
+    const xueanSegments: TimelineSegmentItem[] = [{ id: 'seg-x', title: '研读', type: 'xuean' }];
+
+    render(
+      <ClassroomTimelineSidebar
+        {...defaultProps}
+        timelineSegments={xueanSegments}
+        activeSegmentId="seg-x"
+        expandedSegmentMap={{ 'seg-x': true }}
+        getPagesForSegment={() => []}
+      />,
+    );
+
+    const fallback = await screen.findByTestId('xuean-unassigned-activities');
+    expect(within(fallback).getByText('插件活动')).toBeTruthy();
+    expect(screen.queryAllByTestId('outline-xuean-activity-row')).toHaveLength(1);
   });
 
   describe('stripHtml 工具函数', () => {

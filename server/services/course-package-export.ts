@@ -106,6 +106,7 @@ interface LessonRow {
 interface ActivityRow {
   type: string;
   title: string;
+  segment_id: string | null;
   config_json: string | null;
   required: number;
   visible: number;
@@ -197,13 +198,14 @@ export async function exportLessonAsCoursePackage(
 
   const rawTimeline = safeJsonParse(lesson.timeline);
   const { timeline, idRemap } = normalizeTimeline(rawTimeline);
+  const validSegmentIds = new Set(timeline.map((segment) => segment.id));
 
   const deliveryMode = resolveLessonModePackDeliveryMode(lesson.mode_pack_id, lesson.delivery_mode);
 
   // 学案活动 / 首页块：白板课通常为空，导出时按空数组省略即可（schema 默认 []）。
   const activityRows = db
     .prepare(
-      `SELECT type, title, config_json, required, visible, peer_review, group_mode,
+      `SELECT type, title, segment_id, config_json, required, visible, peer_review, group_mode,
               submission_type, rubric_json, release_at, due_at
          FROM lesson_activities WHERE lesson_id = ? ORDER BY order_index ASC, created_at ASC`,
     )
@@ -214,6 +216,11 @@ export async function exportLessonAsCoursePackage(
 
   const activities: CoursePackageActivity[] = activityRows.map((row) => {
     const activity: CoursePackageActivity = { type: row.type, title: row.title };
+    // 与白板元素同口径：环节 id 可能被规范化重命名，跟随 idRemap 并丢弃失效引用。
+    if (row.segment_id) {
+      const segmentId = idRemap.get(row.segment_id) ?? row.segment_id;
+      if (validSegmentIds.has(segmentId)) activity.segmentId = segmentId;
+    }
     const config = safeJsonParse(row.config_json);
     if (config && typeof config === 'object' && !Array.isArray(config)) {
       activity.config = config as Record<string, unknown>;
@@ -398,7 +405,6 @@ export async function exportLessonAsCoursePackage(
 
   // ── 4. 把引用替换为占位符 ──────────────────────────────────────────────────
   const content = replaceUploadReferences(lesson.content ?? '', placeholderByRefKey) as string;
-  const validSegmentIds = new Set(timeline.map((segment) => segment.id));
   const resolvedElements = elements.map((element) => {
     const { segmentId: rawSegmentId, ...rest } = element;
     // 环节 id 可能被规范化重命名；指向不存在环节的元素会挂到任何环节都不可见，
