@@ -9,6 +9,8 @@ import { useLessonWhiteboardWrites } from '../features/whiteboard/hooks/useLesso
 import { StartStudentPresentationModal } from '../features/classroom/presentation/StartStudentPresentationModal';
 import { useStudentPresentationControl } from '../features/classroom/presentation/useStudentPresentationControl';
 import { extensionCoversSegmentType, normalizeSegmentType } from '../../packages/core/plugin-host/mode-pack';
+import { xueanActivityTypeOfSegment } from '../../packages/core/plugin-host/course-delivery-mode';
+import { classroomActivityCursorStore, useActivityCursor } from '../store/classroomActivityCursorStore';
 import { useOptionalPluginHost } from '../plugin-host/plugin-host-context';
 import {
   isModePacksEnabled,
@@ -56,6 +58,17 @@ import { ClassroomCountdownWidget } from '../features/classroom/ClassroomCountdo
 import { createLiveTimeRemainingHandler } from '../features/classroom/liveTimeRemaining';
 import { useLiveClassroomMacroEngine } from '../features/classroom/hooks/useLiveClassroomMacroEngine';
 import { resolveSegmentStepIndex } from '../features/classroom/mode-pack/segment-navigation';
+
+/**
+ * 结束 / 归档课堂时统一清理「课堂级」本地状态。
+ *
+ * 学案活动指针（IL153V）与开课计时同属一次课堂的生命周期：只在 `endLiveClassSession`
+ * 各处补一句 reset 容易漏掉新增的结束路径，故收敛成一个入口。
+ */
+function endLiveClassroomLocalState(): void {
+  liveClassStore.getState().endLiveClassSession();
+  classroomActivityCursorStore.getState().reset();
+}
 export { FINISHED_STATUSES, IN_PROGRESS_STATUSES };
 
 /**
@@ -469,11 +482,16 @@ export function LiveClassroomView({
   // classLockMode 在无锁定学生时默认返回 'full'，必须与 isClassLocked 做与运算。
   const broadcastFillToStudents = isClassLocked && classLockMode === 'full';
 
+  // 学案活动指针（IL153V）：与 activeSegmentId 同属「教学光标」，由老师操作写入 store，
+  // 这里读出来同时喂给同步广播（防抖落库）、flow 快照与学案工作区。
+  const activeActivityId = useActivityCursor(selectedLesson);
+
   const { syncChannelRef, isStudentWindowOpen, handleOpenStudentWindow, handleSyncShowcaseDiffToClass } =
     useLiveClassroomSyncBroadcast({
       selectedLesson,
       liveClassSelectedClassId,
       activeSegmentId,
+      activeActivityId,
       middleTab,
       isClassLocked,
       liveClassIsActive,
@@ -834,7 +852,7 @@ export function LiveClassroomView({
     setEntryDecisionReady(true);
     setClassroomStage('PRE_CLASS_READY');
     setHasActiveSession(false);
-    liveClassStore.getState().endLiveClassSession();
+    endLiveClassroomLocalState();
     setShowSessionManager(false);
     setShowEntryPortal(true);
   };
@@ -883,6 +901,7 @@ export function LiveClassroomView({
       classId: liveClassSelectedClassId,
       stage: classroomStage,
       activeSegmentId,
+      activeActivityId,
       segments: timelineSegments,
       students,
       onlineStudentIds,
@@ -895,6 +914,25 @@ export function LiveClassroomView({
       // 复用左栏「广播环节」的完整副作用链：计时重置、跳首页、切 tab、feed/Toast
       // 以及 view-state 持久化 + 全班广播。只改本地指针会让学生端不同步。
       if (target) handleStartSegment(target);
+    },
+    setActiveActivity: (activity: { id: string; type?: string | null }) => {
+      if (!activity?.id || !selectedLesson) return;
+      // 活动与环节按类型一一对应（预习→阅读 / 研读→作品 / 练习→测验）：
+      // 跳到另一个类型的活动时先切环节，复用左栏广播的完整副作用链；
+      // 同一类型优先留在当前环节，不做无谓的环节跳转。
+      const type = typeof activity.type === 'string' ? activity.type : null;
+      const candidates = type
+        ? timelineSegments.filter((s) => xueanActivityTypeOfSegment((s as { type?: string }).type) === type)
+        : [];
+      const targetSegment = candidates.find((s) => s.id === activeSegmentId) ?? candidates[0] ?? null;
+      if (targetSegment && targetSegment.id !== activeSegmentId) handleStartSegment(targetSegment);
+      // 先落本地（store 是全班指针的镜像），再广播：服务端落库后其它端跟随。
+      classroomActivityCursorStore.getState().setCursor(selectedLesson, activity.id);
+      socketRef?.current?.emit('teacher-broadcast-activity', {
+        lessonId: selectedLesson,
+        activityId: activity.id,
+        activeSegmentId: targetSegment?.id ?? activeSegmentId ?? null,
+      });
     },
     advanceStage: (stage: string) => void handleStageChange(stage),
     sendMessage: async (input: {
@@ -1006,7 +1044,7 @@ export function LiveClassroomView({
         setClassroomStage(payload.stage);
         if (payload.stage === 'ARCHIVED_REPORT') {
           // 归档即结束：倒计时残留值一并归零，否则全局悬浮胶囊会一直显示「正在授课」。
-          liveClassStore.getState().endLiveClassSession();
+          endLiveClassroomLocalState();
         }
       }
     };
@@ -1015,7 +1053,7 @@ export function LiveClassroomView({
       viewingSpecificReportRef.current = null;
       setReportSessionId(null);
       setClassroomStage('PRE_CLASS_READY');
-      liveClassStore.getState().endLiveClassSession();
+      endLiveClassroomLocalState();
       setSessionStartedAt(null);
     };
     let detach: (() => void) | null = null;
@@ -1226,7 +1264,7 @@ export function LiveClassroomView({
             viewingSpecificReportRef.current = session.id;
             setReportSessionId(session.id);
             setClassroomStage('ARCHIVED_REPORT');
-            liveClassStore.getState().endLiveClassSession();
+            endLiveClassroomLocalState();
           }
         }}
         onSessionDeleted={(session: ClassroomSessionItem) => {
@@ -1234,7 +1272,7 @@ export function LiveClassroomView({
             viewingSpecificReportRef.current = null;
             setReportSessionId(null);
             setClassroomStage('PRE_CLASS_READY');
-            liveClassStore.getState().endLiveClassSession();
+            endLiveClassroomLocalState();
             setSessionStartedAt(null);
             userReturnedToPortalRef.current = true;
             enteredClassroomRef.current = false;
@@ -1310,7 +1348,7 @@ export function LiveClassroomView({
           onReopenSession={reopenFromHome}
           onSessionArchived={(session: ClassroomSessionItem) => {
             if (session.lessonId === selectedLesson) {
-              liveClassStore.getState().endLiveClassSession();
+              endLiveClassroomLocalState();
               if (readRememberedActiveLesson() === session.lessonId) rememberActiveLesson(null);
             }
           }}
@@ -1319,7 +1357,7 @@ export function LiveClassroomView({
               viewingSpecificReportRef.current = null;
               setReportSessionId(null);
               setClassroomStage('PRE_CLASS_READY');
-              liveClassStore.getState().endLiveClassSession();
+              endLiveClassroomLocalState();
               setSessionStartedAt(null);
               rememberActiveLesson(null);
             }

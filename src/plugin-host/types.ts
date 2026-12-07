@@ -1618,6 +1618,8 @@ export interface ClassroomFlowSnapshot {
   classId: string | null;
   stage: string;
   activeSegmentId: string | null;
+  /** 当前学案活动指针（教师指定 / 学生跟随），与 activeSegmentId 同属「教学光标」。 */
+  activeActivityId: string | null;
   segments: Array<{ id: string; title?: string; type?: string; [key: string]: unknown }>;
   students: Array<{ id: string; name?: string; [key: string]: unknown }>;
   onlineStudentIds: string[];
@@ -1631,6 +1633,13 @@ export interface ClassroomFlowController {
   setActiveSegment(segmentId: string): void;
   /** 相对推进到上/下一个教学环节（delta = -1 / +1，边界处安全空操作） */
   stepSegment(delta: number): void;
+  /**
+   * 指向某个学案活动：定位教学光标、必要时切到承载该活动的环节，并广播全班。
+   *
+   * `type` 用于跨环节定位（活动类型 → 环节类型）；缺省时只移动活动指针。
+   * 未发布 / 不属于本课的活动由宿主与服务端拒绝，不会把学生带进空活动。
+   */
+  setActiveActivity(activity: { id: string; type?: string | null }): void;
   /** 切换课堂阶段（课前/课中/课后） */
   advanceStage(stage: string): void;
   /** 发送通讯协议可靠消息（走 classroom.sendMessage 命令） */

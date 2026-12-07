@@ -14,6 +14,7 @@ import { appStore } from '../store/appStore';
 import { whiteboardEventSlot } from '../features/whiteboard/events';
 import { errorStore } from '../store/errorStore';
 import { presentationStore, type StudentPresentationChangedPayload } from '../store/presentationStore';
+import { classroomActivityCursorStore } from '../store/classroomActivityCursorStore';
 import { EVALUATION_CONFIGS, type EvaluationRating } from '../features/whiteboard/services/fair-picker-engine';
 import type { Lesson, StudentType } from '../types/app';
 import type { StackDirection } from '../features/whiteboard/utils/auto-tiling';
@@ -271,6 +272,21 @@ export function useClassroomSocket(options: UseClassroomSocketOptions) {
     socket.on('student-active-segment-changed', (data: any) => {
       const { activeSegmentId } = data;
       setActiveSegmentId(activeSegmentId);
+    });
+
+    // IL153V：教师指定学案活动。活动指针只决定「看哪个活动」，
+    // 不授予学生推进权限；同一事件可能同时带来环节变更（跨环节跳转），
+    // 与 student-active-segment-changed 一样以服务端指针为准，内容仍由门禁再判。
+    socket.on('student-active-activity-changed', (data: any) => {
+      const lessonId = typeof data?.lessonId === 'string' ? data.lessonId : null;
+      if (!lessonId) return;
+      const targetSegmentId = typeof data?.activeSegmentId === 'string' ? data.activeSegmentId : null;
+      if (targetSegmentId && targetSegmentId !== activeSegmentIdRef.current) {
+        setActiveSegmentId(targetSegmentId);
+      }
+      if (typeof data?.activeActivityId === 'string' && data.activeActivityId) {
+        classroomActivityCursorStore.getState().setCursor(lessonId, data.activeActivityId);
+      }
     });
 
     socket.on('segment-gate-changed', (data: any) => {

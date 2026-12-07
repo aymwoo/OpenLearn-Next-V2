@@ -304,19 +304,34 @@ interface ClassroomFlowController {
     classId;
     stage;
     activeSegmentId;
+    /** 全班当前学案活动（教师指定 / 学生跟随）；未指定时为 null。 */
+    activeActivityId;
     segments;
     students;
     onlineStudentIds;
     attempts;
   };
   setActiveSegment(id: string): void; // 走宿主持久化 + socket 广播
+  /** 上/下一个教学环节：复用 setActiveSegment 的完整副作用链，边界处安全空操作。 */
+  stepSegment(delta: number): void;
+  /** 指向某个学案活动：必要时先切到承载它的环节，再落库活动指针并广播全班。 */
+  setActiveActivity(activity: { id: string; type?: string | null }): void;
   advanceStage(stage: string): void; // 服务端守卫裁决
   sendMessage(input): Promise<unknown>; // POST /api/classroomflowserver/messages
   refresh(): void;
 }
 ```
 
-`primary: true` 且环节类型命中时，白板课的学生主画布改用该工作区。未声明 `primary` 的扩展放在「工具」侧栏里，不盖住画布。学案课的主学习面固定是学案学生工作区。学生端 `setActiveSegment` / `advanceStage` 在页面内直接拒绝，不发全班环节或阶段请求，也不改本地指针；指针对齐只来自课堂会话轮询。`snapshot.stage` 来自当前课堂会话。
+`primary: true` 且环节类型命中时，白板课的学生主画布改用该工作区。未声明 `primary` 的扩展放在「工具」侧栏里，不盖住画布。学案课的主学习面固定是学案学生工作区。学生端 `setActiveSegment` / `stepSegment` / `setActiveActivity` / `advanceStage` 在页面内直接拒绝，不发全班环节、活动或阶段请求，也不改本地指针；指针对齐只来自课堂会话轮询与教师广播（`student-active-segment-changed` / `student-active-activity-changed`）。`snapshot.stage` 来自当前课堂会话。
+
+**活动级教学光标（IL153V）**：教师端学案工作区顶栏提供「上一活动 / 下一活动 / 活动总览」，数据来自 `GET /api/lessons/:lessonId/activities?includeHidden=1`（仅授课教师或管理员可见未发布项，学生端仍只返回已发布）。`setActiveActivity` 复用 `handleStartSegment` 的副作用链跨环节跳转，随后：
+
+1. 服务端 `teacher-broadcast-activity` 校验活动归属本课且学生可见（`visible=1` 且 `release_at` 已到）；
+2. 由 `lessons.timeline` 推导承载环节（客户端传入的环节 id 必须真实存在），必要时写 `current_segment_id`；
+3. 写会话 `settings_json.viewState.activeActivityId`（与 `currentPage` 一起走 `json_set`，互不覆盖）；
+4. 广播 `student-active-activity-changed { lessonId, activeActivityId, activeSegmentId }`；学生端跟随活动并可选回看其它活动，页头出现「回到当前活动」提示。
+
+学生进课 / 刷新 / 迟到通过 `POST /api/lessons/:id/segment-access` 的 `activeActivityId` 一次性恢复，不额外发请求。
 
 ### 5.3 示例流程（学案模式）
 

@@ -49,3 +49,16 @@ export function xueanActivityTypeForSegment(segmentType: string | null | undefin
   if (segmentType === 'xuean') return 'submission';
   return 'reading';
 }
+
+/**
+ * 环节承载的学案活动类型；不是学案环节时返回 null。
+ *
+ * `xueanActivityTypeForSegment` 对未知类型默认返回 'reading'，直接拿它判断
+ * 「这个环节演示哪类活动」会把白板环节误判成阅读环节。需要区分「非学案环节」时用本函数。
+ */
+export function xueanActivityTypeOfSegment(
+  segmentType: string | null | undefined,
+): 'reading' | 'quiz' | 'submission' | null {
+  if (typeof segmentType !== 'string' || !segmentType.startsWith('xuean')) return null;
+  return xueanActivityTypeForSegment(segmentType);
+}

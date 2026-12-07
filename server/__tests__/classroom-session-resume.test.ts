@@ -107,11 +107,11 @@ describe('课堂会话保存与恢复', () => {
     });
     expect(stageRes.status).toBe(200);
 
-    // 2) 回写视图状态：切到第 2 页 + 切到环节 seg-abc
+    // 2) 回写视图状态：切到第 2 页 + 切到环节 seg-abc + 指定学案活动 act-abc
     const vs = await fetch(`${baseUrl}/api/classroom/sessions/${lessonId}/view-state`, {
       method: 'POST',
       headers: cookie(teacherToken),
-      body: JSON.stringify({ currentPage: 2, activeSegmentId: 'seg-abc' }),
+      body: JSON.stringify({ currentPage: 2, activeSegmentId: 'seg-abc', activeActivityId: 'act-abc' }),
     });
     expect(vs.status).toBe(200);
 
@@ -166,6 +166,8 @@ describe('课堂会话保存与恢复', () => {
 
     // 白板页码恢复
     expect(data.viewState.currentPage).toBe(2);
+    // 学案活动指针恢复（IL153V）
+    expect(data.viewState.activeActivityId).toBe('act-abc');
     // 环节恢复
     expect(data.session.current_segment_id).toBe('seg-abc');
     // 动态流回放（升序，含两条测试动态且文案可读）
@@ -177,6 +179,27 @@ describe('课堂会话保存与恢复', () => {
     // 倒计时恢复（settings_json 兜底）
     expect(data.activeCountdown?.label).toBe('随堂小测');
     expect(data.activeCountdown?.endsAt).toBe(countdownEndsAt);
+  });
+
+  it('IL153V 只回写活动指针时，不覆盖已保存的白板页与倒计时', async () => {
+    const vs = await fetch(`${baseUrl}/api/classroom/sessions/${lessonId}/view-state`, {
+      method: 'POST',
+      headers: cookie(teacherToken),
+      body: JSON.stringify({ activeActivityId: 'act-next' }),
+    });
+    expect(vs.status).toBe(200);
+    const body = await vs.json();
+    // 响应里的 viewState 是更新后的全量视图状态
+    expect(body.viewState.currentPage).toBe(2);
+    expect(body.viewState.activeActivityId).toBe('act-next');
+
+    const res = await fetch(`${baseUrl}/api/classroom/sessions/${lessonId}`, {
+      headers: { Cookie: `edu_os_token=${teacherToken}` },
+    });
+    const data = await res.json();
+    expect(data.viewState).toMatchObject({ currentPage: 2, activeActivityId: 'act-next' });
+    expect(data.session.current_segment_id).toBe('seg-abc');
+    expect(data.activeCountdown?.label).toBe('随堂小测');
   });
 
   it('IL02M5 教师通知落库后可回放，且重连补发取到最近一条', async () => {

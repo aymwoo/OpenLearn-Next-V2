@@ -1,16 +1,42 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { XueanStudentModeWorkspace, XueanTeacherModeWorkspace } from '../XueanModeWorkspace';
+import { classroomActivityCursorStore } from '../../../../store/classroomActivityCursorStore';
 
 vi.mock('../../../teacher/xuean/ProgressPanel', () => ({
-  ProgressPanel: (props: { activityType?: string | null }) => (
-    <div data-testid="progress-panel" data-activity-type={props.activityType ?? ''} />
+  ProgressPanel: (props: { activityType?: string | null; activeActivityId?: string | null }) => (
+    <div
+      data-testid="progress-panel"
+      data-activity-type={props.activityType ?? ''}
+      data-active-activity={props.activeActivityId ?? ''}
+    />
   ),
 }));
 
 vi.mock('../../../student/xuean/StudentXueanView', () => ({
-  StudentXueanView: (props: { lessonId: string }) => (
-    <div data-testid="student-xuean-view" data-lesson-id={props.lessonId} />
+  StudentXueanView: (props: { lessonId: string; followedActivityId?: string | null }) => (
+    <div
+      data-testid="student-xuean-view"
+      data-lesson-id={props.lessonId}
+      data-followed-activity={props.followedActivityId ?? ''}
+    />
+  ),
+}));
+
+vi.mock('../XueanActivityNavigation', () => ({
+  XueanActivityNavigation: (props: {
+    lessonId: string;
+    activeActivityId: string | null;
+    segments: unknown[];
+    onJump: (activity: { id: string; type?: string | null }) => void;
+  }) => (
+    <button
+      type="button"
+      data-testid="xuean-activity-nav-mock"
+      data-active-activity={props.activeActivityId ?? ''}
+      data-segment-count={props.segments.length}
+      onClick={() => props.onJump({ id: 'act-next', type: 'quiz' })}
+    />
   ),
 }));
 
@@ -20,6 +46,7 @@ const flow = {
     classId: 'cls-1',
     stage: 'IN_CLASS_TEACHING',
     activeSegmentId: 'seg-x',
+    activeActivityId: null,
     segments: [],
     students: [],
     onlineStudentIds: [],
@@ -32,6 +59,7 @@ const flow = {
 
 afterEach(() => {
   cleanup();
+  classroomActivityCursorStore.getState().reset();
 });
 
 describe('XueanModeWorkspace', () => {
@@ -169,5 +197,59 @@ describe('XueanModeWorkspace', () => {
     );
     expect(screen.queryByTestId('xuean-segment-prev')).toBeNull();
     expect(screen.queryByTestId('xuean-segment-next')).toBeNull();
+  });
+
+  it('教师工作区展示活动导航并委托 flow.setActiveActivity', () => {
+    const setActiveActivity = vi.fn();
+    render(
+      <XueanTeacherModeWorkspace
+        segment={{ id: 'seg-x', type: 'xuean:drill', title: '练习' }}
+        lessonId="les-1"
+        classId="cls-1"
+        flow={
+          {
+            ...flow,
+            snapshot: {
+              ...flow.snapshot,
+              activeActivityId: 'act-current',
+              segments: [{ id: 'seg-x', type: 'xuean:drill', title: '练习' }],
+            },
+            setActiveActivity,
+          } as never
+        }
+      />,
+    );
+    const nav = screen.getByTestId('xuean-activity-nav-mock');
+    expect(nav.getAttribute('data-active-activity')).toBe('act-current');
+    expect(nav.getAttribute('data-segment-count')).toBe('1');
+    // 教师进度面板同步标出全班当前活动
+    expect(screen.getByTestId('progress-panel').getAttribute('data-active-activity')).toBe('act-current');
+    fireEvent.click(nav);
+    expect(setActiveActivity).toHaveBeenCalledWith({ id: 'act-next', type: 'quiz' });
+  });
+
+  it('学生工作区从课堂活动指针给学案视图透传跟随活动', () => {
+    classroomActivityCursorStore.getState().setCursor('les-1', 'act-follow');
+    const { unmount } = render(
+      <XueanStudentModeWorkspace
+        segment={{ id: 'seg-x', type: 'xuean', title: '自学' }}
+        lessonId="les-1"
+        classId="cls-1"
+        flow={flow as never}
+      />,
+    );
+    expect(screen.getByTestId('student-xuean-view').getAttribute('data-followed-activity')).toBe('act-follow');
+    // 别的课节的指针不得串课。
+    classroomActivityCursorStore.getState().setCursor('les-2', 'act-other');
+    unmount();
+    render(
+      <XueanStudentModeWorkspace
+        segment={{ id: 'seg-x', type: 'xuean', title: '自学' }}
+        lessonId="les-1"
+        classId="cls-1"
+        flow={flow as never}
+      />,
+    );
+    expect(screen.getByTestId('student-xuean-view').getAttribute('data-followed-activity')).toBe('');
   });
 });

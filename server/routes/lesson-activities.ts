@@ -488,6 +488,8 @@ export function registerLessonActivitiesRoutes(ctx: ServerContext) {
   // ══════════════════════════════════════════════════════════════════════
 
   // 列出课时的活动
+  // `?includeHidden=1`（IL153V）：授课教师的活动总览需要看到未发布的活动并禁用跳转，
+  // 学生端与普通成员仍然只能拿到 visible=1。
   app.get('/api/lessons/:lessonId/activities', requireScopedAuth('authenticated'), (req, res) => {
     try {
       const lessonId = req.params.lessonId;
@@ -495,11 +497,19 @@ export function registerLessonActivitiesRoutes(ctx: ServerContext) {
       if (!canSeeLesson(readDb, session, lessonId)) {
         return res.status(403).json({ success: false, error: 'Forbidden' });
       }
-      const rows = readDb
-        .prepare(
-          'SELECT * FROM lesson_activities WHERE lesson_id = ? AND visible = 1 ORDER BY order_index ASC, created_at ASC',
-        )
-        .all(lessonId);
+      const includeHidden = req.query.includeHidden === '1';
+      if (includeHidden && !authorizeLessonStaff(readDb, session, lessonId).ok) {
+        return res.status(403).json({ success: false, error: 'Forbidden' });
+      }
+      const rows = includeHidden
+        ? readDb
+            .prepare('SELECT * FROM lesson_activities WHERE lesson_id = ? ORDER BY order_index ASC, created_at ASC')
+            .all(lessonId)
+        : readDb
+            .prepare(
+              'SELECT * FROM lesson_activities WHERE lesson_id = ? AND visible = 1 ORDER BY order_index ASC, created_at ASC',
+            )
+            .all(lessonId);
       res.json(rows);
     } catch (err: unknown) {
       sendSafeError(res, err);

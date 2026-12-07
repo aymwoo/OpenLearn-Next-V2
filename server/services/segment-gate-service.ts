@@ -96,6 +96,8 @@ export interface SegmentAccessResult {
   bypass?: boolean;
   segmentId: string;
   classSegmentId: string | null;
+  /** 全班当前学案活动指针（IL153V）；学生据此恢复活动标签页，活动本身仍由 xuean 聚合接口按可见性过滤。 */
+  activeActivityId: string | null;
   /** 未放行时，学生仍应看到的上一环节（便于补齐条件）。没有则为 null。 */
   visibleSegmentId: string | null;
   /** 学生请求的环节与全班当前环节不一致，应把本地指针对齐到 visibleSegmentId。 */
@@ -186,6 +188,30 @@ export class SegmentGateService {
       )
       .get(lessonId, ARCHIVED) as { id: string | null } | undefined;
     return row?.id || null;
+  }
+
+  /**
+   * 全班当前学案活动指针（Issue IL153V）。
+   *
+   * 与 `readClassSegmentId` 同一真值口径：教师广播活动时由服务端写入
+   * `settings_json.viewState.activeActivityId`，学生进课 / 刷新 / 迟到进入时据此恢复标签页。
+   * 没有内存缓存 —— 活动切换频率远低于环节，按需读一次比维护第二份缓存更不容易出错。
+   */
+  public readActiveActivityId(lessonId: string): string | null {
+    const row = kernelContainer.db
+      .prepare(
+        `SELECT settings_json AS settings FROM classroom_sessions
+         WHERE lesson_id = ? AND stage != ? ORDER BY created_at DESC LIMIT 1`,
+      )
+      .get(lessonId, ARCHIVED) as { settings: string | null } | undefined;
+    if (!row?.settings) return null;
+    try {
+      const parsed = JSON.parse(row.settings) as { viewState?: { activeActivityId?: unknown } };
+      const id = parsed.viewState?.activeActivityId;
+      return typeof id === 'string' && id ? id : null;
+    } catch {
+      return null;
+    }
   }
 
   /** 重连自动重播是否生效：仅主讲教师或管理员，避免协同教师覆盖全班指针。 */
@@ -281,6 +307,7 @@ export class SegmentGateService {
     const base = {
       segmentId: input.targetSegmentId,
       classSegmentId,
+      activeActivityId: this.readActiveActivityId(input.lessonId),
       gates: [] as SegmentGateVerdict[],
       visibleSegmentId: input.targetSegmentId,
     };

@@ -133,6 +133,7 @@ describe('student.segment.badge extension slot', () => {
             visibleSegmentId: null,
             segmentId: 'seg_locked',
             followedClassSegment: false,
+            activeActivityId: null,
             reason: '前置探究未提交',
           }}
         />

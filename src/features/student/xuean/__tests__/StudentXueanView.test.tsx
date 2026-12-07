@@ -165,6 +165,38 @@ describe('StudentXueanView', () => {
     expect(screen.queryByLabelText('活动 1：活动一')).toBeNull();
   });
 
+  it('跟随教师活动：指针变化自动切换，手动偏离只提示不强制拉回', async () => {
+    getXuean.mockResolvedValue({
+      ok: true,
+      data: {
+        lessonId: 'lesson-1',
+        blocks: [],
+        activities: [
+          { ...baseActivity, id: 'a1', type: 'reading', title: '活动一', order_index: 0 },
+          { ...baseActivity, id: 'a2', type: 'reading', title: '活动二', order_index: 1 },
+          { ...baseActivity, id: 'a3', type: 'reading', title: '活动三', order_index: 2 },
+        ],
+        progressByActivity: {},
+      },
+    });
+
+    const { rerender } = render(<StudentXueanView lessonId="lesson-1" followedActivityId="a2" />);
+    // 初次进课：直接落到教师当前活动
+    expect(await screen.findByLabelText('活动 2：活动二')).toBeTruthy();
+    expect(screen.queryByTestId('xuean-follow-activity-banner')).toBeNull();
+
+    // 学生手动回看第一个活动：不强制拉回，只给提示
+    fireEvent.click(screen.getByRole('tab', { name: /1\. 活动一/ }));
+    expect(await screen.findByLabelText('活动 1：活动一')).toBeTruthy();
+    const banner = screen.getByTestId('xuean-follow-activity-banner');
+    expect(within(banner).getByText('活动二')).toBeTruthy();
+
+    // 教师又切到第三个活动：指针变化 → 自动跟随
+    rerender(<StudentXueanView lessonId="lesson-1" followedActivityId="a3" />);
+    expect(await screen.findByLabelText('活动 3：活动三')).toBeTruthy();
+    expect(screen.queryByTestId('xuean-follow-activity-banner')).toBeNull();
+  });
+
   it('插件活动交给 xuean.activity.student 槽位渲染', async () => {
     getXuean.mockResolvedValue({
       ok: true,

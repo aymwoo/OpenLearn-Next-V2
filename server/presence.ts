@@ -9,6 +9,8 @@ import {
   type LessonPresenterState,
 } from './shared-state.js';
 import { segmentGateService } from './services/segment-gate-service.js';
+import { classroomSessionService } from './services/classroom-session-service.js';
+import { xueanActivityTypeOfSegment } from '../packages/core/plugin-host/course-delivery-mode.js';
 import {
   presentationService,
   toPresentationPayload,
@@ -376,6 +378,30 @@ export function emitClassroomEvent(
   const rooms = classroomEventRooms(lessonId, target);
   if (rooms.length === 0) return;
   io.to(rooms).emit(event, payload);
+}
+
+/**
+ * 读取课节时间轴里的环节 id / 类型。
+ *
+ * 活动指针广播需要判断「目标环节是否真实存在」「哪个环节承载这类活动」，
+ * 只需要 id + type；timeline 存的是整段 JSON，这里按需解析并跳过非法项。
+ */
+function loadLessonTimelineForCursor(lessonId: string): Array<{ id: string; type?: string }> {
+  const row = kernelContainer.db.prepare('SELECT timeline FROM lessons WHERE id = ?').get(lessonId) as
+    { timeline: unknown } | undefined;
+  let value = row?.timeline;
+  if (typeof value === 'string') {
+    try {
+      value = JSON.parse(value);
+    } catch {
+      return [];
+    }
+  }
+  if (!Array.isArray(value)) return [];
+  return value.filter(
+    (item): item is { id: string; type?: string } =>
+      !!item && typeof item === 'object' && typeof (item as { id?: unknown }).id === 'string',
+  );
 }
 
 /** 教师端广播白板最大化视图时下发给学生的 Socket.IO 事件名 */
@@ -804,6 +830,16 @@ export function setupPresence({
           activeSegmentId: activeSeg,
         });
       }
+      // IL153V：迟到 / 重连补发当前学案活动指针。学生重连时页面状态还在，
+      // 但断线期间教师可能已切过活动；只补环节会让他们停在旧活动上。
+      const activeActivityId = segmentGateService.readActiveActivityId(data.lessonId);
+      if (activeActivityId) {
+        socket.emit('student-active-activity-changed', {
+          lessonId: data.lessonId,
+          activeActivityId,
+          activeSegmentId: activeSeg ?? segmentGateService.readClassSegmentId(data.lessonId),
+        });
+      }
       // 补发当前平铺状态：学生可能晚于教师的平铺广播进入课节
       const tilingState = getLessonTilingState(data.lessonId);
       if (tilingState) {
@@ -1168,6 +1204,72 @@ export function setupPresence({
         }
         // Broadcast to everyone in the lesson room (including the teacher client)
         io.to(data.lessonId).emit('student-active-segment-changed', data);
+      },
+    );
+
+    // IL153V：学案活动级前进/回退。活动指针与环节指针同属「教学光标」，
+    // 但落库改由服务端在广播时完成（settings_json.viewState.activeActivityId），
+    // 迟到 / 重连的学生经 segment-access 恢复，不依赖教师端的防抖回写。
+    socket.on(
+      'teacher-broadcast-activity',
+      (data: { lessonId?: string; activityId?: string; activeSegmentId?: string | null }) => {
+        // SEC-AUTH: 仅教师或管理员可广播活动切换指令
+        if (session && !isTeacherOrAdmin) {
+          plog.warn(`[Presence Security] Unauthorized teacher-broadcast-activity by ${session?.userId}`);
+          return socket.emit('error', {
+            message: 'Forbidden: Only teachers or administrators can broadcast activities',
+            code: 'FORBIDDEN',
+          });
+        }
+        const lessonId = typeof data?.lessonId === 'string' ? data.lessonId : '';
+        const activityId = typeof data?.activityId === 'string' ? data.activityId.slice(0, 128) : '';
+        if (!lessonId || !activityId) return;
+        // 演示期间单一舞台所有者：与环节广播同口径，先停止演示再切活动。
+        if (presentationService.get(lessonId)) {
+          return socket.emit('error', {
+            message: 'A student presentation is in progress. Stop it before switching activities.',
+            code: 'PRESENTATION_ACTIVE',
+          });
+        }
+        // 学生只能看到「已发布且已到发布时间」的活动（xuean 聚合接口同口径）。
+        // 未发布活动在教师端总览里是禁用项，服务端再挡一次，避免广播把学生带进空活动。
+        const activity = kernelContainer.db
+          .prepare('SELECT id, type, visible, release_at FROM lesson_activities WHERE id = ? AND lesson_id = ?')
+          .get(activityId, lessonId) as
+          { id: string; type: string; visible: number; release_at: number | null } | undefined;
+        if (!activity) {
+          return socket.emit('error', { message: 'Activity not found in this lesson', code: 'ACTIVITY_NOT_FOUND' });
+        }
+        const released =
+          Number(activity.visible) === 1 && (activity.release_at == null || activity.release_at <= Date.now());
+        if (!released) {
+          return socket.emit('error', {
+            message: 'Activity is not published to students yet',
+            code: 'ACTIVITY_NOT_PUBLISHED',
+          });
+        }
+
+        // 活动可能属于另一个环节（例如从白板环节跳到测验活动）：带上的环节 id 必须真实存在，
+        // 否则回落到「承载该活动类型的第一个学案环节」，绝不把全班指向不存在的环节。
+        const segments = loadLessonTimelineForCursor(lessonId);
+        const requestedSegmentId =
+          typeof data.activeSegmentId === 'string' && segments.some((s) => s.id === data.activeSegmentId)
+            ? data.activeSegmentId
+            : null;
+        const targetSegmentId =
+          requestedSegmentId ?? segments.find((s) => xueanActivityTypeOfSegment(s.type) === activity.type)?.id ?? null;
+        if (targetSegmentId) segmentGateService.setClassSegment(lessonId, targetSegmentId);
+
+        const activeSession = classroomSessionService.getActiveSessionForLesson(lessonId);
+        if (activeSession) {
+          classroomSessionService.updateViewState(String(activeSession.id), { activeActivityId: activityId });
+        }
+
+        io.to(lessonId).emit('student-active-activity-changed', {
+          lessonId,
+          activeActivityId: activityId,
+          activeSegmentId: targetSegmentId,
+        });
       },
     );
 
