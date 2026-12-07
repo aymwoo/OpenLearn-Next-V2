@@ -52,6 +52,7 @@ import { LiveClassroomStageRouter } from '../features/classroom/LiveClassroomSta
 import { ClassroomCountdownWidget } from '../features/classroom/ClassroomCountdownWidget';
 import { createLiveTimeRemainingHandler } from '../features/classroom/liveTimeRemaining';
 import { useLiveClassroomMacroEngine } from '../features/classroom/hooks/useLiveClassroomMacroEngine';
+import { resolveSegmentStepIndex } from '../features/classroom/mode-pack/segment-navigation';
 export { FINISHED_STATUSES, IN_PROGRESS_STATUSES };
 
 /**
@@ -840,6 +841,13 @@ export function LiveClassroomView({
       attempts,
     },
     setActiveSegment: (segmentId: string) => setActiveSegmentId(segmentId),
+    stepSegment: (delta: number) => {
+      const targetIndex = resolveSegmentStepIndex(timelineSegments, activeSegmentId, delta);
+      const target = targetIndex >= 0 ? timelineSegments[targetIndex] : null;
+      // 复用左栏「广播环节」的完整副作用链：计时重置、跳首页、切 tab、feed/Toast
+      // 以及 view-state 持久化 + 全班广播。只改本地指针会让学生端不同步。
+      if (target) handleStartSegment(target);
+    },
     advanceStage: (stage: string) => void handleStageChange(stage),
     sendMessage: async (input: {
       channel: string;

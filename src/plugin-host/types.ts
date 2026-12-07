@@ -1629,6 +1629,8 @@ export interface ClassroomFlowController {
   snapshot: ClassroomFlowSnapshot;
   /** 推进到指定环节（走宿主 setActiveSegmentId + 持久化 + 广播） */
   setActiveSegment(segmentId: string): void;
+  /** 相对推进到上/下一个教学环节（delta = -1 / +1，边界处安全空操作） */
+  stepSegment(delta: number): void;
   /** 切换课堂阶段（课前/课中/课后） */
   advanceStage(stage: string): void;
   /** 发送通讯协议可靠消息（走 classroom.sendMessage 命令） */
