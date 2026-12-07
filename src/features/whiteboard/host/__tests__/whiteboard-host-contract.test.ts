@@ -171,6 +171,32 @@ describe('宿主适配器的语义契约', () => {
     expect(buildStudent({ readOnly: false }).pagesReadOnly).toBe(true);
   });
 
+  it('学生演示：输出演示广播字段且仍满足宿主契约', () => {
+    const onPagesStateChange = vi.fn();
+    const props = buildStudent({
+      readOnly: false,
+      broadcastPageChanges: true,
+      followRemoteFullscreen: false,
+      followRemoteTiling: false,
+      broadcastFullscreen: true,
+      broadcastTiling: true,
+      isPresenter: true,
+      initialPage: 3,
+      onPagesStateChange,
+    });
+
+    expect(props.broadcastPageChanges).toBe(true);
+    expect(props.broadcastFullscreen).toBe(true);
+    expect(props.broadcastTiling).toBe(true);
+    expect(props.isPresenter).toBe(true);
+    expect(props.followRemoteFullscreen).toBe(false);
+    expect(props.followRemoteTiling).toBe(false);
+    expect(props.fullscreenBroadcastClassId).toBe('c1');
+    expect(props.initialPage).toBe(3);
+    expect(props.onPagesStateChange).toBe(onPagesStateChange);
+    expect(findWhiteboardHostContractViolations('student-classroom', props)).toEqual([]);
+  });
+
   it('备课编辑器固定隐藏页面栏并注入拖放回调', () => {
     const onPagesStateChange = vi.fn();
     const onElementDragChange = vi.fn();

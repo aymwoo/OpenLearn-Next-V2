@@ -17,7 +17,7 @@ describe('useWhiteboardPages · pagesReadOnly（学生端只读大纲）', () =>
     { id: 'text-1', type: 'text', data: JSON.stringify({ page: 0, text: '教师写好的内容' }) },
   ];
 
-  const setup = (overrides: { pagesReadOnly?: boolean } = {}) => {
+  const setup = (overrides: { pagesReadOnly?: boolean; broadcastPageChanges?: boolean } = {}) => {
     const onElementAdd = vi.fn();
     const onElementUpdate = vi.fn();
     const onElementDelete = vi.fn();
@@ -75,6 +75,20 @@ describe('useWhiteboardPages · pagesReadOnly（学生端只读大纲）', () =>
     expect(result.current.currentPage).toBe(1);
     // 广播会被服务端拒（学生不得写课节房间），这里确认客户端也不发
     expect(emit).not.toHaveBeenCalled();
+  });
+
+  it('学生演示：页面结构仍只读，但翻页会广播 page-change', () => {
+    const { result, emit } = setup({ pagesReadOnly: true, broadcastPageChanges: true });
+
+    act(() => {
+      result.current.handleSwitchPage(1);
+    });
+
+    expect(result.current.currentPage).toBe(1);
+    expect(emit).toHaveBeenCalledWith(
+      'whiteboard-update',
+      expect.objectContaining({ roomId: 'lesson-1', type: 'page-change', payload: { page: 1 } }),
+    );
   });
 
   it('页签切页不触发页面结构写入（对比：默认教师端行为不受影响）', () => {

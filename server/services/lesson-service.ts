@@ -11,6 +11,7 @@ import { kernelContainer } from '../../packages/core/kernel/index.js';
 import { stripReasoningArtifacts } from '../../packages/core/ai/strip-reasoning.js';
 import { CLASSROOM_EVENTS, publishClassroomEvent } from '../classroom-events.js';
 import { lessonActiveSegments, clearLessonRuntimeState } from '../shared-state.js';
+import { clearLessonPresentation } from '../presence.js';
 import type { Pagination } from '../utils/pagination.js';
 import { buildLessonVisibilityClause, isAdministrator, type LessonVisibilityScope } from './class-access.js';
 import { resolveLessonModeBinding } from './mode-pack-catalog.js';
@@ -417,6 +418,8 @@ export class LessonService {
     });
 
     const result = delTx() as any;
+    // 先结束演示（广播 + 审计），再清理内存态：直接删 Map 会让客户端卡在演示态。
+    clearLessonPresentation(lessonId);
     clearLessonRuntimeState(lessonId);
 
     return {

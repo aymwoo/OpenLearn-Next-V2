@@ -1,7 +1,19 @@
 import type { Server } from 'socket.io';
 import type { EventBusPort } from '../packages/core/event-bus/index.js';
-import { lessonActiveSegments, setActiveSegment, setLessonTilingState, getLessonTilingState } from './shared-state.js';
+import {
+  lessonActiveSegments,
+  setActiveSegment,
+  setLessonTilingState,
+  getLessonTilingState,
+  lessonPresenters,
+  type LessonPresenterState,
+} from './shared-state.js';
 import { segmentGateService } from './services/segment-gate-service.js';
+import {
+  presentationService,
+  toPresentationPayload,
+  type PresentationStopReason,
+} from './services/presentation-service.js';
 import { randomId } from './utils/id.js';
 import { createLogger } from '../packages/core/observability/logger.js';
 import { kernelContainer } from '../packages/core/kernel/index.js';
@@ -384,6 +396,7 @@ export const WHITEBOARD_FULLSCREEN_CHANGED = 'whiteboard-fullscreen-changed';
 let globalOnlineStudentsGetter: (() => string[]) | null = null;
 let globalActiveLessonsGetter: (() => Record<string, string>) | null = null;
 let globalMarkCheckedIn: ((lessonId: string, studentId: string) => boolean) | null = null;
+let globalLessonPresentationCleanup: ((lessonId: string) => boolean) | null = null;
 
 /** 读取当前实时在线的学生 ID 列表 */
 export function getOnlineStudentIds(): string[] {
@@ -425,6 +438,20 @@ export function getPresentStudentIds(lessonId: string | null | undefined): strin
  */
 export function markStudentCheckedIn(lessonId: string, studentId: string): boolean {
   return globalMarkCheckedIn ? globalMarkCheckedIn(lessonId, studentId) : false;
+}
+
+/**
+ * 课节结束 / 归档 / 删除时结束其学生演示。
+ *
+ * `clearLessonRuntimeState` 只删内存状态，不会广播也不会写审计；如果直接删
+ * `lessonPresenters`，客户端会永远停在「演示中」（横幅不消失、白板只读、
+ * Tab 被锁），教师再点「停止」也只会静默无操作。课节生命周期路径必须先调用
+ * 本函数，再清理运行时状态。
+ *
+ * @returns 是否真的结束了一个进行中的演示
+ */
+export function clearLessonPresentation(lessonId: string): boolean {
+  return globalLessonPresentationCleanup ? globalLessonPresentationCleanup(lessonId) : false;
 }
 
 export function setupPresence({
@@ -497,6 +524,69 @@ export function setupPresence({
       }
     }, 500);
   };
+
+  /**
+   * 广播学生演示状态。
+   *
+   * 房间口径与 `teacher-broadcast-fullscreen` 一致：课节房间（正在听课）+
+   * 班级房间（已离开课节视图）+ 演示者个人房间（确保本人收到，即使尚未进课节）。
+   */
+  const emitPresentationChanged = (
+    state: LessonPresenterState,
+    active: boolean,
+    reason?: PresentationStopReason,
+  ): void => {
+    const rooms: string[] = [state.lessonId, userRoom(state.studentId)];
+    if (state.classId) rooms.push(classRoom(state.classId));
+    io.to(rooms).emit('student-presentation-changed', toPresentationPayload(state, active, reason));
+  };
+
+  /** 演示结束后把全班拉回教师当前的环节 / 平铺 / 白板内容。 */
+  const replayTeacherStage = (lessonId: string): void => {
+    const seg = lessonActiveSegments.get(lessonId);
+    if (seg) io.to(lessonId).emit('student-active-segment-changed', { lessonId, activeSegmentId: seg });
+    const tiling = getLessonTilingState(lessonId);
+    if (tiling) io.to(lessonId).emit(WHITEBOARD_TILING_CHANGED, { lessonId, ...tiling });
+    io.to(lessonId).emit('whiteboard-sync', { type: 'refresh', roomId: lessonId });
+  };
+
+  /** 演示开始 / 结束的审计事件（自动写入 events 表）。 */
+  const publishPresentationAudit = (
+    state: LessonPresenterState,
+    action: 'started' | 'stopped',
+    actorId: string | null,
+    reason?: PresentationStopReason,
+  ): void => {
+    void Promise.resolve(
+      eventBus.publish({
+        id: randomId('evt_pres_'),
+        type: `classroom.student_presentation_${action}`,
+        source: 'server.classroom-presentation',
+        payload: {
+          lessonId: state.lessonId,
+          classId: state.classId,
+          studentId: state.studentId,
+          studentName: state.studentName,
+          teacherId: state.startedBy,
+          actorId: actorId ?? state.startedBy,
+          reason: reason ?? null,
+          durationMs: action === 'stopped' ? Math.max(0, Date.now() - state.startedAt) : undefined,
+        },
+        timestamp: Date.now(),
+        correlationId: state.lessonId,
+      }),
+    ).catch((err) => plog.warn({ err }, '[Presence] Failed to publish presentation audit event'));
+  };
+
+  /** 课节结束 / 归档 / 删除：结束演示、广播 inactive 并写审计。 */
+  const stopPresentationForLesson = (lessonId: string): boolean => {
+    const stopped = presentationService.stop(lessonId, 'lesson-ended');
+    if (!stopped) return false;
+    emitPresentationChanged(stopped, false, 'lesson-ended');
+    publishPresentationAudit(stopped, 'stopped', null, 'lesson-ended');
+    return true;
+  };
+  globalLessonPresentationCleanup = stopPresentationForLesson;
 
   globalMarkCheckedIn = (lessonId: string, studentId: string): boolean => {
     if (!lessonId || !studentId) return false;
@@ -580,11 +670,24 @@ export function setupPresence({
       return canJoinLessonRoom(roomId);
     };
 
-    /** 白板写信令（whiteboard-update / whiteboard-event）：教师任意房间；学生仅自己的伪课节 */
+    /**
+     * 同一学生的多种身份口径（registeredStudentId / userId / studentId）。
+     * 演示租约按其中任一命中即视为本人，避免不同调用点各用一套 id 导致误判。
+     */
+    const studentIdentityIds = (studentId: string | null = registeredStudentId): Array<string | null | undefined> => [
+      studentId,
+      session?.studentId,
+      session?.userId,
+    ];
+
+    /** 白板写信令（whiteboard-update / whiteboard-event）：教师任意房间；学生自己的伪课节；演示者本课节 */
     const canWriteWhiteboardRoom = (roomId: unknown): boolean => {
       if (!session) return true;
       if (isTeacherOrAdmin) return true;
-      return typeof roomId === 'string' && pseudoRoomStudentId(roomId) === session.userId;
+      if (typeof roomId !== 'string' || !roomId) return false;
+      if (pseudoRoomStudentId(roomId) === session.userId) return true;
+      // 只认 owner socket：同一学生的其他标签页 / 教师预览 Tab 不能代写。
+      return presentationService.isPresenterSocket(roomId, socket.id);
     };
 
     socket.on('register-student', (data: { studentId: string; name: string }) => {
@@ -606,6 +709,15 @@ export function setupPresence({
       socket.data.registeredStudentId = data.studentId;
       onlineStudents.set(data.studentId, { socketId: socket.id, name: data.name });
       plog.info(`[Presence] Student online: ${data.name} (${data.studentId})`);
+
+      // 断线宽限内重连：把演示租约重绑到这个 socket；owner 仍在线时保持不变。
+      // 同时补发当前演示状态，避免学生刷新后横幅/白板权限丢失。
+      const presenter = presentationService.getByStudent(data.studentId);
+      if (presenter) {
+        presentationService.bindSocket(presenter.lessonId, data.studentId, socket.id);
+        const current = presentationService.get(presenter.lessonId);
+        if (current) socket.emit('student-presentation-changed', toPresentationPayload(current, true));
+      }
 
       // 加入所属班级房间：课堂广播（白板最大化视图等）需要在学生处于
       // 任意视图（含作业工作区）时都能送达
@@ -645,6 +757,16 @@ export function setupPresence({
       if (session && !isTeacherOrAdmin && !canJoinLessonRoom(data.lessonId)) {
         plog.warn(`[Presence Security] Student ${session.userId} denied enter-lesson ${data.lessonId}`);
         return socket.emit('error', { message: 'Forbidden: Not allowed to enter this lesson' });
+      }
+      // 演示者切到另一节课：旧租约立即失效，避免继续写上一节课的白板。
+      const previousPresenter = presentationService.getByStudent(data.studentId);
+      if (previousPresenter && previousPresenter.lessonId !== data.lessonId) {
+        const stopped = presentationService.stop(previousPresenter.lessonId, 'lesson-ended');
+        if (stopped) {
+          emitPresentationChanged(stopped, false, 'lesson-ended');
+          replayTeacherStage(stopped.lessonId);
+          publishPresentationAudit(stopped, 'stopped', null, 'lesson-ended');
+        }
       }
       activeStudentLessons.set(data.studentId, data.lessonId);
       socket.join(data.lessonId);
@@ -687,6 +809,11 @@ export function setupPresence({
       if (tilingState) {
         socket.emit(WHITEBOARD_TILING_CHANGED, { lessonId: data.lessonId, ...tilingState });
       }
+      // 迟到 / 重连补发：当前是否有学生正在演示。
+      const presenter = presentationService.get(data.lessonId);
+      if (presenter) {
+        socket.emit('student-presentation-changed', toPresentationPayload(presenter, true));
+      }
 
       // IL02M5：断线重连补发最近一条教师通知。只定向发本 socket，
       // 不进房间广播（否则同班其他同学会重复收到旧通知）。
@@ -718,6 +845,14 @@ export function setupPresence({
       activeStudentLessons.delete(data.studentId);
       plog.info(`[Presence] Student ${data.studentId} left lesson`);
       broadcastPresence();
+
+      // 演示者离开课节：租约立即失效，避免其继续写白板。
+      const stopped = presentationService.stopByStudent(data.studentId, 'lesson-ended');
+      if (stopped) {
+        emitPresentationChanged(stopped, false, 'lesson-ended');
+        replayTeacherStage(stopped.lessonId);
+        publishPresentationAudit(stopped, 'stopped', null, 'lesson-ended');
+      }
     });
 
     socket.on('join-room', (roomId: string) => {
@@ -733,16 +868,46 @@ export function setupPresence({
       if (tilingState) {
         socket.emit(WHITEBOARD_TILING_CHANGED, { lessonId: roomId, ...tilingState });
       }
+      // 补发当前演示状态：学生 / 教师可能在演示开始后才加入课节房间。
+      const presenter = presentationService.get(roomId);
+      if (presenter) {
+        socket.emit('student-presentation-changed', toPresentationPayload(presenter, true));
+      }
     });
 
     socket.on('whiteboard-update', (data: { roomId: string; type: string; payload: any }) => {
-      // SEC-AUTH: 教师可写任意房间；学生仅可写自己作业工作区的伪课节房间
-      // （课堂白板对学生只读；HTTP 侧 whiteboard.update 命令已有同口径校验）
+      // SEC-AUTH: 教师可写任意房间；学生仅可写自己作业工作区的伪课节房间；
+      // 演示租约期间，被指定的学生可写本课节房间。
       if (!canWriteWhiteboardRoom(data?.roomId)) {
         plog.warn(`[Presence Security] ${session?.userId} denied whiteboard-update for room ${data?.roomId}`);
         return;
       }
-      // 实时绘制事件（temp-draw, temp-end, segment-change）：直接广播，不经过 EventBus
+
+      const presenter = presentationService.get(data.roomId);
+      const actorIsPresenter = presenter
+        ? presentationService.isPresenterAmong(data.roomId, studentIdentityIds())
+        : false;
+
+      // 演示期间单一舞台所有者：教师不再驱动页指针 / 临时绘制，避免与演示者打架。
+      if (presenter && !actorIsPresenter && isTeacherOrAdmin) {
+        socket.emit('error', {
+          message: 'A student presentation is in progress. Stop it before broadcasting the whiteboard view.',
+          code: 'PRESENTATION_ACTIVE',
+        });
+        return;
+      }
+
+      // 演示者只演示内容，不改页面结构、不驱动全班环节指针。
+      if (presenter && actorIsPresenter && (data.type === 'page-meta-update' || data.type === 'segment-change')) {
+        return;
+      }
+
+      // 缓存演示者当前页：迟到学生 / 白板重新挂载时用它恢复。
+      if (presenter && actorIsPresenter && data.type === 'page-change') {
+        presentationService.updateState(data.roomId, { page: data.payload?.page });
+      }
+
+      // 实时绘制事件（temp-draw, temp-end, page-change 等）：直接广播，不经过 EventBus
       socket.to(data.roomId).emit('whiteboard-sync', data);
     });
 
@@ -759,6 +924,22 @@ export function setupPresence({
         if (!canWriteWhiteboardRoom(data?.payload?.lessonId)) {
           plog.warn(`[Presence Security] ${session?.userId} denied whiteboard-event for ${data?.payload?.lessonId}`);
           return;
+        }
+        // 演示者（学生）只能发布本课节元素的事件：防止拿别的课节 elementId
+        // 借 EventBus 路由把内容投到其他班级。教师维持原有全权语义。
+        if (!isTeacherOrAdmin && data?.payload?.elementId) {
+          try {
+            const el = kernelContainer.db
+              .prepare('SELECT lesson_id FROM whiteboard_elements WHERE id = ?')
+              .get(data.payload.elementId) as { lesson_id?: string } | undefined;
+            if (el?.lesson_id && el.lesson_id !== data.payload.lessonId) {
+              plog.warn(`[Presence Security] ${session?.userId} denied cross-lesson whiteboard-event`);
+              return;
+            }
+          } catch (err) {
+            plog.warn({ err }, '[Presence] Failed to validate presenter whiteboard element');
+            return;
+          }
         }
         // 1. 发布到服务端 EventBus（自动写入 events 表，审计日志）
         eventBus
@@ -862,14 +1043,22 @@ export function setupPresence({
         elementId: string | null;
         mode?: 'board' | 'browser' | 'fill';
       }) => {
-        // SEC-AUTH: 仅教师或管理员可广播授课白板的最大化视图
-        if (session && !isTeacherOrAdmin) {
+        if (!data?.lessonId) return;
+        // SEC-AUTH: 教师 / 管理员，或持有本课节演示租约的学生可广播最大化视图。
+        const presenter = presentationService.get(data.lessonId);
+        const actorIsPresenter = presentationService.isPresenterSocket(data.lessonId, socket.id);
+        if (session && !isTeacherOrAdmin && !actorIsPresenter) {
           plog.warn(`[Presence Security] Unauthorized teacher-broadcast-fullscreen by ${session?.userId}`);
           return socket.emit('error', {
-            message: 'Forbidden: Only teachers or administrators can broadcast fullscreen',
+            message: 'Forbidden: Only teachers, administrators or the active presenter can broadcast fullscreen',
           });
         }
-        if (!data?.lessonId) return;
+        if (presenter && !actorIsPresenter) {
+          return socket.emit('error', {
+            message: 'A student presentation is in progress. Stop it before broadcasting fullscreen.',
+            code: 'PRESENTATION_ACTIVE',
+          });
+        }
 
         // mode 区分「白板内最大化」「整个浏览器全屏」「铺满白板」：三者状态独立，
         // 学生端分别记录，退出一种不应影响另一种。缺省/未知仍归 board，兼容旧客户端。
@@ -904,14 +1093,22 @@ export function setupPresence({
         tileOrder?: string[];
         layout?: unknown;
       }) => {
-        // SEC-AUTH: 仅教师或管理员可广播平铺状态（与最大化广播同口径）
-        if (session && !isTeacherOrAdmin) {
+        if (!data?.lessonId) return;
+        // SEC-AUTH: 教师 / 管理员，或持有本课节演示租约的学生可广播平铺状态。
+        const presenter = presentationService.get(data.lessonId);
+        const actorIsPresenter = presentationService.isPresenterSocket(data.lessonId, socket.id);
+        if (session && !isTeacherOrAdmin && !actorIsPresenter) {
           plog.warn(`[Presence Security] Unauthorized teacher-broadcast-tiling by ${session?.userId}`);
           return socket.emit('error', {
-            message: 'Forbidden: Only teachers or administrators can broadcast tiling state',
+            message: 'Forbidden: Only teachers, administrators or the active presenter can broadcast tiling state',
           });
         }
-        if (!data?.lessonId) return;
+        if (presenter && !actorIsPresenter) {
+          return socket.emit('error', {
+            message: 'A student presentation is in progress. Stop it before broadcasting the tiling state.',
+            code: 'PRESENTATION_ACTIVE',
+          });
+        }
 
         // 只广播**状态**：学生端拿到后用自己的画布尺寸重算同一套平铺算法，
         // 而不是照搬教师的绝对像素（那样在尺寸不同的屏幕上必然错位）。
@@ -944,6 +1141,13 @@ export function setupPresence({
         if (session && !isTeacherOrAdmin) {
           plog.warn(`[Presence Security] Unauthorized teacher-broadcast-segment by ${session?.userId}`);
           return socket.emit('error', { message: 'Forbidden: Only teachers or administrators can broadcast segments' });
+        }
+        // 演示期间单一舞台所有者：环节指针也由演示者接管，教师需先停止演示。
+        if (data?.lessonId && presentationService.get(data.lessonId)) {
+          return socket.emit('error', {
+            message: 'A student presentation is in progress. Stop it before switching segments.',
+            code: 'PRESENTATION_ACTIVE',
+          });
         }
         // 重连自动重播会覆盖全班指针：只允许主讲教师 / 管理员，协同教师的陈旧本地指针不应把全班拉回。
         if (
@@ -1094,12 +1298,27 @@ export function setupPresence({
       );
     });
 
-    // 教师端切换演示 Tab 广播
+    // 教师端 / 演示端切换演示 Tab 广播
     socket.on('teacher-broadcast-tab', (data: { lessonId: string; tab: string }) => {
-      if (session && !isTeacherOrAdmin) {
+      if (!data?.lessonId) return;
+      const presenter = presentationService.get(data.lessonId);
+      const actorIsPresenter = presentationService.isPresenterSocket(data.lessonId, socket.id);
+      if (session && !isTeacherOrAdmin && !actorIsPresenter) {
         return socket.emit('error', { message: 'Forbidden: Only teachers or administrators can broadcast tab' });
       }
-      if (!data?.lessonId) return;
+      if (presenter && !actorIsPresenter) {
+        return socket.emit('error', {
+          message: 'A student presentation is in progress. Stop it before broadcasting the lesson tab.',
+          code: 'PRESENTATION_ACTIVE',
+        });
+      }
+      if (actorIsPresenter && !['whiteboard', 'courseware', 'assignment', 'xuean'].includes(data.tab)) {
+        return;
+      }
+      // 演示者的 Tab 广播同时写租约缓存：随后的 presenter-state 上报不会重复广播。
+      if (actorIsPresenter) {
+        presentationService.updateState(data.lessonId, { tab: data.tab as LessonPresenterState['tab'] });
+      }
       io.to(data.lessonId).emit('student-lesson-tab-changed', data);
     });
 
@@ -1119,6 +1338,17 @@ export function setupPresence({
         io.to(classRoom(data.classId)).emit('teacher-switched-lesson', data);
       } else {
         io.to(data.lessonId).emit('teacher-switched-lesson', data);
+      }
+
+      // 切课即结束旧课节的演示：全班已经跟随到新课节，旧租约不应残留。
+      const targetClassId = data.classId || loadLessonClassId(kernelContainer.db, data.lessonId);
+      if (!targetClassId) return;
+      for (const state of [...lessonPresenters.values()]) {
+        if (state.classId !== targetClassId || state.lessonId === data.lessonId) continue;
+        const stopped = presentationService.stop(state.lessonId, 'lesson-ended');
+        if (!stopped) continue;
+        emitPresentationChanged(stopped, false, 'lesson-ended');
+        publishPresentationAudit(stopped, 'stopped', session?.userId ? String(session.userId) : null, 'lesson-ended');
       }
     });
 
@@ -1165,6 +1395,159 @@ export function setupPresence({
         });
       },
     );
+
+    // ── 学生演示：教师指定 / 停止 + 演示端状态 ─────────────────────────────
+    socket.on(
+      'teacher-start-student-presentation',
+      (
+        data: { lessonId?: string; classId?: string | null; studentId?: string },
+        ack?: (result: { ok: boolean; error?: string; code?: string }) => void,
+      ) => {
+        const deny = (message: string, code?: string) => {
+          plog.warn(`[Presence Security] ${message} by ${session?.userId ?? 'anonymous'}`);
+          socket.emit('error', { message, ...(code ? { code } : {}) });
+          ack?.({ ok: false, error: message, ...(code ? { code } : {}) });
+        };
+        if (session && !isTeacherOrAdmin) {
+          deny('Forbidden: Only teachers or administrators can start a student presentation');
+          return;
+        }
+        const lessonId = typeof data?.lessonId === 'string' ? data.lessonId : '';
+        const studentId = typeof data?.studentId === 'string' ? data.studentId : '';
+        if (!lessonId || !studentId) {
+          ack?.({ ok: false, error: 'lessonId and studentId are required' });
+          return;
+        }
+        if (session) {
+          const control = authorizeClassroomControl(kernelContainer.db, session, lessonId);
+          if (!control.ok) {
+            deny('Forbidden: Not the teacher of this lesson');
+            return;
+          }
+        }
+        const online = onlineStudents.get(studentId);
+        if (!online) {
+          ack?.({ ok: false, error: 'Student is not online', code: 'STUDENT_OFFLINE' });
+          return;
+        }
+        if (activeStudentLessons.get(studentId) !== lessonId) {
+          ack?.({ ok: false, error: 'Student is not in this lesson', code: 'STUDENT_NOT_IN_LESSON' });
+          return;
+        }
+        const boundClassId = loadLessonClassId(kernelContainer.db, lessonId);
+        if (data?.classId && boundClassId && data.classId !== boundClassId) {
+          ack?.({ ok: false, error: CLASS_LOCK_MESSAGE, code: 'CLASS_LOCKED' });
+          return;
+        }
+        const classId = boundClassId || data?.classId || null;
+        let presenterClassIds: string[] = [];
+        try {
+          presenterClassIds = lookupStudentClassIds?.(studentId) ?? [];
+        } catch (err) {
+          // 查询失败时按「未知班级」处理并继续：与空列表口径一致，避免把
+          // 正常演示请求变成 500 / 未捕获异常。
+          plog.warn({ err }, `[Presence] Failed to resolve class memberships for student ${studentId}`);
+        }
+        if (classId && presenterClassIds.length > 0 && !presenterClassIds.includes(classId)) {
+          deny('Forbidden: Student is not a member of this class', 'STUDENT_NOT_IN_CLASS');
+          return;
+        }
+        const started = presentationService.start({
+          lessonId,
+          classId,
+          studentId,
+          studentName: online.name || studentId,
+          socketId: online.socketId,
+          startedBy: String(session?.userId ?? 'system'),
+        });
+        if (!started.ok) {
+          ack?.({ ok: false, error: started.error, code: started.code });
+          return;
+        }
+        emitPresentationChanged(started.state, true);
+        publishPresentationAudit(started.state, 'started', session?.userId ? String(session.userId) : null);
+        ack?.({ ok: true });
+      },
+    );
+
+    socket.on(
+      'teacher-stop-student-presentation',
+      (data: { lessonId?: string }, ack?: (result: { ok: boolean; error?: string }) => void) => {
+        if (session && !isTeacherOrAdmin) {
+          return ack?.({ ok: false, error: 'Forbidden: Only teachers or administrators can stop a presentation' });
+        }
+        const lessonId = typeof data?.lessonId === 'string' ? data.lessonId : '';
+        if (!lessonId) {
+          ack?.({ ok: false, error: 'lessonId is required' });
+          return;
+        }
+        if (session) {
+          const control = authorizeClassroomControl(kernelContainer.db, session, lessonId);
+          if (!control.ok) {
+            return ack?.({ ok: false, error: 'Forbidden: Not the teacher of this lesson' });
+          }
+        }
+        const stopped = presentationService.stop(lessonId, 'teacher-stopped');
+        if (!stopped) {
+          ack?.({ ok: true });
+          return;
+        }
+        emitPresentationChanged(stopped, false, 'teacher-stopped');
+        replayTeacherStage(lessonId);
+        publishPresentationAudit(
+          stopped,
+          'stopped',
+          session?.userId ? String(session.userId) : null,
+          'teacher-stopped',
+        );
+        ack?.({ ok: true });
+      },
+    );
+
+    // 演示端状态上报：更新租约缓存（迟到者补发 / 横幅），并在首次上报时补齐全班指针。
+    socket.on(
+      'presenter-state',
+      (data: { lessonId?: string; tab?: string; page?: number; segmentId?: string | null }) => {
+        const lessonId = typeof data?.lessonId === 'string' ? data.lessonId : '';
+        if (!lessonId) return;
+        if (!presentationService.isPresenterAmong(lessonId, studentIdentityIds())) return;
+        if (!presentationService.isPresenterSocket(lessonId, socket.id)) return;
+        const before = presentationService.get(lessonId);
+        const next = presentationService.updateState(lessonId, {
+          tab: data.tab as LessonPresenterState['tab'] | undefined,
+          page: data.page,
+          segmentId: data.segmentId,
+        });
+        if (!before || !next) return;
+        // 首次上报（或非点击路径的 Tab 变化）补齐全班指针；点击路径已由
+        // teacher-broadcast-tab 广播并先写租约，因此这里不会重复。
+        if (data.tab && next.tab !== before.tab) {
+          io.to(lessonId).emit('student-lesson-tab-changed', { lessonId, tab: next.tab });
+        }
+        // 初始页同理：白板挂载不会主动发 page-change，需要靠这次上报补齐。
+        if (next.page !== before.page && next.page !== null) {
+          socket.to(lessonId).emit('whiteboard-sync', {
+            type: 'page-change',
+            roomId: lessonId,
+            payload: { page: next.page },
+          });
+        }
+      },
+    );
+
+    // 演示学生主动结束（横幅上的「结束演示」）。
+    socket.on('presenter-stop', (data: { lessonId?: string }) => {
+      const lessonId = typeof data?.lessonId === 'string' ? data.lessonId : '';
+      if (!lessonId) return;
+      if (!presentationService.isPresenterSocket(lessonId, socket.id)) {
+        return socket.emit('error', { message: 'Forbidden: Only the active presenter can stop this presentation' });
+      }
+      const stopped = presentationService.stop(lessonId, 'student-stopped');
+      if (!stopped) return;
+      emitPresentationChanged(stopped, false, 'student-stopped');
+      replayTeacherStage(lessonId);
+      publishPresentationAudit(stopped, 'stopped', session?.userId ? String(session.userId) : null, 'student-stopped');
+    });
 
     // 学生端确认答到回传广播
     socket.on('student-acknowledge-pick', (data: { studentId: string; lessonId?: string }) => {
@@ -1273,6 +1656,22 @@ export function setupPresence({
           plog.info(
             `[Presence] Stale socket disconnected for student ${registeredStudentId}, preserved active connection (${currentRecord.socketId})`,
           );
+        }
+      }
+
+      // 演示租约：owner socket 断开后进入 15s 宽限；同一学生还有其他在线
+      // 标签页时直接换绑，不打断演示。
+      const presenter = presentationService.getBySocket(socket.id);
+      if (presenter) {
+        const stillOnline = onlineStudents.get(presenter.studentId);
+        if (stillOnline && stillOnline.socketId !== socket.id) {
+          presentationService.bindSocket(presenter.lessonId, presenter.studentId, stillOnline.socketId, true);
+        } else {
+          presentationService.handleDisconnect(socket.id, (state) => {
+            emitPresentationChanged(state, false, 'disconnected');
+            replayTeacherStage(state.lessonId);
+            publishPresentationAudit(state, 'stopped', null, 'disconnected');
+          });
         }
       }
     });

@@ -34,6 +34,7 @@ import { useClassroomSocket, type UseClassroomSocketOptions } from '../useClassr
 import { whiteboardViewStore } from '../../store/whiteboardViewStore';
 import { pointsLedgerStore } from '../../store/pointsLedgerStore';
 import { appStore } from '../../store/appStore';
+import { presentationStore } from '../../store/presentationStore';
 
 const STUDENT_SESSION = { role: 'student', studentId: 'stu-1', name: 'Alice' } as never;
 const ASSIGNMENT = { id: 'a1', class_id: 'c1', title: 'HW1' };
@@ -710,5 +711,63 @@ describe('useClassroomSocket — 教师通知 (IL02M5)', () => {
       createdAt: 3,
     });
     expect(addToast).not.toHaveBeenCalled();
+  });
+});
+
+describe('useClassroomSocket — 学生演示状态', () => {
+  beforeEach(() => {
+    socketHandlers.clear();
+    presentationStore.getState().reset();
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => [] }));
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+    presentationStore.getState().reset();
+  });
+
+  it('把演示广播写入 store 并给学生 toast', () => {
+    const addToast = vi.fn();
+    renderHook(() => useClassroomSocket(makeOptions({ addToast })));
+
+    trigger('student-presentation-changed', {
+      lessonId: 'l1',
+      active: true,
+      presenter: { studentId: 'stu-2', studentName: 'Bob' },
+      page: 2,
+    });
+
+    expect(presentationStore.getState().active).toBe(true);
+    expect(presentationStore.getState().presenter).toEqual({ studentId: 'stu-2', studentName: 'Bob' });
+    expect(presentationStore.getState().page).toBe(2);
+    expect(addToast).toHaveBeenCalled();
+  });
+
+  it('忽略其他课节的演示广播', () => {
+    renderHook(() => useClassroomSocket(makeOptions()));
+
+    trigger('student-presentation-changed', {
+      lessonId: 'other-lesson',
+      active: true,
+      presenter: { studentId: 'stu-2', studentName: 'Bob' },
+    });
+
+    expect(presentationStore.getState().active).toBe(false);
+  });
+
+  it('跟随演示者的翻页与 Tab 变化', () => {
+    renderHook(() => useClassroomSocket(makeOptions()));
+
+    trigger('student-presentation-changed', {
+      lessonId: 'l1',
+      active: true,
+      presenter: { studentId: 'stu-2', studentName: 'Bob' },
+    });
+    trigger('whiteboard-sync', { roomId: 'l1', type: 'page-change', payload: { page: 4 } });
+    trigger('student-lesson-tab-changed', { lessonId: 'l1', tab: 'courseware' });
+
+    expect(presentationStore.getState().page).toBe(4);
+    expect(presentationStore.getState().tab).toBe('courseware');
   });
 });

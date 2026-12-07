@@ -10,6 +10,7 @@ import { parsePagination } from '../utils/pagination.js';
 import type { ServerContext } from '../context.js';
 import { diagnosticService, VALID_ICEBREAKER_MOODS } from '../services/diagnostic-service.js';
 import { whiteboardService } from '../services/whiteboard-service.js';
+import { presentationService } from '../services/presentation-service.js';
 import { LessonService } from '../services/lesson-service.js';
 import { segmentGateService } from '../services/segment-gate-service.js';
 import {
@@ -95,6 +96,10 @@ export function requireWhiteboardWriteAccess() {
     // ── 课程主教学白板 ──
     const isTeacherOrAdmin = isAdmin || session.role === 'teacher';
     if (!isTeacherOrAdmin) {
+      // 学生演示租约：被教师指定的学生在演示期间可写本课节白板，结束后立即失效。
+      if (presentationService.isPresenterAmong(id, [session.studentId, session.userId])) {
+        return next();
+      }
       return res.status(403).json({
         success: false,
         error: 'Forbidden: Students cannot modify classroom whiteboards',
