@@ -157,6 +157,7 @@ describe('学生流程守卫', () => {
         attempts: [],
       },
       setActiveSegment: fetchMock,
+      stepSegment: fetchMock,
       advanceStage: fetchMock,
       sendMessage: vi.fn(),
       refresh: vi.fn(),
@@ -164,6 +165,7 @@ describe('学生流程守卫', () => {
     const guarded = guardStudentFlow(flow);
 
     expect(() => guarded.setActiveSegment('seg-2')).toThrow(STUDENT_SEGMENT_GUARD_ERROR);
+    expect(() => guarded.stepSegment(1)).toThrow(STUDENT_SEGMENT_GUARD_ERROR);
     expect(() => guarded.advanceStage('AFTER_CLASS')).toThrow(STUDENT_STAGE_GUARD_ERROR);
     expect(fetchMock).not.toHaveBeenCalled();
   });
