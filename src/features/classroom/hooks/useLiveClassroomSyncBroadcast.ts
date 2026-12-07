@@ -7,6 +7,8 @@ export function useLiveClassroomSyncBroadcast(options: {
   selectedLesson: string | null;
   liveClassSelectedClassId: string | null;
   activeSegmentId: string | null;
+  /** 学案活动指针（IL153V）；可选，缺省时仅同步环节。 */
+  activeActivityId?: string | null;
   middleTab: TeacherMiddleTab;
   isClassLocked: boolean;
   liveClassIsActive: boolean;
@@ -21,6 +23,7 @@ export function useLiveClassroomSyncBroadcast(options: {
     selectedLesson,
     liveClassSelectedClassId,
     activeSegmentId,
+    activeActivityId = null,
     middleTab,
     isClassLocked,
     liveClassIsActive,
@@ -38,6 +41,11 @@ export function useLiveClassroomSyncBroadcast(options: {
   const syncChannelRef = useRef<ClassroomSyncChannel | null>(null);
   const segWriteTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastPersistedSegmentRef = useRef<string | null>(null);
+  // 活动指针单独一个防抖器与已写值：活动常在同一环节内切换，不能靠环节变化触发落库。
+  // socket 广播时服务端已经写过一次，这里补 HTTP 回写是为了 socket 尚未连上
+  // 或广播失败时，教师刷新 / 换设备仍能恢复到当前活动。
+  const activityWriteTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastPersistedActivityRef = useRef<string | null>(null);
 
   const syncSnapshotRef = useRef({
     selectedLesson,
@@ -168,6 +176,7 @@ export function useLiveClassroomSyncBroadcast(options: {
 
   useEffect(() => {
     lastPersistedSegmentRef.current = null;
+    lastPersistedActivityRef.current = null;
   }, [selectedLesson]);
 
   useEffect(() => {
@@ -201,6 +210,39 @@ export function useLiveClassroomSyncBroadcast(options: {
       }
     };
   }, [activeSegmentId, selectedLesson, hasActiveSession]);
+
+  // 学案活动指针对齐（IL153V）。与上一 effect 同节奏（500ms 防抖），字段独立提交，
+  // 服务端按字段做 json_set，不会覆盖并发写过的 currentPage。
+  useEffect(() => {
+    if (activityWriteTimerRef.current) {
+      clearTimeout(activityWriteTimerRef.current);
+      activityWriteTimerRef.current = null;
+    }
+    if (!selectedLesson || !hasActiveSession || !activeActivityId) return;
+    if (activeActivityId === lastPersistedActivityRef.current) return;
+    activityWriteTimerRef.current = setTimeout(() => {
+      const targetActivityId = activeActivityId;
+      fetch(`/api/classroom/sessions/${encodeURIComponent(selectedLesson)}/view-state`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ activeActivityId: targetActivityId }),
+      })
+        .then((res) => {
+          if (res.ok) {
+            lastPersistedActivityRef.current = targetActivityId;
+          } else if (res.status === 429) {
+            console.warn('[LiveClassroomView] view-state rate-limited (HTTP 429), skipping activity write.');
+          }
+        })
+        .catch(() => {});
+    }, 500);
+    return () => {
+      if (activityWriteTimerRef.current) {
+        clearTimeout(activityWriteTimerRef.current);
+        activityWriteTimerRef.current = null;
+      }
+    };
+  }, [activeActivityId, selectedLesson, hasActiveSession]);
 
   useEffect(() => {
     syncChannelRef.current?.broadcastChangeTab(mapTeacherMiddleTabToStudentTab(middleTab));

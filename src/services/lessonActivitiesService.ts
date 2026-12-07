@@ -5,8 +5,10 @@
  */
 
 // ── 活动（lesson_activities）──────────────────────────────────────────────
-export async function getLessonActivities(lessonId: string) {
-  const res = await fetch(`/api/lessons/${lessonId}/activities`);
+/** `includeHidden` 只对课节教师/管理员生效：活动总览要能展示未发布项并禁用跳转（IL153V）。 */
+export async function getLessonActivities(lessonId: string, options: { includeHidden?: boolean } = {}) {
+  const query = options.includeHidden ? '?includeHidden=1' : '';
+  const res = await fetch(`/api/lessons/${lessonId}/activities${query}`);
   if (!res.ok) return { ok: false, error: await res.json().catch(() => ({})) };
   return { ok: true, data: await res.json() };
 }

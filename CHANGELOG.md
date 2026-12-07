@@ -12,6 +12,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Features
 
+- **学案课堂支持活动级前进/后退与活动总览跳转（Issue IL153V）**：此前学案课只有「环节级」上/下一环节（!160），教师无法把全班精确带到同一环节里的第 2、3 个活动，也没有全课活动的总览入口。现在「教学光标」扩展为 `activeSegmentId` + `activeActivityId` 双指针：
+
+  - **教师端**：学案工作区顶栏新增「上一活动 / 下一活动 / 位置 / 活动总览」。总览按环节归类（与 IL14JX 同一套「活动类型 → 环节类型」映射），未发布活动显示为禁用项并标注「未发布」，不会把学生带进空活动；切活动跨环节时复用「广播环节」的完整副作用链，同一环节内只在原地切换活动。
+  - **服务端**：新增 socket 事件 `teacher-broadcast-activity`（仅教师/管理员，演示期间与环节广播同口径拒绝）→ 校验活动归属本课且学生可见（`visible=1` 且 `release_at` 已到）→ 由 `lessons.timeline` 推导承载环节（客户端传入的环节 id 必须真实存在，否则回落到承载该类型的第一个学案环节）→ 写 `settings_json.viewState.activeActivityId` 并广播 `student-active-activity-changed { lessonId, activeActivityId, activeSegmentId }`。活动指针与 `currentPage` 都用 `json_set` 原子写，互不覆盖。
+  - **学生端**：收到广播后跟随教师活动；可在活动导航中回看其它活动，页头出现「回到当前活动」提示（不强制锁定导航）。进课 / 刷新 / 迟到通过 `POST /api/lessons/:id/segment-access` 新增的 `activeActivityId` 一次性恢复，无需额外请求；`studentFlowGuard` 同步拒绝学生调用 `flow.setActiveActivity`。
+  - **数据与兼容**：不新增数据库迁移（继续使用 `settings_json.viewState`）；教师端活动列表用 `GET /api/lessons/:lessonId/activities?includeHidden=1`（仅课节教师/管理员，学生端仍只返回已发布项）。`ClassroomFlowController` 新增 `snapshot.activeActivityId` 与 `setActiveActivity()`，第三方模式包不实现也能照常工作。文档同步更新 `docs/reference/classroom-flow-server.md`。
+
 - **教师指定学生演示，课堂界面像教师广播一样同步给全班**：互动课堂新增「学生演示」租约（`server/services/presentation-service.ts` + `lessonPresenters` 运行时状态）。教师可从本课节在线学生中选择一名演示者；演示期间该学生临时获得本课节白板的写权限与 Tab / 翻页 / 最大化 / 平铺广播权，其他学生继续复用现有的 `whiteboard-sync`、`student-lesson-tab-changed`、`whiteboard-fullscreen-changed`、`whiteboard-tiling-changed` 处理器跟随，不需要第二套广播协议。服务端按会话校验租约（`canWriteWhiteboardRoom`、`requireWhiteboardWriteAccess`）：演示者不能切环节 / 锁定 / 切课 / 点名，教师在演示期间也不能抢页指针；演示者豁免课堂交互锁定，但不豁免环节门禁。owner socket 断线保留 15 秒宽限并可重连重绑，迟到学生通过 `enter-lesson` / `join-room` 补发，开始 / 结束写入 `events` 审计。前端新增 `presentationStore`、演示 / 跟随横幅、教师指定弹窗与顶栏胶囊，并受「课堂工具 → 学生演示」开关控制；白板读写逻辑抽成 `useLessonWhiteboardWrites`，教师端与演示端共用。
 
 - **教师可独立启用/停用自己需要的插件（Issue IL0WSX / F-0028）**：新增迁移 `094_plugin_user_scopes` 的「用户 × 插件」个人启用偏好，缺行 = 继承全局，`effective = 全局 active AND 个人未停用`。安装/卸载/全局启停/配置/能力与网络授权仍是管理员专属且保持实例级语义；个人开关只是**投影视图**，不触发生命周期、不新增 worker、不绕过任何审批链，教师之间互不影响。新增 `GET /api/plugins/my-scopes` 与 `PUT /api/plugins/:id/my-scope`（只写会话用户那一份，body 伪造 userId 无效），`GET /api/plugins` 与前端插件列表同步补 `globalStatus` / `userEnabled` / `effective`（保留 `status` 原义以兼容旧端）。服务端在 contributions、命令派发、沙箱命令与插件 REST 网关四处按会话身份强制校验；命令归属解析只对能确定的插件命令生效，内核命令不受影响，管理员批准的公开路由与学生端行为不变（D2 / D3）。新增 CommandBus action `plugin.set_user_scope`（`plugin:self_scope`、非高危、`exposeToAgent: false`，不进 AI 工具箱），个人开关变更写 `plugin.user_scope_changed` 安全审计。前端新增插件中心「我的插件」标签页：原生 `switch` 输入（缺失时按需加载 polyfill）+ 课堂进行中切换走原生 `<dialog>` 二次确认；全局停用插件显示「管理员已停用」并禁用开关。文档同步澄清「多租户隔离」措辞，明确单租户（ADR-001）下这是用户偏好而非租户列。

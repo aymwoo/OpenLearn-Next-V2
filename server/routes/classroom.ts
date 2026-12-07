@@ -836,15 +836,16 @@ export function registerClassroomRoutes(
   );
 
   // 会话视图状态回写（课堂会话保存与恢复）：
-  // 教师端切换白板页 / 教学环节时调用，前端防抖 500ms。
-  // currentPage 存 settings_json.viewState；activeSegmentId 存休眠列 current_segment_id。
+  // 教师端切换白板页 / 教学环节 / 学案活动时调用，前端防抖 500ms。
+  // currentPage / activeActivityId 存 settings_json.viewState；activeSegmentId 存休眠列
+  // current_segment_id。三个字段互相独立：只传哪个就改哪个，不覆盖并发写入。
   app.post(
     '/api/classroom/sessions/:lessonId/view-state',
     requireAuth('teacher', 'administrator'),
     (req: Request, res: Response) => {
       try {
         const { lessonId } = req.params;
-        const { currentPage, activeSegmentId } = req.body || {};
+        const { currentPage, activeSegmentId, activeActivityId } = req.body || {};
 
         // 活动会话查找收敛在 ClassroomSessionService（#427）。
         const session = classroomSessionService.getActiveSessionForLesson(lessonId);
@@ -864,11 +865,20 @@ export function registerClassroomRoutes(
           page = parsed;
         }
 
+        let activityId: string | null | undefined;
+        if (activeActivityId !== undefined) {
+          if (activeActivityId !== null && (typeof activeActivityId !== 'string' || activeActivityId.length > 128)) {
+            return res.status(400).json({ error: 'Invalid activeActivityId' });
+          }
+          activityId = activeActivityId;
+        }
+
         // P1-4：currentPage 由服务层用 json_set 原子更新，不读整列覆盖并发字段。
         const viewState = classroomSessionService.updateViewState(String(session.id), {
           currentPage: page,
           activeSegmentId:
             activeSegmentId === undefined ? undefined : activeSegmentId === null ? null : String(activeSegmentId),
+          activeActivityId: activityId,
         });
 
         res.json({ success: true, viewState: viewState ?? {} });

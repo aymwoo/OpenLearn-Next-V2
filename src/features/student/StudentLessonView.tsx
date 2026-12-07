@@ -8,6 +8,11 @@ import { WhiteboardStudentClassroom } from './mode-classroom/WhiteboardStudentCl
 import { XueanStudentClassroom } from './mode-classroom/XueanStudentClassroom';
 import { SegmentGateBanner } from './SegmentGateBanner';
 import { useSegmentAccess } from './useSegmentAccess';
+import {
+  classroomActivityCursorStore,
+  readActivityCursor,
+  useActivityCursor,
+} from '../../store/classroomActivityCursorStore';
 import { StudentIcebreakerModal } from './StudentIcebreakerModal';
 import { useStudentActiveSession } from './useStudentActiveSession';
 import type { StudentFullscreenPanel } from './studentFullscreenLayout';
@@ -104,6 +109,19 @@ export function StudentLessonView(props: StudentLessonViewProps) {
     const target = segmentAccess.visibleSegmentId;
     if (target && target !== activeSegmentId) setActiveSegmentId(target);
   }, [segmentAccess.followedClassSegment, segmentAccess.visibleSegmentId, activeSegmentId, setActiveSegmentId]);
+
+  // 全班当前学案活动（IL153V）：进课 / 刷新 / 迟到进入时从 segment-access 恢复活动标签页。
+  // 只在本地还没有本课游标时写入 —— 已经通过 socket 收到更新的指针时，不能让这次
+  // （可能更旧的）响应把它覆盖回去。
+  useEffect(() => {
+    const pointer = segmentAccess.activeActivityId;
+    if (!selectedLesson || !pointer) return;
+    if (readActivityCursor(selectedLesson)) return;
+    classroomActivityCursorStore.getState().setCursor(selectedLesson, pointer);
+  }, [segmentAccess.activeActivityId, selectedLesson]);
+
+  // 活动指针变化要驱动学生 flow 快照重渲染（学案视图据此跟随教师）。
+  const activeActivityId = useActivityCursor(selectedLesson);
 
   // 班级 id（供授课工作区控制器与破冰逻辑共用）
   const [resolvedClassId, setResolvedClassId] = useState<string | null>(null);
@@ -301,6 +319,7 @@ export function StudentLessonView(props: StudentLessonViewProps) {
       classId: effectiveClassId,
       stage: sessionStage,
       activeSegmentId,
+      activeActivityId,
       segments: timelineSegments ?? [],
       students,
       onlineStudentIds: [],
@@ -311,6 +330,9 @@ export function StudentLessonView(props: StudentLessonViewProps) {
     },
     stepSegment() {
       /* guardStudentFlow 会替换；学生不得推进全班环节 */
+    },
+    setActiveActivity() {
+      /* guardStudentFlow 会替换；学生不得更改全班当前活动 */
     },
     advanceStage() {
       /* guardStudentFlow 会替换；这里不再请求全班阶段接口 */

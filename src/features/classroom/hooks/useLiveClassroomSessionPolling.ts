@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
 import { appStore } from '../../../store/appStore';
+import { classroomActivityCursorStore, readActivityCursor } from '../../../store/classroomActivityCursorStore';
 import { isInProgressClassLocked } from '../class-session-lock';
 import { isTerminalResourceStatus } from '../../../utils/polling-guard';
 import { toContentKey } from '../../../utils/contentEqual';
@@ -148,6 +149,13 @@ export function useLiveClassroomSessionPolling(options: {
           const restoredPage = Number(data.viewState?.currentPage);
           if (Number.isFinite(restoredPage) && restoredPage > 0) {
             setRestoredCurrentPage(restoredPage);
+          }
+          // 4) 当前学案活动（IL153V）：教师刷新 / 换设备重进课堂时恢复活动指针。
+          //    只在本地还没有本课游标时恢复，避免某次回写失败（会话刚归档等）后
+          //    按 15s 轮询把老师刚点开的活动反复重置回旧值。
+          const persistedActivityId = data.viewState?.activeActivityId;
+          if (typeof persistedActivityId === 'string' && persistedActivityId && !readActivityCursor(selectedLesson)) {
+            classroomActivityCursorStore.getState().setCursor(selectedLesson, persistedActivityId);
           }
         })
         .catch(() => {})

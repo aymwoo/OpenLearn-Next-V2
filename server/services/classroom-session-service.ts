@@ -81,6 +81,8 @@ export interface ClassroomSessionListResult {
 export interface SessionViewStatePatch {
   currentPage?: number;
   activeSegmentId?: string | null;
+  /** 学案活动指针（`settings_json.viewState.activeActivityId`），见 Issue IL153V。 */
+  activeActivityId?: string | null;
 }
 
 /** 会话现场：原始整行 + 当前活动投票 / 抢答器，由调用方按角色裁剪。 */
@@ -417,10 +419,11 @@ export class ClassroomSessionService {
   }
 
   /**
-   * 回写会话视图状态（教师切页 / 切环节的防抖落库）。
+   * 回写会话视图状态（教师切页 / 切环节 / 切学案活动时的防抖落库）。
    *
-   * currentPage 用 `json_set` 原子更新，避免读整列再写回覆盖掉并发的 countdown
-   * 等其它 settings 字段（P1-4）。返回更新后的 `viewState`；会话不存在返回 null。
+   * currentPage / activeActivityId 用 `json_set` 原子更新，避免读整列再写回覆盖掉并发的
+   * countdown 等其它 settings 字段（P1-4）；activeSegmentId 写休眠列 current_segment_id。
+   * 返回更新后的 `viewState`；会话不存在返回 null。
    */
   updateViewState(sessionId: string, patch: SessionViewStatePatch): Record<string, unknown> | null {
     if (patch.currentPage !== undefined) {
@@ -436,6 +439,19 @@ export class ClassroomSessionService {
     if (patch.activeSegmentId !== undefined) {
       const segmentId = patch.activeSegmentId === null ? null : String(patch.activeSegmentId).slice(0, 128);
       this.db.prepare('UPDATE classroom_sessions SET current_segment_id = ? WHERE id = ?').run(segmentId, sessionId);
+    }
+
+    // 学案活动指针与环节指针同属「教学光标」，但活动不是独立列：跟 currentPage 一样
+    // 走 json_set 原子写，避免读整列回写覆盖掉并发的 countdown / 白板页。
+    if (patch.activeActivityId !== undefined) {
+      const activityId = patch.activeActivityId === null ? null : String(patch.activeActivityId).slice(0, 128);
+      this.db
+        .prepare(
+          `UPDATE classroom_sessions
+              SET settings_json = json_set(coalesce(settings_json, '{}'), '$.viewState.activeActivityId', ?)
+            WHERE id = ?`,
+        )
+        .run(activityId, sessionId);
     }
 
     const fresh = this.db.prepare('SELECT settings_json FROM classroom_sessions WHERE id = ?').get(sessionId) as

@@ -7,9 +7,11 @@
  */
 import type { ClassroomActiveSegmentMainSlotProps } from '../../../plugin-host/types';
 import { xueanActivityTypeForSegment } from '../../../../packages/core/plugin-host/course-delivery-mode';
+import { useActivityCursor } from '../../../store/classroomActivityCursorStore';
 import { ProgressPanel } from '../../teacher/xuean/ProgressPanel';
 import { StudentXueanView } from '../../student/xuean/StudentXueanView';
 import { resolveSegmentStepIndex } from './segment-navigation';
+import { XueanActivityNavigation } from './XueanActivityNavigation';
 
 export type XueanModeWorkspaceRole = 'teacher' | 'student';
 
@@ -27,6 +29,10 @@ export function XueanModeWorkspace(props: ClassroomActiveSegmentMainSlotProps & 
   const currentIndex = flowSegments.findIndex((item) => item.id === activeSegmentId);
   const canGoPrev = resolveSegmentStepIndex(flowSegments, activeSegmentId, -1) >= 0;
   const canGoNext = resolveSegmentStepIndex(flowSegments, activeSegmentId, 1) >= 0;
+  // 活动指针同样取自快照（教师为本地指定值 / 学生为跟随值），不在工作区另建流程引擎。
+  const activeActivityId = flow.snapshot?.activeActivityId ?? null;
+  // 学生课堂跟随教师活动：store 是实时指针的唯一来源，预览 / 普通学案页没有游标时为空。
+  const followedActivityId = useActivityCursor(role === 'student' ? effectiveLessonId : null);
 
   return (
     <div
@@ -70,6 +76,17 @@ export function XueanModeWorkspace(props: ClassroomActiveSegmentMainSlotProps & 
             Mode Pack · 学案工作区
             <span className="ml-2 font-normal">环节：{title}</span>
           </div>
+          {effectiveLessonId && (
+            <XueanActivityNavigation
+              lessonId={effectiveLessonId}
+              activeActivityId={activeActivityId}
+              segments={flowSegments}
+              lang={lang === 'en' ? 'en' : 'zh'}
+              onJump={(activity) => {
+                flow.setActiveActivity?.(activity);
+              }}
+            />
+          )}
         </>
       )}
       <div className="min-h-0 flex-1">
@@ -83,6 +100,7 @@ export function XueanModeWorkspace(props: ClassroomActiveSegmentMainSlotProps & 
               showTitle={false}
               classId={classId ?? null}
               studentId={props.studentId ?? null}
+              followedActivityId={followedActivityId}
               onActivityProgressReported={(info) => {
                 void flow
                   .sendMessage({
@@ -105,7 +123,7 @@ export function XueanModeWorkspace(props: ClassroomActiveSegmentMainSlotProps & 
             <p className="text-xs text-muted p-3">缺少课节 id，无法加载学案。</p>
           )
         ) : (
-          <ProgressPanel activityType={segmentActivityType} />
+          <ProgressPanel activityType={segmentActivityType} activeActivityId={activeActivityId} />
         )}
       </div>
     </div>

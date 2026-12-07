@@ -24,6 +24,8 @@ export interface SegmentAccessState {
   segmentId: string | null;
   /** 服务端判定应跟随全班当前环节：把本地指针对齐到 visibleSegmentId 即可，不是门禁拒绝。 */
   followedClassSegment: boolean;
+  /** 全班当前学案活动指针（IL153V）：学生进课 / 刷新 / 迟到进入时据此恢复活动标签页。 */
+  activeActivityId: string | null;
 }
 
 const IDLE: SegmentAccessState = {
@@ -33,6 +35,7 @@ const IDLE: SegmentAccessState = {
   visibleSegmentId: null,
   segmentId: null,
   followedClassSegment: false,
+  activeActivityId: null,
 };
 
 function lockedFallback(segmentId: string | null, reason: string): SegmentAccessState {
@@ -44,6 +47,7 @@ function lockedFallback(segmentId: string | null, reason: string): SegmentAccess
     visibleSegmentId: null,
     segmentId,
     followedClassSegment: false,
+    activeActivityId: null,
   };
 }
 
@@ -84,6 +88,7 @@ export function useSegmentAccess(lessonId: string | null, targetSegmentId: strin
             typeof body.visibleSegmentId === 'string' ? body.visibleSegmentId : body.allowed ? targetSegmentId : null,
           segmentId: targetSegmentId,
           followedClassSegment: body.followedClassSegment === true,
+          activeActivityId: typeof body.activeActivityId === 'string' ? body.activeActivityId : null,
         });
         return;
       }

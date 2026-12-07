@@ -180,6 +180,7 @@ describe('学案学生壳的环节扩展与门禁兜底', () => {
     visibleSegmentId: 'seg-1',
     segmentId: 'seg-1',
     followedClassSegment: false,
+    activeActivityId: null,
   };
   const flow = {
     snapshot: {

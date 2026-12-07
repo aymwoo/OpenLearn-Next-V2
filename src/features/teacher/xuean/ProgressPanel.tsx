@@ -89,7 +89,10 @@ function formatSubmission(json: string): string {
   }
 }
 
-export function ProgressPanel({ activityType }: { activityType?: string | null } = {}) {
+export function ProgressPanel({
+  activityType,
+  activeActivityId,
+}: { activityType?: string | null; activeActivityId?: string | null } = {}) {
   const appData = useOptionalAppData();
   const lessonId = appData?.selectedLesson ?? '';
   const students = appData?.students ?? [];
@@ -350,8 +353,15 @@ export function ProgressPanel({ activityType }: { activityType?: string | null }
               }))
             : [];
           const revision = progress.reduce((max, row) => Math.max(max, row.revision), 0);
+          // IL153V：标出全班当前活动，老师一眼能看出「同学们正在做哪一个」。
+          const isCurrentActivity = Boolean(activeActivityId) && a.id === activeActivityId;
           return (
-            <div key={a.id} className="rounded-xl border border-theme bg-surface overflow-hidden">
+            <div
+              key={a.id}
+              className={`rounded-xl border bg-surface overflow-hidden ${
+                isCurrentActivity ? 'border-primary-theme/60 ring-1 ring-primary-theme/30' : 'border-theme'
+              }`}
+            >
               {/* 活动摘要行（点击展开） */}
               <button
                 type="button"
@@ -367,6 +377,11 @@ export function ProgressPanel({ activityType }: { activityType?: string | null }
                     <span className="text-[10px] font-bold uppercase text-primary-theme">
                       {ACTIVITY_TYPE_LABELS[a.type] ?? a.type}
                     </span>
+                    {isCurrentActivity && (
+                      <span className="rounded bg-primary-theme/15 px-1 py-0.5 text-[10px] font-bold text-primary-theme">
+                        当前
+                      </span>
+                    )}
                   </div>
                   <p className="text-sm font-semibold text-main truncate">{a.title}</p>
                 </div>

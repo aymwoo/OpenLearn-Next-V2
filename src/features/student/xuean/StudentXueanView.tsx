@@ -107,6 +107,11 @@ interface Props {
   classId?: string | null;
   /** 教师预览：透传给 Surface 宿主，attempt 写 is_preview=1，不计入学生统计。 */
   preview?: boolean;
+  /**
+   * 全班当前活动指针（IL153V）。变化时自动切到该活动；学生手动切换后不强制拉回，
+   * 只在页头给出「回到当前活动」提示。
+   */
+  followedActivityId?: string | null;
 }
 
 export function StudentXueanView({
@@ -118,6 +123,7 @@ export function StudentXueanView({
   studentId = null,
   classId = null,
   preview = false,
+  followedActivityId = null,
 }: Props) {
   const [data, setData] = useState<XueanData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -181,6 +187,20 @@ export function StudentXueanView({
     });
   }, [data]);
 
+  // 教师指定活动（IL153V）：指针**变化时**才切换，学生手动点其它活动不会被立刻拉回；
+  // 用 ref 记住已应用的指针，避免每次 refresh（data 换新对象）都把学生拽回教师的活动。
+  const appliedFollowRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!followedActivityId) {
+      appliedFollowRef.current = null;
+      return;
+    }
+    if (appliedFollowRef.current === followedActivityId) return;
+    if (!data?.activities.some((activity) => activity.id === followedActivityId)) return;
+    appliedFollowRef.current = followedActivityId;
+    setActiveItem(followedActivityId);
+  }, [followedActivityId, data]);
+
   // 活动导航横向滚动：切换时把选中项滚入可视区（只滚动导航自身）。
   const tablistRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
@@ -220,6 +240,12 @@ export function StudentXueanView({
   }).length;
 
   const completedPercent = data.activities.length > 0 ? (completedCount / data.activities.length) * 100 : 0;
+
+  // 教师正在开展的活动与学生当前查看的不一致时提示（不锁定导航：学生可能想回看前一个活动）。
+  const followedActivity = followedActivityId
+    ? (data.activities.find((activity) => activity.id === followedActivityId) ?? null)
+    : null;
+  const isAwayFromFollowed = Boolean(followedActivity) && currentItem !== followedActivity?.id;
 
   // 活动导航：单行横向滚动，点击直接切换中间内容
   const tabsNode = (
@@ -309,6 +335,26 @@ export function StudentXueanView({
           </div>
         )}
       </div>
+
+      {isAwayFromFollowed && followedActivity && (
+        <div
+          data-testid="xuean-follow-activity-banner"
+          role="status"
+          className="z-10 flex shrink-0 flex-wrap items-center gap-2 border-b border-primary-theme/30 bg-primary-theme/5 px-5 py-1.5 text-xs text-main sm:px-6"
+        >
+          <span className="min-w-0 truncate">
+            {lang === 'zh' ? '教师正在开展：' : 'Teacher is on: '}
+            <strong className="font-semibold">{followedActivity.title}</strong>
+          </span>
+          <button
+            type="button"
+            onClick={() => setActiveItem(followedActivity.id)}
+            className="ml-auto shrink-0 cursor-pointer rounded-md border border-primary-theme/40 bg-surface px-2 py-0.5 text-[11px] font-semibold text-primary-theme hover:bg-primary-theme/10"
+          >
+            {lang === 'zh' ? '回到当前活动' : 'Back to current'}
+          </button>
+        </div>
+      )}
 
       {/* 两栏：左侧当前内容（限宽可读），右侧导读栏（大屏才出现）。
           学案首页本身就在展示这些块，此时不再并排重复一份。 */}
