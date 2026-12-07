@@ -93,17 +93,23 @@ export function parseCompletedSegments(raw: string | null | undefined): string[]
   }
 }
 
+/** 「未归属」兜底区在界面最上方，和各环节共用同一条连续编号序列。 */
+const UNASSIGNED_SEGMENT_KEY = '__unassigned__';
+
 /** 学案活动行：环节抽屉与「未归属」兜底区共用，避免两处渲染漂移。 */
 function OutlineActivityRows({
   activities,
   segment,
   lessonId,
   lang,
+  numberOffset,
 }: {
   activities: OutlineActivity[];
   segment: TimelineSegmentItem;
   lessonId: string | null;
   lang: string;
+  /** 本区之前已展示的活动数，用于全课节连续编号（Issue IL15OT）。 */
+  numberOffset: number;
 }) {
   return (
     <div className="flex flex-col gap-1">
@@ -115,10 +121,10 @@ function OutlineActivityRows({
         >
           <div className="flex items-center gap-1.5 min-w-0">
             <span className="text-[10px] px-1.5 py-0.2 rounded font-mono font-bold bg-surface-secondary text-muted shrink-0">
-              A{activityIndex + 1}
+              A{numberOffset + activityIndex + 1}
             </span>
             <span className="truncate tracking-tight font-medium">
-              {activity.title || `${lang === 'zh' ? '活动' : 'Activity'} ${activityIndex + 1}`}
+              {activity.title || `${lang === 'zh' ? '活动' : 'Activity'} ${numberOffset + activityIndex + 1}`}
             </span>
             <span className="text-[10px] px-1 py-0.2 rounded border border-theme/50 text-muted shrink-0">
               {activity.type}
@@ -205,6 +211,20 @@ export function ClassroomTimelineSidebar({
     () => groupXueanActivities(outlineActivities, timelineSegments),
     [outlineActivities, timelineSegments],
   );
+
+  // Issue IL15OT：序号按界面自上而下的展示顺序连续编号 —— 未归属区在最上方先编号，
+  // 随后按 timelineSegments 顺序逐环节递增，不再在每个环节内从 A1 重新计数。
+  const activityNumberOffsets = useMemo(() => {
+    const offsets = new Map<string, number>();
+    let cursor = 0;
+    offsets.set(UNASSIGNED_SEGMENT_KEY, cursor);
+    cursor += groupedActivities.unassigned.length;
+    for (const seg of timelineSegments) {
+      offsets.set(seg.id, cursor);
+      cursor += groupedActivities.bySegmentId.get(seg.id)?.length ?? 0;
+    }
+    return offsets;
+  }, [groupedActivities, timelineSegments]);
 
   // 环节级班级完成度：`completed_segments` 是各学生的已完成环节 id 数组（JSON 串）。
   // 页行只关心自己所在环节的完成比例，先按环节汇总一次，避免逐页重复解析。
@@ -303,9 +323,13 @@ export function ClassroomTimelineSidebar({
                 </p>
                 <OutlineActivityRows
                   activities={groupedActivities.unassigned}
-                  segment={{ id: '__unassigned__', title: lang === 'zh' ? '未归属' : 'Unassigned' }}
+                  segment={{
+                    id: UNASSIGNED_SEGMENT_KEY,
+                    title: lang === 'zh' ? '未归属' : 'Unassigned',
+                  }}
                   lessonId={selectedLesson}
                   lang={lang}
+                  numberOffset={activityNumberOffsets.get(UNASSIGNED_SEGMENT_KEY) ?? 0}
                 />
               </div>
             )}
@@ -514,6 +538,7 @@ export function ClassroomTimelineSidebar({
                                   segment={seg}
                                   lessonId={selectedLesson}
                                   lang={lang}
+                                  numberOffset={activityNumberOffsets.get(seg.id) ?? 0}
                                 />
                               ) : (
                                 <div className="text-[11px] text-muted italic px-2 py-1.5 text-center bg-surface/50 rounded-lg border border-dashed border-theme/50">
