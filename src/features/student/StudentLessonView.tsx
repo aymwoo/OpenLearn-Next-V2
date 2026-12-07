@@ -309,6 +309,9 @@ export function StudentLessonView(props: StudentLessonViewProps) {
     setActiveSegment() {
       /* guardStudentFlow 会替换；这里不再请求全班环节接口 */
     },
+    stepSegment() {
+      /* guardStudentFlow 会替换；学生不得推进全班环节 */
+    },
     advanceStage() {
       /* guardStudentFlow 会替换；这里不再请求全班阶段接口 */
     },

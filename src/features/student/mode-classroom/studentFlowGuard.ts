@@ -14,6 +14,9 @@ export function guardStudentFlow(flow: ClassroomFlowController): ClassroomFlowCo
     setActiveSegment() {
       throw new Error(SEGMENT_ERROR);
     },
+    stepSegment() {
+      throw new Error(SEGMENT_ERROR);
+    },
     advanceStage() {
       throw new Error(STAGE_ERROR);
     },
