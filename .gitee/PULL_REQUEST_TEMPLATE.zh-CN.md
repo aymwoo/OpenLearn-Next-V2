@@ -26,3 +26,12 @@ Closes: https://gitee.com/aymwoo/openlearn-next/issues/<issue-id>
 ## 截图 / 录屏
 
 <!-- UI 变更必填；非 UI 变更可删除本节。 -->
+
+<!--
+⚠️ Gitee 的 PR / Issue 正文**不渲染仓库相对路径**，写 `![...](.gitee/pr-assets/x.png)`
+只会显示占位符。截图先提交进仓库（建议放 `.gitee/pr-assets/`），再用 raw 绝对地址引用：
+
+    ![说明](https://gitee.com/aymwoo/openlearn-next/raw/main/.gitee/pr-assets/<文件名>.png)
+
+注意 `raw/<默认分支>/`，默认分支是 main（写 master 会 404）。
+-->

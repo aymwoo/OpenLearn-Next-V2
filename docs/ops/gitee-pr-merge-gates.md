@@ -54,6 +54,26 @@ git branch -D <head-branch>
 | `gitee pr review` 无 `-b` 时没有任何输出/提示                     | 已批准，但不留痕迹                | 想留证据就带 `-b`                                           |
 | `gitee issue view` / `gitee pr view` 加 `--json` 偶发解析失败     | CLI 在 JSON 后追加了升级提示      | 管道里用 `python3 -c` 取字段，别直接 `jq`                   |
 | PR 正文要整段替换                                                 | `--body` 只接受一整段             | 先写到文件，再 `--body "$(cat file)"`                       |
+| PR 正文里的图片只显示占位符                                       | Gitee **不渲染仓库相对路径**      | 用 raw 绝对地址，见下节                                     |
+
+## PR 正文里的截图引用
+
+Gitee 的 PR / Issue 正文**不解析仓库相对路径**：写 `![...](.gitee/pr-assets/x.png)` 只会渲染成占位符（仓库里早先的 PR 多半也踩过这个坑，图片其实已在 `main` 上，只是引用方式不对）。
+
+正确做法分两步：
+
+1. **先把图片提交进仓库**，建议放 `.gitee/pr-assets/`（命名用 issue 号前缀，如 `il153v-teacher-activity-nav.png`）；
+2. **正文里用 raw 绝对地址引用**，默认分支是 `main`：
+
+   ```markdown
+   ![教师端活动总览](https://gitee.com/aymwoo/openlearn-next/raw/main/.gitee/pr-assets/il153v-teacher-activity-overview.png)
+   ```
+
+注意三点：
+
+- 路径里的分支必须是默认分支（本仓库是 `main`，写 `master` 会 404）；
+- raw 地址会 302 跳到对象存储，是正常行为，浏览器直接渲染没有问题；
+- 图片必须在**合并后**才可稳定访问（合并前 `raw/main` 上还没有该文件）。PR 尚未合并时若想自检，先用本地 `http://localhost:9000/...` 或等合并后再贴。
 
 ## 合并前的门禁（与 AGENTS.md 第 3 节一致）
 

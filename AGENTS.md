@@ -166,6 +166,7 @@ All AI coding agents (including Antigravity, CodeBuddy, Cursor, Claude Code, Cop
   - 关联 Issue 关键词：在正文中通过 `Closes: https://gitee.com/aymwoo/openlearn-next/issues/<issue-id>` 绑定问题跟踪。**Gitee 用完整 URL 关闭 Issue，不识别 GitHub 的 `Fixes #123` 简写**（实测写完整 URL 后合并即自动关闭对应 Issue）；
   - 阐述改动要点：简要罗列变更内容（What）与设计取舍（Why）；
   - 完整的测试计划（Test Plan）：列出执行并通过的单元测试、集成测试或端到端验证；
+  - **UI 变更的截图必须用 raw 绝对地址**：Gitee 的 PR / Issue 正文**不渲染仓库相对路径**，`![...](.gitee/pr-assets/x.png)` 只会显示占位符。截图先提交进仓库（建议 `.gitee/pr-assets/`），正文里写 `![...](https://gitee.com/aymwoo/openlearn-next/raw/main/.gitee/pr-assets/x.png)`（默认分支是 `main`，写 `master` 会 404）。
 
 ### 3. 本地全套质量门禁 (Pre-PR Quality Gates)
 
