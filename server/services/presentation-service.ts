@@ -111,6 +111,11 @@ export class PresentationService {
       };
     }
 
+    // 没有租约，但可能残留上一份租约的宽限定时器（租约被 clearLessonRuntimeState
+    // 直接清理时不会经过 service）。创建新租约前必须取消，否则新租约的 owner
+    // 断线会被陈旧定时器吞掉，导致演示永不结束。
+    this.clearGrace(lessonId);
+
     const state: LessonPresenterState = {
       lessonId,
       classId: input.classId ?? null,
@@ -226,13 +231,19 @@ export class PresentationService {
   handleDisconnect(socketId: string, onExpire: (state: LessonPresenterState) => void): LessonPresenterState | null {
     const state = this.getBySocket(socketId);
     if (!state) return null;
-    if (this.graceTimers.has(state.lessonId)) return state;
+
+    // 同一课节可能残留上一次断线（或上一份租约）的定时器：先清掉再按当前
+    // owner socket 重新计时，避免 `handleDisconnect` 被直接短路、租约永不回收。
+    this.clearGrace(state.lessonId);
 
     const expiresAt = Date.now() + PRESENTATION_DISCONNECT_GRACE_MS;
     setLessonPresenter(state.lessonId, { ...state, expiresAt });
 
     const timer = setTimeout(() => {
-      this.graceTimers.delete(state.lessonId);
+      // 只清理自己注册的槽位：期间可能有新租约 / 新定时器复用同一 lessonId。
+      if (this.graceTimers.get(state.lessonId) === timer) {
+        this.graceTimers.delete(state.lessonId);
+      }
       const current = getLessonPresenter(state.lessonId);
       // 宽限期内已重连/换 socket：不再结束。
       if (!current || current.socketId !== socketId) return;

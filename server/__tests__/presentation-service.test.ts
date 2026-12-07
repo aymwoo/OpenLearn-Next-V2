@@ -51,6 +51,22 @@ describe('PresentationService · 学生演示租约', () => {
     expect(service.get('L1')?.socketId).toBe('sock-1b');
   });
 
+  it('拒绝第二名演示者时不会取消现有租约的断线宽限', () => {
+    start();
+    const expired: string[] = [];
+    service.handleDisconnect('sock-1', (state) => expired.push(state.studentId));
+
+    expect(start({ studentId: 's2', studentName: '李四', socketId: 'sock-2' })).toMatchObject({
+      ok: false,
+      code: 'PRESENTATION_ACTIVE',
+    });
+
+    // 现有租约仍按原宽限回收，不会因为一次被拒的指定而永久占位。
+    vi.advanceTimersByTime(PRESENTATION_DISCONNECT_GRACE_MS);
+    expect(service.get('L1')).toBeUndefined();
+    expect(expired).toEqual(['s1']);
+  });
+
   it('参数缺失时拒绝', () => {
     expect(start({ lessonId: '' })).toMatchObject({ ok: false, code: 'INVALID_INPUT' });
     expect(start({ studentId: '' })).toMatchObject({ ok: false, code: 'INVALID_INPUT' });
@@ -93,6 +109,28 @@ describe('PresentationService · 学生演示租约', () => {
     expect(service.stopByStudent('s1', 'lesson-ended')?.lessonId).toBe('L1');
     expect(service.get('L1')).toBeUndefined();
     expect(service.stopByStudent('s1', 'lesson-ended')).toBeNull();
+  });
+
+  it('租约被外部清理后残留的宽限定时器不会吞掉新租约的断线回收', () => {
+    start();
+    service.handleDisconnect('sock-1', () => {});
+
+    // 模拟 `clearLessonRuntimeState`：共享 Map 被清空，但 service 内的定时器仍在。
+    lessonPresenters.delete('L1');
+
+    // 新学生开始演示：旧的宽限定时器必须被取消。
+    const next = start({ studentId: 's2', studentName: '李四', socketId: 'sock-2' });
+    expect(next.ok).toBe(true);
+    vi.advanceTimersByTime(PRESENTATION_DISCONNECT_GRACE_MS);
+    expect(service.get('L1')?.studentId).toBe('s2');
+
+    // 新租约的断线必须重新进入宽限并按时回收。
+    const expired: string[] = [];
+    service.handleDisconnect('sock-2', (state) => expired.push(state.studentId));
+    expect(service.get('L1')?.expiresAt).toBeTypeOf('number');
+    vi.advanceTimersByTime(PRESENTATION_DISCONNECT_GRACE_MS);
+    expect(service.get('L1')).toBeUndefined();
+    expect(expired).toEqual(['s2']);
   });
 
   it('生成给客户端的载荷：active 带演示者与状态，inactive 带结束原因', () => {

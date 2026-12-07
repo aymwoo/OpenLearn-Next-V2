@@ -1,5 +1,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { getPresentStudentIds, joinStaffSocketRooms, PRESENCE_STAFF_ROOM, setupPresence } from '../presence.js';
+import {
+  clearLessonPresentation,
+  getPresentStudentIds,
+  joinStaffSocketRooms,
+  PRESENCE_STAFF_ROOM,
+  setupPresence,
+} from '../presence.js';
 import { lessonActiveSegments, lessonPresenters, lessonTilingStates } from '../shared-state.js';
 import { presentationService } from '../services/presentation-service.js';
 import { kernelContainer } from '../../packages/core/kernel/index.js';
@@ -1271,6 +1277,41 @@ describe('学生演示租约（Presentation Lease）', () => {
     expect(presenter._emitted.filter((e: Emitted) => e.event === 'whiteboard-sync')).toHaveLength(0);
   });
 
+  it('课节结束时结束演示并广播 inactive + 审计，避免客户端停在演示态', () => {
+    const m = buildMocks();
+    const starter = m.connect('sock-starter');
+    joinStudent(m, 's1');
+    startPresentation(starter, { lessonId: 'L1', studentId: 's1', classId: 'c1' });
+    m.globalEmitted.length = 0;
+
+    expect(clearLessonPresentation('L1')).toBe(true);
+    expect(presentationService.get('L1')).toBeUndefined();
+    expect(m.globalEmitted).toContainEqual(
+      expect.objectContaining({
+        event: 'student-presentation-changed',
+        payload: expect.objectContaining({ lessonId: 'L1', active: false, reason: 'lesson-ended' }),
+      }),
+    );
+    expect(m.eventBus.publish).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'classroom.student_presentation_stopped',
+        payload: expect.objectContaining({ lessonId: 'L1', studentId: 's1', reason: 'lesson-ended' }),
+      }),
+    );
+    // 幂等：没有进行中的演示时不重复广播。
+    expect(clearLessonPresentation('L1')).toBe(false);
+  });
+
+  it('班级归属查询异常时仍可指定演示（按未知班级继续）', () => {
+    const m = buildMocks({ lookupThrows: true });
+    const starter = m.connect('sock-starter');
+    // 无会话学生：避免 enter-lesson 的班级房间校验先行抛错。
+    joinStudent(m, 's1', 'sock-s1', null);
+
+    expect(startPresentation(starter)).toEqual({ ok: true });
+    expect(presentationService.get('L1')?.studentId).toBe('s1');
+  });
+
   it('教师切到另一课节时结束旧课节的演示', () => {
     const m = buildMocks();
     const teacher = m.connect('sock-t');
@@ -1378,5 +1419,35 @@ describe('学生演示租约 · 状态上报与多标签页', () => {
 
     expect(second._emitted.filter((e: Emitted) => e.event === 'whiteboard-sync')).toHaveLength(0);
     expect(presentationService.get('L1')?.socketId).toBe('sock-s1');
+  });
+
+  it('演示者不能用其他课节的 elementId 发布白板事件', () => {
+    const m = buildMocks();
+    const starter = m.connect('sock-starter');
+    const presenter = startWithPresenter(m, starter);
+    const db = kernelContainer.db;
+    const elementId = 'pres-cross-lesson-element';
+    db.prepare('DELETE FROM whiteboard_elements WHERE id = ?').run(elementId);
+    db.prepare('INSERT INTO whiteboard_elements (id, lesson_id, type, data, created_at) VALUES (?, ?, ?, ?, ?)').run(
+      elementId,
+      'L2',
+      'pen',
+      '{}',
+      Date.now(),
+    );
+    try {
+      m.eventBus.publish.mockClear();
+      presenter.trigger('whiteboard-event', {
+        type: 'whiteboard.element_drawn',
+        payload: { lessonId: 'L1', elementId },
+        id: 'evt-cross-lesson',
+        timestamp: Date.now(),
+      });
+
+      expect(m.eventBus.publish).not.toHaveBeenCalled();
+      expect(presenter._emitted.filter((e: Emitted) => e.event === 'whiteboard-sync')).toHaveLength(0);
+    } finally {
+      db.prepare('DELETE FROM whiteboard_elements WHERE id = ?').run(elementId);
+    }
   });
 });

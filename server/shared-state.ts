@@ -151,7 +151,11 @@ export function setActiveCountdownBounded(lessonId: string, state: ActiveCountdo
 }
 
 /**
- * 集中清理指定课节的所有内存中常驻运行时状态（分段、倒计时与平铺广播缓存）。
+ * 集中清理指定课节的所有内存中常驻运行时状态（分段、倒计时、平铺广播缓存与演示租约）。
+ *
+ * ⚠️ 调用方必须先用 `clearLessonPresentation(lessonId)`（`server/presence.ts`）结束
+ * 进行中的学生演示：本函数只删内存 Map，不广播也不写审计，直接删租约会让客户端
+ * 永远停在「演示中」。
  */
 export function clearLessonRuntimeState(lessonId: string): void {
   if (!lessonId) return;

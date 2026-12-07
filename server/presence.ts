@@ -396,6 +396,7 @@ export const WHITEBOARD_FULLSCREEN_CHANGED = 'whiteboard-fullscreen-changed';
 let globalOnlineStudentsGetter: (() => string[]) | null = null;
 let globalActiveLessonsGetter: (() => Record<string, string>) | null = null;
 let globalMarkCheckedIn: ((lessonId: string, studentId: string) => boolean) | null = null;
+let globalLessonPresentationCleanup: ((lessonId: string) => boolean) | null = null;
 
 /** 读取当前实时在线的学生 ID 列表 */
 export function getOnlineStudentIds(): string[] {
@@ -437,6 +438,20 @@ export function getPresentStudentIds(lessonId: string | null | undefined): strin
  */
 export function markStudentCheckedIn(lessonId: string, studentId: string): boolean {
   return globalMarkCheckedIn ? globalMarkCheckedIn(lessonId, studentId) : false;
+}
+
+/**
+ * 课节结束 / 归档 / 删除时结束其学生演示。
+ *
+ * `clearLessonRuntimeState` 只删内存状态，不会广播也不会写审计；如果直接删
+ * `lessonPresenters`，客户端会永远停在「演示中」（横幅不消失、白板只读、
+ * Tab 被锁），教师再点「停止」也只会静默无操作。课节生命周期路径必须先调用
+ * 本函数，再清理运行时状态。
+ *
+ * @returns 是否真的结束了一个进行中的演示
+ */
+export function clearLessonPresentation(lessonId: string): boolean {
+  return globalLessonPresentationCleanup ? globalLessonPresentationCleanup(lessonId) : false;
 }
 
 export function setupPresence({
@@ -562,6 +577,16 @@ export function setupPresence({
       }),
     ).catch((err) => plog.warn({ err }, '[Presence] Failed to publish presentation audit event'));
   };
+
+  /** 课节结束 / 归档 / 删除：结束演示、广播 inactive 并写审计。 */
+  const stopPresentationForLesson = (lessonId: string): boolean => {
+    const stopped = presentationService.stop(lessonId, 'lesson-ended');
+    if (!stopped) return false;
+    emitPresentationChanged(stopped, false, 'lesson-ended');
+    publishPresentationAudit(stopped, 'stopped', null, 'lesson-ended');
+    return true;
+  };
+  globalLessonPresentationCleanup = stopPresentationForLesson;
 
   globalMarkCheckedIn = (lessonId: string, studentId: string): boolean => {
     if (!lessonId || !studentId) return false;
@@ -1415,8 +1440,15 @@ export function setupPresence({
           return;
         }
         const classId = boundClassId || data?.classId || null;
-        const studentClassIds = lookupStudentClassIds?.(studentId) ?? [];
-        if (classId && studentClassIds.length > 0 && !studentClassIds.includes(classId)) {
+        let presenterClassIds: string[] = [];
+        try {
+          presenterClassIds = lookupStudentClassIds?.(studentId) ?? [];
+        } catch (err) {
+          // 查询失败时按「未知班级」处理并继续：与空列表口径一致，避免把
+          // 正常演示请求变成 500 / 未捕获异常。
+          plog.warn({ err }, `[Presence] Failed to resolve class memberships for student ${studentId}`);
+        }
+        if (classId && presenterClassIds.length > 0 && !presenterClassIds.includes(classId)) {
           deny('Forbidden: Student is not a member of this class', 'STUDENT_NOT_IN_CLASS');
           return;
         }

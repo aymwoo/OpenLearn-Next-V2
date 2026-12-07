@@ -10,6 +10,7 @@ import type { ServerContext } from '../context.js';
 import { sendSafeError } from '../utils/error-handler.js';
 import { randomId } from '../utils/id.js';
 import {
+  clearLessonPresentation,
   emitClassroomEvent,
   getOnlineStudentIds,
   joinStaffSocketRooms,
@@ -155,6 +156,8 @@ export function registerClassroomRoutes(
       .prepare('SELECT id FROM classroom_sessions WHERE lesson_id = ? AND stage != ? LIMIT 1')
       .get(lessonId, ARCHIVED_REPORT_STAGE);
     if (!activeRemaining) {
+      // 先结束演示（广播 + 审计），再清理内存态：直接删 Map 会让客户端卡在演示态。
+      clearLessonPresentation(lessonId);
       clearLessonRuntimeState(lessonId);
       try {
         db.prepare('UPDATE students SET locked_lesson_id = NULL WHERE locked_lesson_id = ?').run(lessonId);
