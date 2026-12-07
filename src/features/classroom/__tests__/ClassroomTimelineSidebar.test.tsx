@@ -290,6 +290,45 @@ describe('ClassroomTimelineSidebar', () => {
     expect(screen.queryByTestId('xuean-unassigned-activities')).toBeNull();
   });
 
+  it('学案活动序号按展示顺序全课节连续编号，不随环节重置（IL15OT）', async () => {
+    setModePacksEnabledForTests(true);
+    mockGetLessonActivities.mockResolvedValue({
+      ok: true,
+      data: [
+        { id: 'a1', title: '活动一', type: 'reading', segment_id: 'seg-preview' },
+        { id: 'a2', title: '活动二', type: 'reading', segment_id: 'seg-preview' },
+        { id: 'a3', title: '活动三', type: 'quiz', segment_id: 'seg-drill' },
+        { id: 'a4', title: '活动四', type: 'quiz', segment_id: 'seg-drill' },
+        { id: 'a5', title: '插件活动', type: 'prov_openai:essay' },
+      ],
+    });
+    const xueanSegments: TimelineSegmentItem[] = [
+      { id: 'seg-preview', title: '预习', type: 'xuean:preview' },
+      { id: 'seg-drill', title: '练习', type: 'xuean:drill' },
+    ];
+
+    render(
+      <ClassroomTimelineSidebar
+        {...defaultProps}
+        timelineSegments={xueanSegments}
+        activeSegmentId="seg-preview"
+        expandedSegmentMap={{ 'seg-preview': true, 'seg-drill': true }}
+        getPagesForSegment={() => []}
+      />,
+    );
+
+    await screen.findByText('活动四');
+    const rowFor = (title: string) =>
+      screen.getAllByTestId('outline-xuean-activity-row').find((row) => within(row).queryByText(title))!;
+
+    // 未归属区在最上方先占 A1，各环节随后依次递增，不再各自从 A1 重排。
+    expect(within(rowFor('插件活动')).getByText('A1')).toBeTruthy();
+    expect(within(rowFor('活动一')).getByText('A2')).toBeTruthy();
+    expect(within(rowFor('活动二')).getByText('A3')).toBeTruthy();
+    expect(within(rowFor('活动三')).getByText('A4')).toBeTruthy();
+    expect(within(rowFor('活动四')).getByText('A5')).toBeTruthy();
+  });
+
   it('无法归类到环节的学案活动在「未归属」兜底区展示', async () => {
     setModePacksEnabledForTests(true);
     mockGetLessonActivities.mockResolvedValue({
