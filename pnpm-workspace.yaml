@@ -13,7 +13,8 @@ packages:
 
 overrides:
   proxy-addr: '>=2.0.8'
-  ws: '>=8.21.0'
+  # GHSA-37g9-w4hg-h9qr（ws 拒绝服务）。pptx-react-viewer > y-webrtc 带入 8.21.0，修复版 >=8.23.0。
+  ws: '>=8.23.0'
   socket.io-parser: '>=4.2.7'
   nanoid: '>=3.3.18'
   postcss: '>=8.5.23'
@@ -22,8 +23,8 @@ overrides:
   # GHSA-w5hq-g745-h8pq。任何 uuid <11.1.1 都抬到已修补版本。
   # exceljs 仍单独钉在 11.1.1（见下方 exceljs>uuid），避免把它抬到没有 CJS v4() 的主版本。
   uuid: '>=11.1.1'
-  # GHSA-p98j-92pf-mc4p / GHSA-6688-9rhm-gjv2。jspdf 4.2.1 仍带入 <=3.4.15。
-  dompurify: '>=3.4.16'
+  # GHSA-p98j-92pf-mc4p / GHSA-6688-9rhm-gjv2 / GHSA-hrxw-jjj6-2g2j。jspdf 4.2.1 仍带入 <3.5.0。
+  dompurify: '>=3.5.0'
   qs: '>=6.16.0'
   # GHSA-27r3-jxmh-p828：body-parser <1.20.9 存在压缩请求体尾部字节 DoS。
   body-parser: '>=1.20.9'
@@ -35,9 +36,9 @@ overrides:
   # GHSA-v775-f652-7rv6（Engine.IO DoS via unhandled upgrade error）。socket.io 4.8.x
   # 依赖 engine.io ~6.6.0，锁文件此前停在 6.6.11，修复版为 >=6.6.12。
   engine.io: '>=6.6.12'
-  # GHSA-ghv9-86vm-4v8m（cross-spawn 在 Windows 下执行批处理文件的命令注入）。
-  # eslint 10 依赖 cross-spawn 7.0.6；7.1.0 为已修复版本。
-  cross-spawn: '7.1.0'
+  # GHSA-ghv9-86vm-4v8m / GHSA-w3gc-668g-rf8f（cross-spawn 在 Windows 下的命令注入）。
+  # eslint 10 依赖 cross-spawn 7.0.6；7.1.1 为已修复版本。
+  cross-spawn: '7.1.1'
   # brace-expansion 5.x DoS（CVE-2026-14257 及后续）。v1/v2 属于 minimatch 3/5，不在公告范围内，不能整包抬到 5。
   'brace-expansion@>=4': '5.0.12'
   # jsdom 29 使用 undici 7。不要抬到 8（那是 jsdom 30 的主版本）。

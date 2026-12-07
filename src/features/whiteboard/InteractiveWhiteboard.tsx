@@ -310,7 +310,7 @@ export interface InteractiveWhiteboardProps {
    *
    * Issue IL043R：平铺结果是以教师画布的绝对像素写进元素数据的，
    * 学生端照搬像素在尺寸不同的屏幕上必然错位。这里只广播**状态**，
-   * 学生端拿��后用自己的画布尺寸重算同一套平铺算法。
+   * 学生端拿到后用自己的画布尺寸重算同一套平铺算法。
    */
   broadcastTiling?: boolean;
   /**
