@@ -22,6 +22,7 @@ import {
   Loader2,
 } from 'lucide-react';
 import type { StudentType } from '../../types/app';
+import type { BroadcastNoticeResult } from '../../services/classroom-sync-channel';
 import { escapeCSV } from '../../utils/csv';
 import { AccessibleTableRegion } from '../../components/AccessibleTableRegion';
 import {
@@ -31,7 +32,7 @@ import {
   DifferentiatedFollowupHub,
   StudentLearningDigestModal,
 } from './post-class';
-import type { StudentPersonalDigest } from './post-class';
+import type { FollowupTierGroup, StudentPersonalDigest } from './post-class';
 
 export interface ClassroomBriefingViewProps {
   selectedLesson: string | null;
@@ -46,6 +47,8 @@ export interface ClassroomBriefingViewProps {
   /** 归档成功后离开课堂、回到起始门户（由 LiveClassroomView 注入）。 */
   onArchived?: () => void;
   addToast: (title: string, message: string, type?: 'info' | 'success' | 'warning' | 'error') => void;
+  /** 差异化派发后的实时学生提醒，与课前/课后作业共用同一条广播通道。 */
+  onBroadcastNotice?: (msg: string) => Promise<BroadcastNoticeResult> | BroadcastNoticeResult | void;
 }
 
 export function ClassroomBriefingView({
@@ -60,6 +63,7 @@ export function ClassroomBriefingView({
   onReturnToPreClass,
   onArchived,
   addToast,
+  onBroadcastNotice,
 }: ClassroomBriefingViewProps) {
   const [loading, setLoading] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -342,6 +346,48 @@ export function ClassroomBriefingView({
   const initialTiers = useMemo(() => {
     return buildFollowupTiers(studentRecords, lessonTitle || '本节课');
   }, [studentRecords, lessonTitle]);
+
+  /**
+   * IL0ZWT：差异化派发的真实写入口。
+   *
+   * 统一写入口目前没有 targetStudents 字段（assignments 表只有 class_id/lesson_id），
+   * 因此按「每个非空梯队建一份班级作业」落库：标题与描述里写明梯队和成员名单，
+   * 配合通知里的「梯队→学生→资源包」映射，学生能认出自己该做哪一份；
+   * 不静默退化成全班同一份，也不改数据库/读侧口径。
+   *
+   * 只有每次 POST 都返回 assignmentId 才 resolve；任何一次失败都抛错，
+   * 由中枢显示 error toast，绝不出现「教师误报成功」。
+   */
+  const handleDispatchDifferentiatedHomework = useCallback(
+    async (tiers: FollowupTierGroup[]) => {
+      const groups = tiers.filter((group) => group.students.length > 0);
+      if (groups.length === 0) throw new Error('没有归入梯队的学生');
+      if (!selectedClassId) throw new Error('未选择班级，无法派发课后任务');
+
+      for (const group of groups) {
+        const studentNames = group.students.map((s) => s.studentName).join('、');
+        const detail = `${group.packageDescription}\n适用梯队：${group.title}\n适用学生：${studentNames}`;
+        const res = await fetch('/api/learning-surface-assignments', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            kind: 'traditional',
+            classId: selectedClassId,
+            lessonId: selectedLesson,
+            title: `${group.packageTitle}（${group.title}）`,
+            description: detail,
+            content: detail,
+            status: 'published',
+          }),
+        });
+        const data = await res.json().catch(() => null);
+        if (!res.ok || !data?.assignmentId) {
+          throw new Error(data?.error || `HTTP ${res.status}（${group.title}）`);
+        }
+      }
+    },
+    [selectedClassId, selectedLesson],
+  );
 
   const handleExportBriefingCSV = () => {
     const headers = [
@@ -840,6 +886,8 @@ export function ClassroomBriefingView({
       <DifferentiatedFollowupHub
         initialTiers={initialTiers}
         lessonTitle={lessonTitle}
+        onDispatchHomework={handleDispatchDifferentiatedHomework}
+        onBroadcastNotice={onBroadcastNotice}
         onSelectStudent={(stId) => {
           const raw = studentRecords.find((s) => s.id === stId);
           if (raw) {

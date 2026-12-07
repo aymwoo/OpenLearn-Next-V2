@@ -58,6 +58,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Fixes
 
+- **差异化课后巩固派发中枢的假成功派发（Issue IL0ZWT）**：原先点「一键派发」只是 600ms `setTimeout` + 翻转本地状态，没有 fetch/落库；唯一生产调用点又没有传 `onDispatchHomework`，而测试里手动注入的 mock 回调掩盖了断点 —— 教师看到成功 toast，学生端作业与通知却什么都没有。现在派发由宿主按梯队走统一写入口 `POST /api/learning-surface-assignments`（`kind: traditional`）真实落库：现有写入口没有按学生定向字段，故**每个非空梯队建一份班级作业**，标题与描述写明梯队和成员名单，全部拿到 `assignmentId` 才视为成功；任一步失败弹 error toast 且不显示「已派发到位」。生产调用点补齐派发执行器与 `onBroadcastNotice`，用「梯队→学生→资源包」文案走既有教师通知通道做实时提醒（广播失败不回退写入结果）；学情报告异步到达后中枢同步梯队，避免把占位分流写进作业。回归测试直接 mock fetch 断言 POST 请求体与失败路径，不再靠注入回调掩盖链路断点。
+
 - **社区插件一键热更新返回 500（Issue IL0QZ8）**：`reloadPlugin()` 在进入 worker/process 分支之前，先用 `data:` URL 执行新 bundle 以提取 manifest；被 external 的 `@openlearn/plugin-sdk` 裸导入无法从 data URL 解析，于是 process 模式插件（如流程图画板）在真正交给隔离运行时之前就抛 `HotReloadActivationError`，路由统一回 500 "Internal server error"。现在更新链路把 `validateAndBundleZip()` 已解析好的 manifest 直接传给 `reloadPlugin()`，跳过多余且有害的「执行代码猜 manifest」；新版本仍走原有 worker/process 重建，更新成功后保持 ACTIVE。同时把 `one-click-update` / `update-zip-raw` / `upload-zip-raw(update)` 三条更新入口的 PluginHost 域错误改为 400 + `PLUGIN_UPDATE_FAILED` + 脱敏后的可读原因（丢弃 bundle 的 data URL/base64），非插件域故障仍按 500 处理。新增回归测试覆盖「process + SDK 裸导入」插件的完整更新与失败时的错误语义。
 
 - **修复源码 U+FFFD 损坏并抬升 3 个高危依赖**：`server/__tests__/presence.test.ts`、`src/features/whiteboard/__tests__/useAutoTilingState-broadcast.test.ts` 与 `InteractiveWhiteboard.tsx` 中「学生端拿到后」的「到」在历史提交里被写成了两个 U+FFFD，现按 git 历史原文还原，源码编码检查重新通过。依赖侧把 `pnpm-workspace.yaml` 的覆盖版本抬到 `ws >=8.23.0`（GHSA-37g9-w4hg-h9qr）、`dompurify >=3.5.0`（GHSA-hrxw-jjj6-2g2j）、`cross-spawn 7.1.1`（GHSA-w3gc-668g-rf8f）并更新锁文件；`pnpm audit --audit-level high` 的高危/严重项由 3 个降到 0，剩余中低危项不在本次范围。

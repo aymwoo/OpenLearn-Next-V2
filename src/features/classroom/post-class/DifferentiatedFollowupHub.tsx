@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Send,
   CheckCircle2,
@@ -10,20 +10,36 @@ import {
   ArrowRight,
   UserCheck,
 } from 'lucide-react';
+import type { BroadcastNoticeResult } from '../../../services/classroom-sync-channel';
 import type { FollowupTierGroup, FollowupTierType, TierStudentItem } from './types';
 
 export interface DifferentiatedFollowupHubProps {
   initialTiers: FollowupTierGroup[];
   lessonTitle: string;
-  onDispatchHomework?: (dispatchedTiers: FollowupTierGroup[]) => void;
+  /**
+   * 真实派发执行器：由宿主按梯队把资源包写入统一作业入口。
+   * 只有所有作业都拿到 assignmentId 才允许 resolve；任何失败必须 reject。
+   */
+  onDispatchHomework: (dispatchedTiers: FollowupTierGroup[]) => void | Promise<void>;
+  /** 与课前 / 课后作业共用的教师→学生通知通道；只作实时提醒，不作为写入成功依据。 */
+  onBroadcastNotice?: (msg: string) => Promise<BroadcastNoticeResult> | BroadcastNoticeResult | void;
   onSelectStudent?: (studentId: string) => void;
   addToast: (title: string, message: string, type?: 'info' | 'success' | 'warning' | 'error') => void;
+}
+
+/** 班级广播是全体可见的，文案里显式写出梯队→学生→资源包映射，学生才知道自己该做哪一份。 */
+function buildDifferentiatedNotice(tiers: FollowupTierGroup[]): string {
+  const lines = tiers
+    .filter((group) => group.students.length > 0)
+    .map((group) => `${group.title}（${group.students.map((s) => s.studentName).join('、')}）：${group.packageTitle}`);
+  return `【差异化课后巩固任务】已按梯队派发：\n${lines.join('\n')}\n请到学生端「作业」中查看对应资源包。`;
 }
 
 export function DifferentiatedFollowupHub({
   initialTiers,
   lessonTitle,
   onDispatchHomework,
+  onBroadcastNotice,
   onSelectStudent,
   addToast,
 }: DifferentiatedFollowupHubProps) {
@@ -32,6 +48,14 @@ export function DifferentiatedFollowupHub({
   const [dispatching, setDispatching] = useState(false);
 
   const totalAssigned = tiers.reduce((acc, t) => acc + t.students.length, 0);
+  const dispatchedTierCount = tiers.filter((t) => t.students.length > 0).length;
+
+  // 学情报告异步拉取：initialTiers 会在挂载后从占位花名册换成真实分流结果。
+  // 不同步的话，派发按钮会把尚未分流的占位梯队写进作业表。
+  useEffect(() => {
+    setTiers(initialTiers);
+    setIsDispatched(false);
+  }, [initialTiers]);
 
   const handleMoveStudent = (student: TierStudentItem, fromTier: FollowupTierType, toTier: FollowupTierType) => {
     if (fromTier === toTier) return;
@@ -55,16 +79,38 @@ export function DifferentiatedFollowupHub({
     setIsDispatched(false);
   };
 
-  const handleDispatchAll = () => {
+  const handleDispatchAll = async () => {
+    if (dispatching || totalAssigned === 0) return;
     setDispatching(true);
-    setTimeout(() => {
-      setDispatching(false);
+    try {
+      // 成功与否只由执行器决定：它必须等到每个梯队都拿到 assignmentId 才 resolve。
+      await onDispatchHomework(tiers);
       setIsDispatched(true);
-      if (onDispatchHomework) {
-        onDispatchHomework(tiers);
+
+      // 实时提醒只是补充，广播失败不回退成「未派发」；文案由梯队名单映射出每人对应的资源包。
+      let noticeSuffix = '';
+      if (onBroadcastNotice) {
+        try {
+          const notice = await onBroadcastNotice(buildDifferentiatedNotice(tiers));
+          if (notice?.ok && notice.deliveredTo > 0) {
+            noticeSuffix = `，并提醒了 ${notice.deliveredTo} 名在线学生`;
+          }
+        } catch {
+          // 通知异常不影响作业已落库的结果
+        }
       }
-      addToast('✓ 差异化课后任务已成功派发', `已向全班 ${totalAssigned} 名同学精准分流推送对应学习资源包。`, 'success');
-    }, 600);
+
+      addToast(
+        '✓ 差异化课后任务已成功派发',
+        `已按 ${dispatchedTierCount} 个梯队创建 ${dispatchedTierCount} 份课后任务，覆盖 ${totalAssigned} 名同学，学生端作业列表可见${noticeSuffix}。`,
+        'success',
+      );
+    } catch (e) {
+      const reason = e instanceof Error ? e.message : '';
+      addToast('差异化课后任务派发失败', `未确认写入成功：${reason || '请求失败'}。请重试后再告知学生。`, 'error');
+    } finally {
+      setDispatching(false);
+    }
   };
 
   return (

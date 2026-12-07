@@ -1452,6 +1452,7 @@ export function LiveClassroomView({
           students,
           lang: lang as 'zh' | 'en',
           addToast,
+          onBroadcastNotice: (msg) => broadcastNotice(msg, 'homework'),
         }}
         timelineProps={{
           timelineSegments,

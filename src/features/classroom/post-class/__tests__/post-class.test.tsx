@@ -110,7 +110,7 @@ describe('post-class copilot reflection & followup tiering', () => {
 
   it('DifferentiatedFollowupHub: 交互与一键派发', async () => {
     const initialTiers = buildFollowupTiers(mockStudents, '力学基础');
-    const onDispatch = vi.fn();
+    const onDispatch = vi.fn().mockResolvedValue(undefined);
     const addToast = vi.fn();
 
     render(
@@ -136,6 +136,71 @@ describe('post-class copilot reflection & followup tiering', () => {
         'success',
       );
     });
+  });
+
+  it('DifferentiatedFollowupHub: 写入确认后才报成功，并广播梯队—学生—资源包映射', async () => {
+    const initialTiers = buildFollowupTiers(mockStudents, '力学基础');
+    let resolveDispatch!: () => void;
+    const onDispatch = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveDispatch = resolve;
+        }),
+    );
+    const onBroadcastNotice = vi.fn().mockResolvedValue({ ok: true, deliveredTo: 2 });
+    const addToast = vi.fn();
+
+    render(
+      <DifferentiatedFollowupHub
+        initialTiers={initialTiers}
+        lessonTitle="力学基础"
+        onDispatchHomework={onDispatch}
+        onBroadcastNotice={onBroadcastNotice}
+        addToast={addToast}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /一键派发至全班/i }));
+    await waitFor(() => expect(onDispatch).toHaveBeenCalledTimes(1));
+
+    // 执行器未 resolve（即未拿到 assignmentId）时不得弹出成功提示
+    expect(addToast).not.toHaveBeenCalledWith(expect.stringContaining('已成功派发'), expect.any(String), 'success');
+
+    resolveDispatch();
+    await waitFor(() => {
+      expect(onBroadcastNotice).toHaveBeenCalledTimes(1);
+      expect(addToast).toHaveBeenCalledWith(
+        expect.stringContaining('已成功派发'),
+        expect.stringContaining('提醒了 2 名在线学生'),
+        'success',
+      );
+    });
+    const notice = String(onBroadcastNotice.mock.calls[0][0]);
+    expect(notice).toContain('A 梯队');
+    expect(notice).toContain('张同学');
+    expect(notice).toContain('【拔高拓展包】');
+  });
+
+  it('DifferentiatedFollowupHub: 派发失败时给出 error toast 且不误报已派发', async () => {
+    const initialTiers = buildFollowupTiers(mockStudents, '力学基础');
+    const onDispatch = vi.fn().mockRejectedValue(new Error('HTTP 500'));
+    const addToast = vi.fn();
+
+    render(
+      <DifferentiatedFollowupHub
+        initialTiers={initialTiers}
+        lessonTitle="力学基础"
+        onDispatchHomework={onDispatch}
+        addToast={addToast}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /一键派发至全班/i }));
+    await waitFor(() => {
+      expect(addToast).toHaveBeenCalledWith('差异化课后任务派发失败', expect.stringContaining('HTTP 500'), 'error');
+    });
+    expect(addToast).not.toHaveBeenCalledWith(expect.stringContaining('已成功派发'), expect.any(String), 'success');
+    expect(screen.queryByText('已全员派发到位')).toBeNull();
   });
 
   it('StudentLearningDigestModal: 渲染个人小结与复制文案', async () => {
