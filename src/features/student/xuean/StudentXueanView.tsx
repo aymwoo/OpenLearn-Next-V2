@@ -338,8 +338,13 @@ export function StudentXueanView({
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden">
-      {/* 学案头部：默认两行（标题 + 进度 + 活动导航）；外层顶栏已显示环节名时收成一行 */}
-      <div className="z-20 shrink-0 border-b border-theme bg-surface/95 backdrop-blur-md">
+      {/* 学案头部：默认两行（标题 + 进度 + 活动导航）；外层顶栏已显示环节名时收成一行。
+          层级只取 z-10：本栏是 flex item，`z-20` 会与 `AppHeader` 的 `relative z-20` 同级，
+          DOM 更靠后就要压在头像菜单之上（Issue IL18D4）。 */}
+      <div
+        data-testid="student-xuean-topbar"
+        className="z-10 shrink-0 border-b border-theme bg-surface/95 backdrop-blur-md"
+      >
         {showTitle ? (
           <div className="w-full px-5 pt-4 sm:px-6">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
