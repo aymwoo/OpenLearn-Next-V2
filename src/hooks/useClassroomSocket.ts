@@ -695,16 +695,41 @@ export function useClassroomSocket(options: UseClassroomSocketOptions) {
       }
     });
 
-    // 演示期间的舞台所有权冲突：统一给出可读提示，而不是静默失败。
+    // 演示期间的舞台所有权冲突、以及活动广播被拒（IL15Q3）：统一给出可读提示，而不是静默失败。
     socket.on('error', (data: { code?: string; message?: string }) => {
-      if (data?.code !== 'PRESENTATION_ACTIVE') return;
-      addToastRef.current(
-        langRef.current === 'zh' ? '演示进行中' : 'Presentation in progress',
-        langRef.current === 'zh'
-          ? '请先结束学生演示或点击接管，再执行该操作。'
-          : 'Stop the student presentation (or take over) before doing that.',
-        'warning',
-      );
+      if (!data?.code) return;
+      const zh = langRef.current === 'zh';
+      switch (data.code) {
+        case 'PRESENTATION_ACTIVE':
+          addToastRef.current(
+            zh ? '演示进行中' : 'Presentation in progress',
+            zh
+              ? '请先结束学生演示或点击接管，再执行该操作。'
+              : 'Stop the student presentation (or take over) before doing that.',
+            'warning',
+          );
+          return;
+        case 'ACTIVITY_NOT_PUBLISHED':
+          addToastRef.current(
+            zh ? '活动未发布' : 'Activity not published',
+            zh
+              ? '该学案活动尚未发布给学生（或未到发布时间），全班暂不能进入。'
+              : 'This activity is not published to students yet, so the class cannot enter it.',
+            'warning',
+          );
+          return;
+        case 'ACTIVITY_NOT_FOUND':
+          addToastRef.current(
+            zh ? '活动不存在' : 'Activity not found',
+            zh
+              ? '该学案活动已不属于本节课，可能已被删除，请刷新活动大纲。'
+              : 'This activity is no longer part of the lesson.',
+            'warning',
+          );
+          return;
+        default:
+          return;
+      }
     });
 
     socket.on('teacher-switched-lesson', (data: { lessonId?: string }) => {

@@ -37,6 +37,30 @@ describe('XueanActivityNavigation', () => {
     expect(getLessonActivities).toHaveBeenCalledWith('les-1', { includeHidden: true });
   });
 
+  it('活动显式指派的环节随跳转透传给宿主（IL15Q3）', async () => {
+    getLessonActivities.mockResolvedValue({
+      ok: true,
+      data: [
+        {
+          id: 'act-explicit',
+          title: '预习测验',
+          type: 'quiz',
+          segment_id: 'seg-read',
+          order_index: 1,
+          visible: 1,
+          release_at: null,
+        },
+      ],
+    });
+    const onJump = vi.fn();
+    render(<XueanActivityNavigation lessonId="les-1" activeActivityId={null} segments={segments} onJump={onJump} />);
+
+    // 显式归属优先：即使活动 type=quiz，也带上它实际所在的「预习」环节
+    fireEvent.click(await screen.findByTestId('xuean-activity-overview'));
+    fireEvent.click(await screen.findByTestId('xuean-activity-jump-act-explicit'));
+    expect(onJump).toHaveBeenLastCalledWith({ id: 'act-explicit', type: 'quiz', segmentId: 'seg-read' });
+  });
+
   it('上一/下一活动按发布序列移动并带上活动类型', async () => {
     const onJump = vi.fn();
     render(<XueanActivityNavigation lessonId="les-1" activeActivityId="act-q1" segments={segments} onJump={onJump} />);

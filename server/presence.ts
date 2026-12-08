@@ -1210,12 +1210,21 @@ export function setupPresence({
     // IL153V：学案活动级前进/回退。活动指针与环节指针同属「教学光标」，
     // 但落库改由服务端在广播时完成（settings_json.viewState.activeActivityId），
     // 迟到 / 重连的学生经 segment-access 恢复，不依赖教师端的防抖回写。
+    // IL15Q3：支持 socket.io ack 回执 —— 教师端据此决定是否推进本地游标，
+    // 被拒绝时本地指针保持原值，不会与学生端错位（老客户端不带 ack 时行为不变）。
     socket.on(
       'teacher-broadcast-activity',
-      (data: { lessonId?: string; activityId?: string; activeSegmentId?: string | null }) => {
+      (
+        data: { lessonId?: string; activityId?: string; activeSegmentId?: string | null },
+        ack?: (result: { ok: boolean; code?: string }) => void,
+      ) => {
+        const reply = (ok: boolean, code?: string) => {
+          if (typeof ack === 'function') ack({ ok, code });
+        };
         // SEC-AUTH: 仅教师或管理员可广播活动切换指令
         if (session && !isTeacherOrAdmin) {
           plog.warn(`[Presence Security] Unauthorized teacher-broadcast-activity by ${session?.userId}`);
+          reply(false, 'FORBIDDEN');
           return socket.emit('error', {
             message: 'Forbidden: Only teachers or administrators can broadcast activities',
             code: 'FORBIDDEN',
@@ -1223,9 +1232,13 @@ export function setupPresence({
         }
         const lessonId = typeof data?.lessonId === 'string' ? data.lessonId : '';
         const activityId = typeof data?.activityId === 'string' ? data.activityId.slice(0, 128) : '';
-        if (!lessonId || !activityId) return;
+        if (!lessonId || !activityId) {
+          reply(false, 'ACTIVITY_NOT_FOUND');
+          return;
+        }
         // 演示期间单一舞台所有者：与环节广播同口径，先停止演示再切活动。
         if (presentationService.get(lessonId)) {
+          reply(false, 'PRESENTATION_ACTIVE');
           return socket.emit('error', {
             message: 'A student presentation is in progress. Stop it before switching activities.',
             code: 'PRESENTATION_ACTIVE',
@@ -1238,11 +1251,13 @@ export function setupPresence({
           .get(activityId, lessonId) as
           { id: string; type: string; visible: number; release_at: number | null } | undefined;
         if (!activity) {
+          reply(false, 'ACTIVITY_NOT_FOUND');
           return socket.emit('error', { message: 'Activity not found in this lesson', code: 'ACTIVITY_NOT_FOUND' });
         }
         const released =
           Number(activity.visible) === 1 && (activity.release_at == null || activity.release_at <= Date.now());
         if (!released) {
+          reply(false, 'ACTIVITY_NOT_PUBLISHED');
           return socket.emit('error', {
             message: 'Activity is not published to students yet',
             code: 'ACTIVITY_NOT_PUBLISHED',
@@ -1270,6 +1285,7 @@ export function setupPresence({
           activeActivityId: activityId,
           activeSegmentId: targetSegmentId,
         });
+        reply(true);
       },
     );
 

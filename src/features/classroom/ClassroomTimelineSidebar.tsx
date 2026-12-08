@@ -34,6 +34,7 @@ import {
   type OpenStateValue,
 } from '../../services/openStateService.js';
 import { groupXueanActivities } from './xueanActivityGrouping';
+import { isXueanActivityPublished } from './mode-pack/xuean-activity-navigation';
 import type { StudentProgressType } from '../../types/app';
 
 /** 学案活动大纲行（只取渲染所需字段，避免把 config_json 等重字段传进插件指针） */
@@ -45,7 +46,18 @@ type OutlineActivity = {
   segment_id?: string | null;
   order_index?: number;
   required?: boolean | number;
+  /** Issue IL15Q3：发布状态（接口 `SELECT *` 已返回），用于把不可进入的活动渲染成禁用行。 */
+  visible?: number | boolean | null;
+  release_at?: number | null;
 };
+
+/** 左栏点击活动行时交给宿主的跳转指令（IL15Q3）。 */
+export interface ClassroomSelectedActivity {
+  id: string;
+  type?: string | null;
+  /** 该行所在抽屉的环节 id；「未归属」区为 null，由宿主按类型兜底或只移动指针。 */
+  segmentId?: string | null;
+}
 
 export interface TimelineSegmentItem {
   id: string;
@@ -72,6 +84,13 @@ export interface ClassroomTimelineSidebarProps {
   onCollapse: () => void;
   onSelectPage: (globalIdx: number, segId?: string) => void;
   onStartSegment: (seg: TimelineSegmentItem) => void;
+  /**
+   * 学案活动跳转（IL15Q3）：点击左栏活动行即进入该活动并同步全班。
+   * 缺省时活动行保持只读展示（学生端 / 预览场景不传）。
+   */
+  onSelectActivity?: (activity: ClassroomSelectedActivity) => void;
+  /** 全班当前活动指针：命中的活动行高亮并标 `aria-current`。 */
+  activeActivityId?: string | null;
   getPagesForSegment: (
     seg: TimelineSegmentItem,
     segIdx: number,
@@ -118,6 +137,8 @@ function OutlineActivityRows({
   numberOffset,
   openState,
   onOpenStateChange,
+  activeActivityId,
+  onSelectActivity,
 }: {
   activities: OutlineActivity[];
   segment: TimelineSegmentItem;
@@ -127,41 +148,103 @@ function OutlineActivityRows({
   numberOffset: number;
   openState: LessonOpenState;
   onOpenStateChange: (activityId: string, state: OpenStateValue) => void;
+  activeActivityId?: string | null;
+  onSelectActivity?: (activity: ClassroomSelectedActivity) => void;
 }) {
+  const zh = lang === 'zh';
+  const ownerSegmentId = segment.id === UNASSIGNED_SEGMENT_KEY ? null : segment.id;
+
   return (
     <div className="flex flex-col gap-1">
-      {activities.map((activity, activityIndex) => (
-        <div
-          key={activity.id}
-          data-testid="outline-xuean-activity-row"
-          className="flex items-center justify-between gap-1 px-2 py-1.5 rounded-lg text-xs bg-surface border border-theme/40"
-        >
-          <div className="flex items-center gap-1.5 min-w-0">
-            <span className="text-[10px] px-1.5 py-0.2 rounded font-mono font-bold bg-surface-secondary text-muted shrink-0">
-              A{numberOffset + activityIndex + 1}
-            </span>
-            <span className="truncate tracking-tight font-medium">
-              {activity.title || `${lang === 'zh' ? '活动' : 'Activity'} ${numberOffset + activityIndex + 1}`}
-            </span>
-            <span className="text-[10px] px-1 py-0.2 rounded border border-theme/50 text-muted shrink-0">
-              {activity.type}
-            </span>
+      {activities.map((activity, activityIndex) => {
+        const number = numberOffset + activityIndex + 1;
+        const title = activity.title || `${zh ? '活动' : 'Activity'} ${number}`;
+        // 与服务端广播同口径：visible=1 且 release_at 已到才可进入；否则禁用并说明原因，
+        // 避免「点了没反应」（IL15Q3）。
+        const published = isXueanActivityPublished(activity);
+        const isCurrent = !!activeActivityId && activity.id === activeActivityId;
+        const canJump = published && !!onSelectActivity;
+
+        const go = () => {
+          if (!canJump) return;
+          onSelectActivity?.({ id: activity.id, type: activity.type ?? null, segmentId: ownerSegmentId });
+        };
+        const disabledTitle = !published
+          ? zh
+            ? '尚未发布给学生，暂不能进入'
+            : 'Not published to students yet'
+          : undefined;
+
+        return (
+          <div
+            key={activity.id}
+            data-testid="outline-xuean-activity-row"
+            data-activity-id={activity.id}
+            data-activity-segment-id={ownerSegmentId ?? ''}
+            data-published={published ? 'true' : 'false'}
+            title={disabledTitle}
+            onClick={go}
+            className={`flex items-center justify-between gap-1 px-2 py-1.5 rounded-lg text-xs border transition-colors ${
+              canJump ? 'cursor-pointer' : 'cursor-not-allowed opacity-60'
+            } ${
+              isCurrent
+                ? 'bg-primary-theme/10 border-primary-theme/50 ring-1 ring-primary-theme/25'
+                : published
+                  ? 'bg-surface border-theme/40 hover:border-primary-theme/40'
+                  : 'bg-surface border-dashed border-theme/50'
+            }`}
+          >
+            {/* 整行可点，但真正的可聚焦控件是行内这个按钮：Enter / Space 由浏览器原生处理，
+                扩展槽里的插件按钮不会被 role="button" 行吞掉键盘事件。 */}
+            <button
+              type="button"
+              data-testid="outline-xuean-activity-jump"
+              disabled={!canJump}
+              aria-current={isCurrent ? 'true' : undefined}
+              title={disabledTitle ?? (zh ? `进入「${title}」并同步全班` : `Enter "${title}" and sync the class`)}
+              onClick={(e) => {
+                // 阻止冒泡到整行，避免同一次点击触发两遍跳转
+                e.stopPropagation();
+                go();
+              }}
+              className={`flex min-w-0 flex-1 items-center gap-1.5 bg-transparent text-left text-xs text-inherit ${
+                canJump ? 'cursor-pointer' : 'cursor-not-allowed'
+              }`}
+            >
+              <span className="text-[10px] px-1.5 py-0.2 rounded font-mono font-bold bg-surface-secondary text-muted shrink-0">
+                A{number}
+              </span>
+              <span className="truncate tracking-tight font-medium">{title}</span>
+              <span className="text-[10px] px-1 py-0.2 rounded border border-theme/50 text-muted shrink-0">
+                {activity.type}
+              </span>
+              {!published && (
+                <span className="text-[10px] px-1 py-0.2 rounded bg-amber-500/10 text-amber-600 font-bold shrink-0">
+                  {zh ? '未发布' : 'Draft'}
+                </span>
+              )}
+              {isCurrent && (
+                <span className="text-[10px] px-1 py-0.2 rounded bg-primary-theme/15 text-primary-theme font-bold shrink-0">
+                  {zh ? '当前' : 'Current'}
+                </span>
+              )}
+            </button>
+            {/* 活动行级操作槽：开放状态开关（Issue IL160Z）+ 重新派发 / 跳转批阅 / 附加资源等；点击不触发整行跳转 */}
+            <div className="flex items-center gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
+              <OpenStateSelect
+                lang={lang}
+                value={stateOf(openState, 'activity', activity.id)}
+                onChange={(state) => onOpenStateChange(activity.id, state)}
+                label={lang === 'zh' ? `活动「${activity.title}」开放状态` : `Open state of ${activity.title}`}
+              />
+              <ExtensionPointRenderer
+                slot="classroom.outline.activity_action"
+                slotProps={{ activity, activityIndex, segment, lessonId, lang }}
+              />
+            </div>
           </div>
-          {/* 活动行级操作槽：开放状态开关（Issue IL160Z） + 重新派发 / 跳转批阅 / 附加资源等 */}
-          <div className="flex items-center gap-1 shrink-0">
-            <OpenStateSelect
-              lang={lang}
-              value={stateOf(openState, 'activity', activity.id)}
-              onChange={(state) => onOpenStateChange(activity.id, state)}
-              label={lang === 'zh' ? `活动「${activity.title}」开放状态` : `Open state of ${activity.title}`}
-            />
-            <ExtensionPointRenderer
-              slot="classroom.outline.activity_action"
-              slotProps={{ activity, activityIndex, segment, lessonId, lang }}
-            />
-          </div>
-        </div>
-      ))}
+        );
+      })}
     </div>
   );
 }
@@ -182,6 +265,8 @@ export function ClassroomTimelineSidebar({
   onCollapse,
   onSelectPage,
   onStartSegment,
+  onSelectActivity,
+  activeActivityId,
   getPagesForSegment,
 }: ClassroomTimelineSidebarProps) {
   const modePacks = useModePackCatalog();
@@ -256,7 +341,11 @@ export function ClassroomTimelineSidebar({
     let cancelled = false;
     setActivitiesLoading(true);
     setActivitiesError(false);
-    void getLessonActivities(selectedLesson).then((res) => {
+    // 教师端按 `includeHidden=1` 拉活动：未发布的活动也要出现在大纲里（渲染成禁用行），
+    // 否则老师会以为活动「消失了」。协同教师不是课节创建者时服务端 403，退回可见列表。
+    void (async () => {
+      let res = await getLessonActivities(selectedLesson, { includeHidden: true });
+      if (!res.ok) res = await getLessonActivities(selectedLesson);
       if (cancelled) return;
       if (res.ok && Array.isArray(res.data)) {
         setOutlineActivities(res.data as OutlineActivity[]);
@@ -265,7 +354,7 @@ export function ClassroomTimelineSidebar({
         setActivitiesError(true);
       }
       setActivitiesLoading(false);
-    });
+    })();
     return () => {
       cancelled = true;
     };
@@ -416,6 +505,8 @@ export function ClassroomTimelineSidebar({
                   numberOffset={activityNumberOffsets.get(UNASSIGNED_SEGMENT_KEY) ?? 0}
                   openState={openState}
                   onOpenStateChange={(id, state) => changeOpenState('activity', id, state)}
+                  activeActivityId={activeActivityId}
+                  onSelectActivity={onSelectActivity}
                 />
               </div>
             )}
@@ -633,6 +724,8 @@ export function ClassroomTimelineSidebar({
                                   numberOffset={activityNumberOffsets.get(seg.id) ?? 0}
                                   openState={openState}
                                   onOpenStateChange={(id, state) => changeOpenState('activity', id, state)}
+                                  activeActivityId={activeActivityId}
+                                  onSelectActivity={onSelectActivity}
                                 />
                               ) : (
                                 <div className="text-[11px] text-muted italic px-2 py-1.5 text-center bg-surface/50 rounded-lg border border-dashed border-theme/50">

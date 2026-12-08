@@ -12,6 +12,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Features
 
+- **学案互动课堂：左栏「教学环节进度表」点击活动行即可切换全班，中栏顶部环节导航冗余区移除（Issue IL15Q3）**：此前把全班带到某个学案活动只能走中栏「活动总览」弹层或「上一活动 / 下一活动」，左栏抽屉里明明列出了 A1/A2… 却点不动；中栏顶部还重复挂着「‹ 上一环节 ｜ N/N ｜ 下一环节 ›」与「Mode Pack · 学案工作区 环节：xxx」两行。
+
+  - **左栏新入口**：活动行整行可点（`role="button"` + `tabIndex` + Enter/Space），点击即 `flow.setActiveActivity({ id, type, segmentId })`——显式归属的环节优先（与 `groupXueanActivities` 同口径），跨环节时先复用「广播环节」的完整副作用链再广播 `teacher-broadcast-activity`；同环节只移动活动指针。当前活动行高亮并标 `aria-current`，未发布 / 未到发布时间的行禁用并给出「尚未发布给学生」提示；`classroom.outline.activity_action` 插件动作点击不再触发整行跳转。
+  - **失败不再静默**：`useClassroomSocket` 的 `socket.on('error')` 补齐 `ACTIVITY_NOT_PUBLISHED` / `ACTIVITY_NOT_FOUND` 提示；`teacher-broadcast-activity` 新增 socket.io ack 回执（`{ ok, code }`），教师端**由回执驱动本地活动游标写入**，被拒绝时本地指针保持原值，避免「教师端显示当前活动 X、学生端仍停在旧活动」。
+  - **移除冗余区**：内置学案工作区不再渲染中栏顶部的环节前进/后退、`N / N` 计数与「Mode Pack · 学案工作区」标题行，把高度让给内容；环节切换仍可在左栏「广播」完成，`ClassroomFlowController.stepSegment` 作为插件 API 契约保留。文档同步更新 `docs/reference/classroom-flow-server.md` §5.2。
+
 - **学案课堂支持活动级前进/后退与活动总览跳转（Issue IL153V）**：此前学案课只有「环节级」上/下一环节（!160），教师无法把全班精确带到同一环节里的第 2、3 个活动，也没有全课活动的总览入口。现在「教学光标」扩展为 `activeSegmentId` + `activeActivityId` 双指针：
 
   - **教师端**：学案工作区顶栏新增「上一活动 / 下一活动 / 位置 / 活动总览」。总览按环节归类（与 IL14JX 同一套「活动类型 → 环节类型」映射），未发布活动显示为禁用项并标注「未发布」，不会把学生带进空活动；切活动跨环节时复用「广播环节」的完整副作用链，同一环节内只在原地切换活动。
