@@ -469,9 +469,14 @@ export const BRIDGE_SDK_CODE = `(function () {
       d.type === 'LMS_PROGRESS_RESPONSE' ||
       d.type === 'LMS_ACK';
     if (isHostCmd) {
+      // IL1FIS：沙箱（opaque origin）里 \`event.source === window.parent\` 恒为 false。
+      // 该文档跨源访问父窗口拿到的是每个 realm 各自的 WindowProxy 包装，
+      // 身份比较不稳定 —— 用它做守卫会把**所有**合法宿主指令拒收：
+      // 表现为 host_command_timeout 刷屏、主题/字号/上下文全都下不来。
+      // 改为「必须来自其他窗口（不是自己）+ origin 精确等于注入的宿主 origin」。
       try {
-        if (event.source !== window.parent) return;
-      } catch {
+        if (!event.source || event.source === window) return;
+      } catch (e) {
         return;
       }
       if (expectedHost) {

@@ -7,6 +7,7 @@ import {
   isPayloadOversized,
   sendCommandToCourseware,
   postLmsAck,
+  broadcastHookTelemetryToIframes,
 } from '../lms-bridge';
 import { frontendEventBus } from '../event-bus';
 import { v7 as uuidv7 } from 'uuid';
@@ -625,5 +626,108 @@ describe('lms-bridge 逐题作答明细事件', () => {
 
     const urls = fetchMock.mock.calls.map((c) => String(c[0]));
     expect(urls.some((u) => u.includes('/submit'))).toBe(true);
+  });
+});
+
+/**
+ * IL1FIS：沙箱课件的下行投递目标 origin。
+ *
+ * 背景：课件 iframe 使用 `sandbox="allow-scripts allow-forms allow-downloads"`（刻意
+ * 不含 allow-same-origin，安全边界见 AGENTS.md），这类文档的**实际 origin 恒为 'null'**。
+ * 旧的 `postToManagedIframe()` 用 `iframe.src` 推导 origin，于是把 host origin 当作
+ * targetOrigin 投递，浏览器直接拒绝（postMessage 抛错被吞），宿主指令 100% 超时，
+ * `courseware_bridge_events` 只剩 host_command_timeout。
+ */
+describe('IL1FIS 沙箱课件下行投递 origin', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    clearManagedIframes();
+    document.body.innerHTML = '';
+  });
+
+  afterEach(() => {
+    clearManagedIframes();
+  });
+
+  function createIframeWithSrc(sandbox: string | null): HTMLIFrameElement {
+    const iframe = document.createElement('iframe');
+    iframe.setAttribute('data-lms-bridge', 'true');
+    iframe.setAttribute('src', 'http://localhost:9200/runtime/demo-cw-1/');
+    if (sandbox !== null) iframe.setAttribute('sandbox', sandbox);
+    document.body.appendChild(iframe);
+    registerManagedIframe(iframe);
+    return iframe;
+  }
+
+  async function markReady(iframe: HTMLIFrameElement): Promise<void> {
+    await processLmsMessage(
+      makeEvent({ type: 'LMS_READY', protocolVersion: 2, capabilities: ['hostCommands'] }, iframe.contentWindow),
+    );
+  }
+
+  it('sandbox 无 allow-same-origin 时必须用 "*" 投递（否则浏览器必然拒绝）', async () => {
+    const iframe = createIframeWithSrc('allow-scripts allow-forms allow-downloads');
+    const postMessageSpy = vi.spyOn(iframe.contentWindow as Window, 'postMessage');
+    await markReady(iframe);
+
+    void sendCommandToCourseware(iframe, 'context:changed', { theme: 'dark' });
+
+    expect(postMessageSpy).toHaveBeenCalledTimes(1);
+    expect(postMessageSpy.mock.calls[0][1]).toBe('*');
+  });
+
+  it('sandbox 含 allow-same-origin 时仍按 URL origin 精确投递', async () => {
+    const iframe = createIframeWithSrc('allow-scripts allow-same-origin');
+    const postMessageSpy = vi.spyOn(iframe.contentWindow as Window, 'postMessage');
+    await markReady(iframe);
+
+    void sendCommandToCourseware(iframe, 'context:changed', { theme: 'dark' });
+
+    expect(postMessageSpy.mock.calls[0][1]).toBe('http://localhost:9200');
+  });
+
+  it('未声明 sandbox 的普通课件保持 URL origin 精确投递（零回归）', async () => {
+    const iframe = createIframeWithSrc(null);
+    const postMessageSpy = vi.spyOn(iframe.contentWindow as Window, 'postMessage');
+    await markReady(iframe);
+
+    void sendCommandToCourseware(iframe, 'context:changed', { theme: 'dark' });
+
+    expect(postMessageSpy.mock.calls[0][1]).toBe('http://localhost:9200');
+  });
+
+  it('广播类指令（hook-telemetry）对 sandbox 课件同样用 "*"', () => {
+    const iframe = createIframeWithSrc('allow-scripts');
+    const postMessageSpy = vi.spyOn(iframe.contentWindow as Window, 'postMessage');
+
+    broadcastHookTelemetryToIframes(true);
+
+    expect(postMessageSpy).toHaveBeenCalledTimes(1);
+    expect(postMessageSpy.mock.calls[0][1]).toBe('*');
+  });
+});
+
+describe('IL1FIS 沙箱课件 + 显式 targetOrigin', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    clearManagedIframes();
+    document.body.innerHTML = '';
+  });
+
+  it('调用方显式传入 host origin 时，沙箱课件仍降级为 "*"', async () => {
+    const iframe = document.createElement('iframe');
+    iframe.setAttribute('data-lms-bridge', 'true');
+    iframe.setAttribute('src', 'http://localhost:9200/runtime/demo-cw-1/');
+    iframe.setAttribute('sandbox', 'allow-scripts');
+    document.body.appendChild(iframe);
+    registerManagedIframe(iframe);
+    const postMessageSpy = vi.spyOn(iframe.contentWindow as Window, 'postMessage');
+    await processLmsMessage(
+      makeEvent({ type: 'LMS_READY', protocolVersion: 2, capabilities: ['hostCommands'] }, iframe.contentWindow),
+    );
+
+    void sendCommandToCourseware(iframe, 'timer:start', { seconds: 10 }, 'http://localhost:9200');
+
+    expect(postMessageSpy.mock.calls[0][1]).toBe('*');
   });
 });
