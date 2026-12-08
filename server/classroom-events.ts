@@ -54,6 +54,8 @@ export const CLASSROOM_EVENTS = {
   SEGMENT_GATE_OVERRIDDEN: 'segment.gate_overridden',
   /** 教师撤销上述放行 */
   SEGMENT_GATE_OVERRIDE_REVOKED: 'segment.gate_override_revoked',
+  /** 教师切换环节 / 活动的开放状态（follow / open / closed），见 Issue IL160Z */
+  OPEN_STATE_CHANGED: 'lesson.open_state_changed',
 } as const;
 
 export type ClassroomEventType = (typeof CLASSROOM_EVENTS)[keyof typeof CLASSROOM_EVENTS];

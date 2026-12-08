@@ -293,6 +293,15 @@ export function useClassroomSocket(options: UseClassroomSocketOptions) {
       window.dispatchEvent(new CustomEvent('openlearn:segment-gate-changed', { detail: data }));
     });
 
+    // Issue IL160Z：教师切换环节 / 活动开放状态。复用既有刷新事件，
+    // useSegmentAccess 会重新核对门禁，学案视图据此重新拉取聚合数据。
+    socket.on(
+      'open-state-changed',
+      (data: { lessonId?: string; changes?: Array<{ kind: string; id: string; state: string }>; reset?: boolean }) => {
+        window.dispatchEvent(new CustomEvent('openlearn:segment-gate-changed', { detail: data }));
+      },
+    );
+
     socket.on('student-pinged', (data: any) => {
       const msg =
         data.message ||

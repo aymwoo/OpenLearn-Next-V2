@@ -23,6 +23,19 @@ import { ActivityConfigEditor } from './ActivityConfigEditor';
 import { parseActivityConfig, readFormConfig, readSurveyConfig } from '../../xuean/activity-config';
 import { ExtensionPointRenderer } from '../../../plugin-host/extension-point-renderer';
 import { useAppStore } from '../../../store/appStore';
+import { OpenStateBulkControls, OpenStateSelect } from '../../../components/OpenStateControls.js';
+import {
+  bulkOpenState,
+  countOpenStates,
+  EMPTY_OPEN_STATE,
+  getOpenState,
+  resetOpenState,
+  setOpenState,
+  stateOf,
+  type LessonOpenState,
+  type OpenStateEntry,
+  type OpenStateValue,
+} from '../../../services/openStateService.js';
 
 type Activity = {
   id: string;
@@ -218,6 +231,46 @@ export function XueanActivitiesPanel() {
     refresh();
   }, [refresh]);
 
+  // Issue IL160Z：活动开放状态以服务端为真值；切课时清空，写入后以响应回写。
+  const [openState, setOpenStateValue] = useState<LessonOpenState>(EMPTY_OPEN_STATE);
+  useEffect(() => {
+    if (!lessonId) {
+      setOpenStateValue(EMPTY_OPEN_STATE);
+      return;
+    }
+    let cancelled = false;
+    void getOpenState(lessonId).then((result) => {
+      if (!cancelled && result.ok) setOpenStateValue(result.data);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [lessonId]);
+
+  const applyOpenStateResult = (
+    result: { ok: true; data: { openState: LessonOpenState } } | { ok: false; error: unknown },
+  ) => {
+    if (result.ok) setOpenStateValue(result.data.openState);
+  };
+
+  const handleActivityOpenStateChange = (activityId: string, state: OpenStateValue) => {
+    void setOpenState(lessonId, { kind: 'activity', id: activityId, state }).then(applyOpenStateResult);
+  };
+
+  const handleOpenStateBulk = (action: 'openAll' | 'closeAll' | 'reset') => {
+    if (action === 'reset') {
+      void resetOpenState(lessonId).then(applyOpenStateResult);
+      return;
+    }
+    const state: OpenStateValue = action === 'openAll' ? 'open' : 'closed';
+    const entries: OpenStateEntry[] = activities.map((activity) => ({
+      kind: 'activity',
+      id: activity.id,
+      state,
+    }));
+    void bulkOpenState(lessonId, entries).then(applyOpenStateResult);
+  };
+
   const commitOrder = async (ordered: Activity[]) => {
     setActivities(ordered);
     const res = await reorderLessonActivities(
@@ -257,6 +310,17 @@ export function XueanActivitiesPanel() {
           <span className="text-xs text-muted">· {activities.length} 项活动</span>
         </div>
         <div className="flex items-center gap-2">
+          <OpenStateBulkControls
+            lang={lang}
+            counts={countOpenStates(
+              openState,
+              'activity',
+              activities.map((a) => a.id),
+            )}
+            onOpenAll={() => handleOpenStateBulk('openAll')}
+            onCloseAll={() => handleOpenStateBulk('closeAll')}
+            onReset={() => handleOpenStateBulk('reset')}
+          />
           <ExtensionPointRenderer
             slot="xuean.editor.toolbar"
             slotProps={{
@@ -312,6 +376,8 @@ export function XueanActivitiesPanel() {
             types={typeOptions}
             onEdit={() => setEditing(act)}
             onDelete={() => handleDelete(act.id)}
+            openStateValue={stateOf(openState, 'activity', act.id)}
+            onOpenStateChange={(state) => handleActivityOpenStateChange(act.id, state)}
           />
         ))}
       </div>
@@ -387,6 +453,8 @@ function ActivityCard({
   types,
   onEdit,
   onDelete,
+  openStateValue,
+  onOpenStateChange,
 }: {
   activity: Activity;
   index: number;
@@ -399,6 +467,8 @@ function ActivityCard({
   types: ActivityTypeOption[];
   onEdit: () => void;
   onDelete: () => void;
+  openStateValue: OpenStateValue;
+  onOpenStateChange: (state: OpenStateValue) => void;
 }) {
   const typeLabel = types.find((t) => t.value === activity.type)?.label ?? activity.type;
   const summary = summarizeActivity(activity);
@@ -465,6 +535,12 @@ function ActivityCard({
       </div>
 
       <div className="flex gap-1 shrink-0">
+        <OpenStateSelect
+          lang={lang}
+          value={openStateValue}
+          onChange={onOpenStateChange}
+          label={lang === 'zh' ? `活动「${activity.title}」开放状态` : `Open state of ${activity.title}`}
+        />
         <span draggable={false} onPointerDown={(e) => e.stopPropagation()} onDragStart={(e) => e.stopPropagation()}>
           <ExtensionPointRenderer
             slot="xuean.activity.card.action"

@@ -58,6 +58,8 @@ type XueanData = {
   blocks: Block[];
   activities: Activity[];
   progressByActivity: Record<string, Progress>;
+  /** Issue IL160Z：完整有序活动 id，用于在教师关闭当前活动后回退到最近的未关闭活动。 */
+  allActivityIds?: string[];
 };
 
 const BLOCK_TYPE_LABELS: Record<string, string> = {
@@ -145,6 +147,16 @@ export function StudentXueanView({
     void refresh();
   }, [refresh]);
 
+  // Issue IL160Z：教师切换开放状态后服务端广播，重新拉聚合数据以应用 / 移除活动。
+  useEffect(() => {
+    if (!lessonId) return;
+    const handler = () => {
+      void refresh();
+    };
+    window.addEventListener('openlearn:segment-gate-changed', handler);
+    return () => window.removeEventListener('openlearn:segment-gate-changed', handler);
+  }, [lessonId, refresh]);
+
   // 教师催办：服务端只投学生本人房间。收到后重新拉学案，让「教师催办」角标
   // 立刻出现（角标本身由 progress.nudged_at / nudge_count 派生，不重复存状态）。
   useEffect(() => {
@@ -176,16 +188,30 @@ export function StudentXueanView({
     };
   }, [lessonId, refresh]);
 
-  // 当前展示项：'home' 或某个活动 id。默认展示第一个活动，没有活动时展示学案首页。
+  // Issue IL160Z：教师指针指向的活动被关闭时，从完整有序 id 列表回退到最近的未关闭活动。
+  // 必须在 activeItem 的 effect 之前计算，否则首帧会被 effect 里的「第一个活动」覆盖。
+  const fallbackActivityId = (() => {
+    if (!data) return null;
+    const visibleIds = new Set(data.activities.map((activity) => activity.id));
+    const orderedIds = data.allActivityIds ?? data.activities.map((activity) => activity.id);
+    const anchor = followedActivityId ? orderedIds.indexOf(followedActivityId) : -1;
+    if (anchor >= 0) {
+      for (let i = anchor; i >= 0; i -= 1) if (visibleIds.has(orderedIds[i])) return orderedIds[i];
+      for (let i = anchor + 1; i < orderedIds.length; i += 1) if (visibleIds.has(orderedIds[i])) return orderedIds[i];
+    }
+    return data.activities[0]?.id ?? null;
+  })();
+
+  // 当前展示项：'home' 或某个活动 id。默认展示回退活动，没有活动时展示学案首页。
   const [activeItem, setActiveItem] = useState<string | null>(null);
   useEffect(() => {
     if (!data) return;
     setActiveItem((current) => {
       if (current === 'home' && data.blocks.length > 0) return current;
       if (current && data.activities.some((activity) => activity.id === current)) return current;
-      return data.activities[0]?.id ?? (data.blocks.length > 0 ? 'home' : null);
+      return fallbackActivityId ?? (data.blocks.length > 0 ? 'home' : null);
     });
-  }, [data]);
+  }, [data, fallbackActivityId]);
 
   // 教师指定活动（IL153V）：指针**变化时**才切换，学生手动点其它活动不会被立刻拉回；
   // 用 ref 记住已应用的指针，避免每次 refresh（data 换新对象）都把学生拽回教师的活动。
@@ -224,7 +250,7 @@ export function StudentXueanView({
     );
 
   // 首帧派生当前项，避免 effect 尚未执行时短暂显示空态。
-  const defaultItem = data.activities[0]?.id ?? (data.blocks.length > 0 ? 'home' : null);
+  const defaultItem = fallbackActivityId ?? (data.blocks.length > 0 ? 'home' : null);
   const currentItem =
     activeItem === 'home'
       ? data.blocks.length > 0

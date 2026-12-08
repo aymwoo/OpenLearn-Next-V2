@@ -1,6 +1,6 @@
 import React from 'react';
-import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, fireEvent, cleanup, within } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { render, screen, fireEvent, cleanup, waitFor, within } from '@testing-library/react';
 import { ClassroomTimelineSidebar, stripHtml, type TimelineSegmentItem } from '../ClassroomTimelineSidebar';
 import type { WhiteboardPageItem } from '../../whiteboard/InteractiveWhiteboard';
 import type { StudentProgressType } from '../../../types/app';
@@ -25,12 +25,45 @@ vi.mock('../../../plugin-host/extension-point-renderer', () => ({
 }));
 
 const { mockGetLessonActivities } = vi.hoisted(() => ({ mockGetLessonActivities: vi.fn() }));
+const { mockGetOpenState, mockSetOpenState, mockBulkOpenState, mockResetOpenState } = vi.hoisted(() => ({
+  mockGetOpenState: vi.fn(),
+  mockSetOpenState: vi.fn(),
+  mockBulkOpenState: vi.fn(),
+  mockResetOpenState: vi.fn(),
+}));
 
 vi.mock('../../../services/lessonActivitiesService.js', () => ({
   getLessonActivities: mockGetLessonActivities,
 }));
 
+vi.mock('../../../services/openStateService.js', () => ({
+  getOpenState: mockGetOpenState,
+  setOpenState: mockSetOpenState,
+  bulkOpenState: mockBulkOpenState,
+  resetOpenState: mockResetOpenState,
+  EMPTY_OPEN_STATE: { segments: {}, activities: {} },
+  stateOf: (state: any, kind: string, id: string) =>
+    (kind === 'segment' ? state.segments[id] : state.activities[id]) ?? 'follow',
+  countOpenStates: (state: any, kind: string, ids: string[]) => {
+    const counts: { follow: number; open: number; closed: number } = { follow: 0, open: 0, closed: 0 };
+    for (const id of ids) {
+      const value: string = (kind === 'segment' ? state.segments[id] : state.activities[id]) ?? 'follow';
+      if (value === 'follow' || value === 'open' || value === 'closed') counts[value] += 1;
+    }
+    return counts;
+  },
+}));
+
 describe('ClassroomTimelineSidebar', () => {
+  beforeEach(() => {
+    mockGetLessonActivities.mockResolvedValue({ ok: true, data: [] });
+    mockGetOpenState.mockResolvedValue({ ok: true, data: { segments: {}, activities: {} } });
+    const okResult = { ok: true, data: { openState: { segments: {}, activities: {} } } };
+    mockSetOpenState.mockResolvedValue(okResult);
+    mockBulkOpenState.mockResolvedValue(okResult);
+    mockResetOpenState.mockResolvedValue(okResult);
+  });
+
   afterEach(() => {
     cleanup();
     vi.clearAllMocks();
@@ -350,6 +383,47 @@ describe('ClassroomTimelineSidebar', () => {
     const fallback = await screen.findByTestId('xuean-unassigned-activities');
     expect(within(fallback).getByText('插件活动')).toBeTruthy();
     expect(screen.queryAllByTestId('outline-xuean-activity-row')).toHaveLength(1);
+  });
+
+  it('课中可切换环节与学案活动开放状态，并批量恢复跟随', async () => {
+    setModePacksEnabledForTests(true);
+    mockGetLessonActivities.mockResolvedValue({
+      ok: true,
+      data: [{ id: 'act-1', title: '活动一', type: 'reading', segment_id: 'seg-1', order_index: 0 }],
+    });
+    const xueanSegments: TimelineSegmentItem[] = [{ id: 'seg-1', title: '环节一：热身导入', type: 'xuean:preview' }];
+    render(
+      <ClassroomTimelineSidebar
+        {...defaultProps}
+        timelineSegments={xueanSegments}
+        activeSegmentId="seg-1"
+        expandedSegmentMap={{ 'seg-1': true }}
+        getPagesForSegment={() => []}
+      />,
+    );
+
+    const segmentSelect = await screen.findByRole('combobox', { name: /环节一：热身导入/ });
+    fireEvent.change(segmentSelect, { target: { value: 'closed' } });
+    await waitFor(() =>
+      expect(mockSetOpenState).toHaveBeenCalledWith('lesson-101', {
+        kind: 'segment',
+        id: 'seg-1',
+        state: 'closed',
+      }),
+    );
+
+    const activitySelect = await screen.findByRole('combobox', { name: /活动一/ });
+    fireEvent.change(activitySelect, { target: { value: 'open' } });
+    await waitFor(() =>
+      expect(mockSetOpenState).toHaveBeenCalledWith('lesson-101', {
+        kind: 'activity',
+        id: 'act-1',
+        state: 'open',
+      }),
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /恢复跟随/ }));
+    await waitFor(() => expect(mockResetOpenState).toHaveBeenCalledWith('lesson-101'));
   });
 
   describe('stripHtml 工具函数', () => {

@@ -385,6 +385,51 @@ describe('教学环节门槛（segment-access）', () => {
     expect(res.body.visibleSegmentId).toBe('xuean:study');
     expect(res.body.followedClassSegment).toBe(true);
   });
+
+  it('教师关闭环节时显式锁定并回退，不记停留，恢复跟随后清空状态', async () => {
+    await follow('seg-b');
+    db.prepare('DELETE FROM segment_visits WHERE lesson_id = ? AND student_id = ?').run(lessonId, studentId);
+    const setRes = await post(`/api/classroom/sessions/${lessonId}/open-state`, teacherToken, {
+      kind: 'segment',
+      id: 'seg-b',
+      state: 'closed',
+    });
+    expect(setRes.status).toBe(200);
+
+    const denied = await access(studentToken, 'seg-b');
+    expect(denied.status).toBe(403);
+    expect(denied.body.allowed).toBe(false);
+    expect(denied.body.reason).toBe('教师尚未开放此环节');
+    expect(denied.body.visibleSegmentId).toBe('seg-a');
+    // 关键：不能置 followedClassSegment，否则 SegmentGateBanner 会静默隐藏锁定提示。
+    expect(denied.body.followedClassSegment).toBeFalsy();
+    expect(
+      db.prepare('SELECT 1 AS ok FROM segment_visits WHERE lesson_id = ? AND student_id = ?').get(lessonId, studentId),
+    ).toBeUndefined();
+
+    // 教师 bypass 仍能看到自己关闭的环节内容。
+    const preview = await access(teacherToken, 'seg-b');
+    expect(preview.status).toBe(200);
+    expect(preview.body.allowed).toBe(true);
+
+    const resetRes = await post(`/api/classroom/sessions/${lessonId}/open-state/reset`, teacherToken, {});
+    expect(resetRes.status).toBe(200);
+    expect((await resetRes.json()).openState).toEqual({ segments: {}, activities: {} });
+  });
+
+  it('显式打开的环节允许学生自由进入，不受全班指针对齐限制', async () => {
+    await follow('seg-b');
+    const setRes = await post(`/api/classroom/sessions/${lessonId}/open-state`, teacherToken, {
+      kind: 'segment',
+      id: 'seg-a',
+      state: 'open',
+    });
+    expect(setRes.status).toBe(200);
+    const allowed = await access(studentToken, 'seg-a');
+    expect(allowed.status).toBe(200);
+    expect(allowed.body.allowed).toBe(true);
+    await post(`/api/classroom/sessions/${lessonId}/open-state/reset`, teacherToken, {});
+  });
 });
 
 describe('重连重播权限', () => {
