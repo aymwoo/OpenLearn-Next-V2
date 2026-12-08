@@ -10,6 +10,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Fixes
+
+- **修复导入 HTML 课件成绩被静默丢弃（Issue IL1EYK）**：平台自研出题器导出的互动课件上报的是 `postMessage(JSON.stringify({ name, value }), '*')`——一段 JSON **字符串**、且没有 `type` 字段。宿主两处监听器（`CoursewareHost` / `lms-bridge`）都在 `typeof data !== 'object'` 这一步直接 return，导致课件里显示「得分：8 / 8」而平台零事件、成绩面板空白。新增纯函数 `normalizeCoursewareMessage`（`src/features/courseware/courseware-message.ts`）统一归一化：字符串与对象双解析、legacy `{ name, value }` → `submit`（`value` 取 `score`、`name` 仅作诊断标题），既有 `LMS_SUBMIT` / `LMS_SAVE_PROGRESS` / `LMS_FINISH` / `courseware:score` / `openlearn-cw-sdk:score` 行为不变。解析受 64KB 上限约束（超限判 `too-large` 不解析），避免对任意跨窗口消息做 `JSON.parse` 带来 CPU/GC 抖动；无法识别的事件不再静默丢弃，改为按 `reason` + `protocol` 去重后落入 `courseware.unknown`（最多 20 个键），便于线上排查。实测对照：同一课堂会话内，复现课件提交后 `learning_surface_events` 0 → 1、`learning_surface_attempts` 生成 `status=submitted` / `auto_score=8` 记录，走 Bridge 信封的对照课件行为无变化。
+
 ### Features
 
 - **学案课教师端新增「活动内容」只读标签页（Issue IL19AU）**：学案模式上课时，教师中栏现可在「演示白板 / 学生提交数据 / 作业成绩评定 / 随堂测验」之外切换到「活动内容」，直接复用学生端学案的活动渲染展示当前选中活动的材料与任务，不展示学案大纲/环节列表。页面严格跟随左侧「教学环节进度表」的 `activeActivityId` 活动指针：左栏选中 A1 即显示 A1，切到 A2 即同步切换；活动被关闭时回退最近可见活动。展示页为纯只读——不渲染活动导航、进度、导读与上一/下一活动，内置活动卡片隐藏提交入口并禁用输入控件，测验卡片不提供「开始作答」入口，避免教师以自身身份回写学生进度造成状态不同步。该标签只在学案课出现，切回白板课自动回落；学生端 tab 广播回落 `courseware`，不改变学生页面。
