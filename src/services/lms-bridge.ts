@@ -956,7 +956,9 @@ export function sendCommandToCourseware(
     const pending = state.pendingCommands.get(requestId);
     if (pending && !pending.sent) {
       pending.sent = true;
-      if (targetOrigin) {
+      // IL1FIS：沙箱（无 allow-same-origin）下显式传入的 host origin 同样必然失配，
+      // 统一退回 postToManagedIframe 的 '*' 兜底。
+      if (targetOrigin && !isOpaqueOriginIframe(iframe)) {
         try {
           iframe.contentWindow?.postMessage(message, targetOrigin);
         } catch {
@@ -1100,11 +1102,26 @@ function getManagedTargetIframes(): HTMLIFrameElement[] {
   return out;
 }
 
-/** 向单个受管辖 iframe 定向投递，origin 能算则算，算不出（srcdoc/blob）才降级 '*' */
+/**
+ * IL1FIS：判断 iframe 是否因 sandbox 缺少 `allow-same-origin` 而处于 opaque origin。
+ *
+ * 课件 iframe 刻意使用 `sandbox="allow-scripts allow-forms allow-downloads"`（不含
+ * allow-same-origin），这类文档的实际 origin 恒为 `'null'`，与 `iframe.src` 上的宿主
+ * origin 无关。此时任何「按 URL 推导 origin」的定向投递都会被浏览器拒绝，指令静默超时。
+ */
+function isOpaqueOriginIframe(iframe: HTMLIFrameElement): boolean {
+  const sandbox = iframe.getAttribute('sandbox');
+  if (sandbox === null) return false;
+  const tokens = sandbox.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  return !tokens.includes('allow-same-origin');
+}
+
+/** 向单个受管辖 iframe 定向投递，origin 能算则算，算不出（srcdoc/blob/opaque sandbox）才降级 '*' */
 function postToManagedIframe(iframe: HTMLIFrameElement, message: unknown): void {
   try {
     let origin: string | undefined;
-    if (iframe.src && typeof window !== 'undefined') {
+    // 沙箱（无 allow-same-origin）的文档 origin 恒为 'null'，按 URL 推导必然失配
+    if (!isOpaqueOriginIframe(iframe) && iframe.src && typeof window !== 'undefined') {
       try {
         const url = new URL(iframe.src, window.location.href);
         if (url.origin && url.origin !== 'null' && !iframe.src.startsWith('blob:') && !iframe.src.startsWith('data:')) {
