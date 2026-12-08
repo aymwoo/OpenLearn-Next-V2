@@ -7,6 +7,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Socket } from 'socket.io-client';
 import { getXuean, type ActivitySubmission } from '../../../services/lessonActivitiesService.js';
 import { onSocketInstance } from '../../../services/socket-service';
+import { contentEqual } from '../../../utils/contentEqual';
 import { sanitizeRichTextHtml } from '../../../../packages/core/security/html-sanitize';
 import { LearningSurfaceHost } from '../../learning-surface/LearningSurfaceHost';
 import { CoursewareHost } from '../../courseware/CoursewareHost';
@@ -135,6 +136,8 @@ export function StudentXueanView({
 }: Props) {
   const [data, setData] = useState<XueanData | null>(null);
   const [loading, setLoading] = useState(true);
+  const inflightRef = useRef<Promise<void> | null>(null);
+  const pendingRefreshRef = useRef(false);
 
   // 没有插件贡献 addon 时不再渲染那层「pt-2 mt-2 border-t」包裹，避免卡片底部多出一条空分隔线。
   const pluginHost = useOptionalPluginHost();
@@ -144,9 +147,29 @@ export function StudentXueanView({
 
   const refresh = useCallback(async () => {
     if (!lessonId) return;
-    const res = await getXuean(lessonId);
-    if (res.ok && res.data) setData(res.data as XueanData);
-    setLoading(false);
+    // Issue IL1BFS：同一时刻只跑一个刷新。课堂广播（门禁 / 开放状态 / 催办）可能在
+    // 短时间内连发多条，叠加轮询会打出并发请求；每个响应都换一份新对象就会整页重渲染。
+    // 请求期间又有新事件时记一个尾随刷新，保证最终一致（不丢最后一次变更）。
+    if (inflightRef.current) {
+      pendingRefreshRef.current = true;
+      return;
+    }
+    const task = (async () => {
+      try {
+        const res = await getXuean(lessonId);
+        // 内容没变就保留原引用：轮询 / 广播回拉不应击穿下游渲染（历史上会导致滚动位置
+        // 跳动、互动课件 iframe 反复重挂载，观感就是整页闪动）。
+        if (res.ok && res.data) setData((prev) => (contentEqual(prev, res.data) ? prev : (res.data as XueanData)));
+        setLoading(false);
+      } finally {
+        inflightRef.current = null;
+      }
+      if (pendingRefreshRef.current) {
+        pendingRefreshRef.current = false;
+        void refresh();
+      }
+    })();
+    inflightRef.current = task;
   }, [lessonId]);
 
   useEffect(() => {
@@ -237,11 +260,13 @@ export function StudentXueanView({
 
   // 活动导航横向滚动：切换时把选中项滚入可视区（只滚动导航自身）。
   const tablistRef = useRef<HTMLDivElement | null>(null);
+  // Issue IL1BFS：只在「选中活动」变化时滚动导航。依赖 data 会让每次广播回拉都
+  // 重新执行 scrollIntoView，页面看起来在持续跳动。
   useEffect(() => {
     if (readOnly) return;
     const tab = tablistRef.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
     tab?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
-  }, [activeItem, data, readOnly]);
+  }, [activeItem, readOnly]);
 
   if (loading) return <div className="text-center text-muted py-16">加载学案中…</div>;
   if (!data)

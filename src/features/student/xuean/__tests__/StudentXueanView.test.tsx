@@ -2,7 +2,7 @@
  * StudentXueanView：插件活动分发、试题活动内嵌作答。
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, cleanup, fireEvent, within, waitFor } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent, within, waitFor, act } from '@testing-library/react';
 import { StudentXueanView } from '../StudentXueanView';
 import { PluginHostProvider } from '../../../../plugin-host/plugin-host-context';
 import type { FrontendPluginHost } from '../../../../plugin-host/plugin-host';
@@ -100,6 +100,29 @@ const baseActivity = {
 };
 
 describe('StudentXueanView', () => {
+  /**
+   * Issue IL1BFS：课堂广播（门禁 / 开放状态 / 催办）可能连发多条，
+   * 每条都触发一次 getXuean 会造成并发请求风暴，学生端视觉上就是整页闪动。
+   */
+  it('门禁广播连发时合并为一次刷新（IL1BFS）', async () => {
+    getXuean.mockResolvedValue({
+      ok: true,
+      data: { lessonId: 'lesson-1', blocks: [], activities: [], progressByActivity: {} },
+    });
+
+    render(<StudentXueanView lessonId="lesson-1" />);
+    await waitFor(() => expect(getXuean).toHaveBeenCalledTimes(1));
+
+    act(() => {
+      for (let i = 0; i < 3; i += 1) window.dispatchEvent(new CustomEvent('openlearn:segment-gate-changed'));
+    });
+
+    // 三条广播只产生「一次首发 + 一次尾随刷新」，而不是三次并发请求。
+    await waitFor(() => expect(getXuean).toHaveBeenCalledTimes(3));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(getXuean).toHaveBeenCalledTimes(3);
+  });
+
   beforeEach(() => {
     getXuean.mockReset();
     surfaceHostProps.mockClear();
