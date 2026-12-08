@@ -134,6 +134,19 @@ describe('ClassroomTimelineSidebar', () => {
     expect(group.className).toContain('gap-0.5');
   });
 
+  it('标题与快捷操作按钮分行显示，避免窄侧栏横向挤压（IL19AV）', () => {
+    render(<ClassroomTimelineSidebar {...defaultProps} />);
+    const header = screen.getByTestId('timeline-header');
+    const heading = screen.getByTestId('timeline-heading-group');
+    const collapseBtn = screen.getByTitle('收起边栏以扩大白板视野');
+
+    // 顶栏是纵向容器；标题组与按钮组是同一容器的兄弟行，不能挤在同一 flex 行
+    expect(header.className).toContain('flex-col');
+    expect(heading.parentElement?.parentElement).toBe(header);
+    expect(collapseBtn.parentElement?.parentElement).toBe(header);
+    expect(heading.parentElement).not.toBe(collapseBtn.parentElement);
+  });
+
   it('点击展开/折叠与全部折叠按钮触发对应回调', () => {
     const onToggleAllSegments = vi.fn();
     const onToggleSegmentExpand = vi.fn();
