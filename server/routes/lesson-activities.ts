@@ -50,7 +50,12 @@ import {
 import { publishActivityCompleted } from '../../packages/core/events/activity-events.js';
 import { CLASSROOM_EVENTS, publishClassroomEventDetached } from '../classroom-events.js';
 import { loadLessonClassId } from '../services/classroom-class-lock.js';
-import { readOpenState } from '../services/open-state.js';
+import {
+  EMPTY_OPEN_STATE,
+  effectiveOpenState,
+  readOpenState,
+  resolveActivitySegmentRefs,
+} from '../services/open-state.js';
 import { nextProgressRevision } from '../services/progress-revision.js';
 import { requireScopedAuth } from '../middleware/data-scope.js';
 import { sendSafeError } from '../utils/error-handler.js';
@@ -1218,27 +1223,29 @@ export function registerLessonActivitiesRoutes(ctx: ServerContext) {
       // 教师/管理员端：返回全部 visible=1 活动（预览未发布的）
       const isStaff = isAdministrator(session) || isTeacher(session);
       const ts = now();
-      // Issue IL160Z：教师显式关闭的活动对学生不可见（与 visible / release_at 叠加）；
-      // 教师端仍可见自己关闭的活动，便于对照与恢复。
-      const closedActivityIds = isStaff
-        ? []
-        : Object.entries(readOpenState(lessonId).activities)
-            .filter(([, state]) => state === 'closed')
-            .map(([id]) => id);
-      const closedClause = closedActivityIds.length
-        ? `AND id NOT IN (${closedActivityIds.map(() => '?').join(', ')})`
-        : '';
-      const activities = isStaff
-        ? readDb
+      // Issue IL19AR：活动最终进入状态 = 活动级显式 open/closed 覆盖环节级，follow 继承环节级。
+      // 学生只拿到最终状态为开放的活动；教师端仍可见自己关闭的活动，便于对照与恢复。
+      const openState = isStaff ? EMPTY_OPEN_STATE : readOpenState(lessonId);
+      const activitySegmentRefs = isStaff
+        ? new Map<string, string | null>()
+        : resolveActivitySegmentRefs(readDb, lessonId);
+      const publishedActivities = isStaff
+        ? (readDb
             .prepare(
               'SELECT * FROM lesson_activities WHERE lesson_id = ? AND visible = 1 ORDER BY order_index ASC, created_at ASC',
             )
-            .all(lessonId)
-        : readDb
+            .all(lessonId) as ActivityRow[])
+        : (readDb
             .prepare(
-              `SELECT * FROM lesson_activities WHERE lesson_id = ? AND visible = 1 AND (release_at IS NULL OR release_at <= ?) ${closedClause} ORDER BY order_index ASC, created_at ASC`,
+              'SELECT * FROM lesson_activities WHERE lesson_id = ? AND visible = 1 AND (release_at IS NULL OR release_at <= ?) ORDER BY order_index ASC, created_at ASC',
             )
-            .all(lessonId, ts, ...closedActivityIds);
+            .all(lessonId, ts) as ActivityRow[]);
+      const activities = isStaff
+        ? publishedActivities
+        : publishedActivities.filter(
+            (activity) =>
+              effectiveOpenState(openState, activitySegmentRefs.get(activity.id) ?? null, activity.id) !== 'closed',
+          );
 
       // Issue IL160Z：完整有序 id 列表供学生端在教师关闭当前活动时回退到
       // 最近的未关闭活动；被过滤的活动仍参与定位，但不返回其内容。

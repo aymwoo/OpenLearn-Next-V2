@@ -122,6 +122,7 @@ describe('教学环节门槛（segment-access）', () => {
       'assignments',
       'assignment_submissions',
       'classroom_sessions',
+      'lesson_activities',
     ]) {
       try {
         db.prepare(`DELETE FROM ${table} WHERE lesson_id = ?`).run(lessonId);
@@ -428,6 +429,65 @@ describe('教学环节门槛（segment-access）', () => {
     const allowed = await access(studentToken, 'seg-a');
     expect(allowed.status).toBe(200);
     expect(allowed.body.allowed).toBe(true);
+    await post(`/api/classroom/sessions/${lessonId}/open-state/reset`, teacherToken, {});
+  });
+
+  it('环节暂停 + 活动允许放行；活动跟随仍继承环节暂停（IL19AR）', async () => {
+    const now = Date.now();
+    for (const [id, type, segmentId] of [
+      ['gate-act-open', 'reading', 'seg-a'],
+      ['gate-act-follow', 'reading', 'seg-a'],
+    ]) {
+      db.prepare(
+        `INSERT OR REPLACE INTO lesson_activities
+          (id, lesson_id, order_index, type, title, config_json, segment_id, required, visible, created_at, updated_at)
+         VALUES (?, ?, 0, ?, ?, NULL, ?, 0, 1, ?, ?)`,
+      ).run(id, lessonId, type, id, segmentId, now, now);
+    }
+
+    await follow('seg-a');
+    expect(
+      (
+        await post(`/api/classroom/sessions/${lessonId}/open-state`, teacherToken, {
+          kind: 'segment',
+          id: 'seg-a',
+          state: 'closed',
+        })
+      ).status,
+    ).toBe(200);
+
+    // 活动默认 follow：继承环节暂停，仍然拦截。
+    const inherited = await access(studentToken, 'seg-a');
+    expect(inherited.status).toBe(403);
+    expect(inherited.body.reason).toBe('教师尚未开放此环节');
+
+    // 活动显式 open：覆盖环节暂停，放行且不受全班指针对齐限制。
+    expect(
+      (
+        await post(`/api/classroom/sessions/${lessonId}/open-state`, teacherToken, {
+          kind: 'activity',
+          id: 'gate-act-open',
+          state: 'open',
+        })
+      ).status,
+    ).toBe(200);
+    const allowed = await access(studentToken, 'seg-a');
+    expect(allowed.status).toBe(200);
+    expect(allowed.body.allowed).toBe(true);
+
+    // 显式 closed 的活动不算开放，不能替环节「开闸」。
+    expect(
+      (
+        await post(`/api/classroom/sessions/${lessonId}/open-state`, teacherToken, {
+          kind: 'activity',
+          id: 'gate-act-open',
+          state: 'closed',
+        })
+      ).status,
+    ).toBe(200);
+    const closedAgain = await access(studentToken, 'seg-a');
+    expect(closedAgain.status).toBe(403);
+
     await post(`/api/classroom/sessions/${lessonId}/open-state/reset`, teacherToken, {});
   });
 });

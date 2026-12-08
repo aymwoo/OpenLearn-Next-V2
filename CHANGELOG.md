@@ -73,6 +73,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Fixes
 
+- **教学活动「允许进入」被环节「暂停进入」覆盖（Issue IL19AR）**：三态开放开关此前只做单层判定——服务端 `segment-access` 只看环节状态，学案聚合只过滤活动级 `closed`——因此「环节暂停 + 活动允许」时学生仍被锁在环节外，活动级设置形同虚设。现在新增统一的 `effectiveOpenState`：活动级显式 `open` / `closed` 无条件覆盖环节级，`follow` 继承所属环节（显式 `segment_id` → `config_json.segmentId` → 按活动类型推断，与教师端大纲分组同口径）。环节门禁把「含有开放活动的环节」按 `open` 处理（同时豁免全班指针对齐），学案聚合按最终状态过滤学生可见活动；回退环节也把这类环节视为可进入。规则对所有教学环节类型通用，环节暂停 + 活动允许放行、环节允许 + 活动暂停拦截、活动跟随继承环节，回归测试覆盖三种组合。
+
 - **课中学生打不开/看不全头像菜单，「个人资料」入口被学案页压住（Issue IL18D4）**：`UserMenu` 的弹出菜单原本是头像按钮里的 `absolute z-50` 面板，视觉上被两级容器夹死——`AppHeader` 自身是 `relative z-20`，菜单的 `z-50` 只在该 stacking context 内有效；学生端学案页顶栏又是 `z-20` 的 flex item（`StudentXueanView`），与 `AppHeader` 同级且 DOM 更靠后，课中就压到菜单上方，身份信息与「个人资料」首项被切掉。
 
   现在菜单改用 `createPortal` 挂到 `document.body`、以 `fixed` 定位按头像按钮的 `getBoundingClientRect()` 计算位置（右边缘对齐 + 视口夹取 + `max-height` 内部滚动），彻底脱离页面容器（`main` 的 `overflow-hidden`、任何 stacking context）夹制；层级取 `z-[70]`，高于课中浮层（`z-40` / `z-50`）与学案顶栏，仍低于原生 `<dialog>`（「个人资料」弹窗走 top layer，无需竞争）。交互保持旧口径：点击外部关闭、`Escape` 关闭并把焦点还给头像按钮、滚动/缩放时跟随重定位（capture 监听任意容器滚动），打开后焦点落到首个菜单项。同时把学案页顶栏从 `z-20` 降为 `z-10`，不再与应用头部抢同一层级。新增 `src/components/__tests__/UserMenu.test.tsx`（Portal 归属 / fixed 定位 / 层级 / 关闭路径 / 焦点回收 / 中英文菜单）与 `StudentXueanView` 顶栏层级回归用例。

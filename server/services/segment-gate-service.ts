@@ -13,7 +13,13 @@ import { kernelContainer } from '../../packages/core/kernel/index.js';
 import { modePackCoversSegmentType } from '../../packages/core/plugin-host/mode-pack.js';
 import { resolvePluginCommandType } from '../../packages/core/plugin-host/plugin-namespace.js';
 import { listModePacks, type ModePackDescriptor } from './mode-pack-catalog.js';
-import { readOpenState, stateOf, type LessonOpenState } from './open-state.js';
+import {
+  readOpenState,
+  resolveActivitySegmentRefs,
+  stateOf,
+  type LessonOpenState,
+  type OpenStateValue,
+} from './open-state.js';
 import { setActiveSegment, lessonActiveSegments } from '../shared-state.js';
 import { CLASSROOM_EVENTS, publishClassroomEvent } from '../classroom-events.js';
 import { randomId } from '../utils/id.js';
@@ -316,14 +322,25 @@ export class SegmentGateService {
     // Issue IL160Z：教师显式关闭优先于一切自动判定。bypass 保留，让教师在课堂上
     // 仍能看到自己关闭的环节内容。切勿设置 followedClassSegment —— SegmentGateBanner
     // 会据此静默隐藏锁定提示，学生就看不到「教师尚未开放」。
+    //
+    // Issue IL19AR：活动级显式「允许进入」无条件覆盖环节级「暂停进入」。环节内有
+    // 开放活动时整段按 open 处理，学生才能进入该活动；活动 follow 仍继承环节状态。
     const openState = readOpenState(input.lessonId);
+    const openActivitySegments = this.segmentsWithOpenActivity(input.lessonId, openState);
     const targetState = stateOf(openState, 'segment', input.targetSegmentId);
-    if (!input.bypass && targetState === 'closed') {
+    const effectiveState: OpenStateValue = openActivitySegments.has(input.targetSegmentId) ? 'open' : targetState;
+    if (!input.bypass && effectiveState === 'closed') {
       return {
         ...base,
         allowed: false,
         reason: '教师尚未开放此环节',
-        visibleSegmentId: this.nearestOpenSegment(segments, validClassSegmentId, input.targetSegmentId, openState),
+        visibleSegmentId: this.nearestOpenSegment(
+          segments,
+          validClassSegmentId,
+          input.targetSegmentId,
+          openState,
+          openActivitySegments,
+        ),
         gates: [],
       };
     }
@@ -332,12 +349,13 @@ export class SegmentGateService {
       return { ...base, allowed: true, bypass: true };
     }
 
-    // open（显式打开）允许学生自由进入，不受全班指针对齐限制；closed 已在上面短路。
+    // open（显式打开，或被活动级 open 覆盖）允许学生自由进入，不受全班指针对齐限制；
+    // closed 已在上面短路。
     if (
       input.enforceClassSegment &&
       validClassSegmentId &&
       input.targetSegmentId !== validClassSegmentId &&
-      targetState !== 'open'
+      effectiveState !== 'open'
     ) {
       return {
         ...base,
@@ -396,22 +414,34 @@ export class SegmentGateService {
     };
   }
 
+  /** 活动级显式 open 覆盖到的环节集合；没有显式 open 活动时直接返回空集，避免多一次查询。 */
+  private segmentsWithOpenActivity(lessonId: string, openState: LessonOpenState): Set<string> {
+    const result = new Set<string>();
+    if (!Object.values(openState.activities).some((state) => state === 'open')) return result;
+    for (const [activityId, segmentId] of resolveActivitySegmentRefs(kernelContainer.db, lessonId)) {
+      if (segmentId && stateOf(openState, 'activity', activityId) === 'open') result.add(segmentId);
+    }
+    return result;
+  }
+
   /**
    * 学生请求的环节被教师关闭时，回退到最近的未关闭环节等待（Issue IL160Z）。
    * 以教师当前环节为锚点而不是请求环节，避免学生借回退机制跳到自己想看的环节；
    * 锚点失效（mode pack 合成环节）时退化为 timeline 最后一个环节。
+   * 环节内有活动级 open 时同样视为可进入（Issue IL19AR）。
    */
   private nearestOpenSegment(
     segments: TimelineSegment[],
     classSegmentId: string | null,
     targetSegmentId: string,
     openState: LessonOpenState,
+    openActivitySegments: Set<string>,
   ): string | null {
     const anchor = classSegmentId && segments.some((s) => s.id === classSegmentId) ? classSegmentId : targetSegmentId;
     const anchorIndex = segments.findIndex((s) => s.id === anchor);
     for (let i = anchorIndex < 0 ? segments.length - 1 : anchorIndex; i >= 0; i -= 1) {
       const id = segments[i].id;
-      if (stateOf(openState, 'segment', id) !== 'closed') return id;
+      if (stateOf(openState, 'segment', id) !== 'closed' || openActivitySegments.has(id)) return id;
     }
     return null;
   }

@@ -4,6 +4,7 @@ import { createServer, type Server } from 'http';
 import type { AddressInfo } from 'net';
 import { registerClassroomRoutes } from '../routes/classroom.js';
 import { ClassroomRuntimeService } from '../services/classroom-runtime-service.js';
+import { EMPTY_OPEN_STATE, effectiveOpenState, type LessonOpenState } from '../services/open-state.js';
 import { kernelContainer } from '../../packages/core/kernel/index.js';
 import { ensureTestSchema } from './helpers/test-schema.js';
 
@@ -139,5 +140,28 @@ describe('开放状态 API（IL160Z）', () => {
       state: 'closed',
     });
     expect(res.status).toBe(403);
+  });
+});
+
+describe('活动级覆盖环节级的通用状态计算（IL19AR）', () => {
+  const state: LessonOpenState = {
+    segments: { 'xuean:preview': 'closed', 'xuean:drill': 'open', whiteboard: 'closed' },
+    activities: { aOpen: 'open', aClosed: 'closed', aFollow: 'follow' },
+  };
+
+  it('活动显式 open/closed 无条件覆盖环节，follow 继承环节', () => {
+    expect(effectiveOpenState(state, 'xuean:preview', 'aOpen')).toBe('open');
+    expect(effectiveOpenState(state, 'xuean:drill', 'aClosed')).toBe('closed');
+    expect(effectiveOpenState(state, 'xuean:preview', 'aFollow')).toBe('closed');
+    expect(effectiveOpenState(state, 'xuean:drill', 'aFollow')).toBe('open');
+    // 非学案环节同样适用，不对特定环节类型开后门。
+    expect(effectiveOpenState(state, 'whiteboard', 'aOpen')).toBe('open');
+    expect(effectiveOpenState(state, 'whiteboard', 'aFollow')).toBe('closed');
+  });
+
+  it('未配置状态一律 follow，未归属活动只按自身状态判定', () => {
+    expect(effectiveOpenState(EMPTY_OPEN_STATE, 'xuean:preview', 'aOpen')).toBe('follow');
+    expect(effectiveOpenState(state, null, 'aOpen')).toBe('open');
+    expect(effectiveOpenState(state, null, 'aFollow')).toBe('follow');
   });
 });
