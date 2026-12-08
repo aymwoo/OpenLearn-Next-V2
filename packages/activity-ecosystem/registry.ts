@@ -95,6 +95,10 @@ export class ActivityRegistry {
       throw new Error(`ActivityRegistry: activity provider "${id}" not found.`);
     }
 
+    // Carry the real actor into the provider so it can dispatch its backing
+    // command as that actor (not the static provider id, which has no role).
+    const providerContext: ActivityContext = actorId && actorId.length > 0 ? { ...context, actorId } : context;
+
     const required = provider.descriptor.permissions ?? [];
     if (required.length > 0 && actorId) {
       // `capability.check` is async (returns Promise<boolean>) — await all.
@@ -110,7 +114,7 @@ export class ActivityRegistry {
       }
     }
 
-    const result = await provider.start(context, payload);
+    const result = await provider.start(providerContext, payload);
     return {
       provider: provider.descriptor.provider,
       dispatched: Boolean(provider.descriptor.commandType),
