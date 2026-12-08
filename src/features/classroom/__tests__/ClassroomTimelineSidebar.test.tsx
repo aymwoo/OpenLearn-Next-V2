@@ -120,6 +120,20 @@ describe('ClassroomTimelineSidebar', () => {
     expect(screen.getByText('演示中')).toBeTruthy();
   });
 
+  it('标题与统计信息分行显示且留有间距（IL19AT）', () => {
+    render(<ClassroomTimelineSidebar {...defaultProps} />);
+    const group = screen.getByTestId('timeline-heading-group');
+    const title = screen.getByTestId('timeline-heading-title');
+    const stats = screen.getByTestId('timeline-heading-stats');
+
+    // 两行必须是同一纵向容器内的兄弟块级元素，不能塞进同一个 flex 行
+    expect(title.parentElement).toBe(stats.parentElement);
+    expect(title.parentElement).toBe(group);
+    expect(title.tagName).toBe('H3');
+    expect(group.className).toContain('flex-col');
+    expect(group.className).toContain('gap-0.5');
+  });
+
   it('点击展开/折叠与全部折叠按钮触发对应回调', () => {
     const onToggleAllSegments = vi.fn();
     const onToggleSegmentExpand = vi.fn();

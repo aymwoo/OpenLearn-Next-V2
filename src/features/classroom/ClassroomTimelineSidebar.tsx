@@ -412,11 +412,18 @@ export function ClassroomTimelineSidebar({
           <div className="w-6 h-6 rounded-lg bg-primary-theme/10 text-primary-ink flex items-center justify-center shrink-0">
             <Clock size={13} />
           </div>
-          <div className="min-w-0">
-            <h3 className="text-xs font-black text-main tracking-tight whitespace-nowrap">
+          {/* IL19AT：显式纵向排列 + 固定行距，避免标题与统计信息零间距紧贴（视觉重叠） */}
+          <div className="min-w-0 flex flex-col gap-0.5" data-testid="timeline-heading-group">
+            <h3
+              className="text-xs font-black text-main tracking-tight whitespace-nowrap"
+              data-testid="timeline-heading-title"
+            >
               {lang === 'zh' ? '教学环节进度表' : 'Timeline Segments'}
             </h3>
-            <div className="text-[11px] text-muted flex items-center gap-1.5 font-medium whitespace-nowrap">
+            <div
+              className="text-[11px] text-muted flex items-center gap-1.5 font-medium whitespace-nowrap"
+              data-testid="timeline-heading-stats"
+            >
               <span>
                 {timelineSegments.length} {lang === 'zh' ? '环节' : 'steps'}
               </span>
