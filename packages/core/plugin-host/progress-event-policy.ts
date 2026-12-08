@@ -108,3 +108,58 @@ export function createProgressCallbackRateLimiter(
     return false;
   };
 }
+
+// ── 积分 / 商城事件订阅策略（Issue IL1B7P · M3 / B4）──────────────────────
+//
+// 这些事件的 payload 含逐生积分余额与兑换明细，不能像普通事件那样任意订阅。
+// 与进度事件同构：要求 manifest 声明 student-data:read 且 subscribes 显式列出该事件。
+
+/** 受订阅门禁约束的积分 / 商城事件类型。 */
+export const POINTS_EVENT_TYPES: readonly string[] = [
+  'points.awarded',
+  'reward.redeemed',
+  'reward.fulfilled',
+  'reward.refunded',
+  'reward.fulfillment_failed',
+];
+
+/** 订阅积分事件所需能力（与只读服务同一颗原子能力）。 */
+export const POINTS_READ_CAPABILITY = 'student-data:read';
+
+export class PointsSubscriptionDeniedError extends Error {
+  readonly code = 'POINTS_SUBSCRIPTION_DENIED';
+
+  constructor(
+    readonly pluginId: string,
+    readonly eventType: string,
+    readonly reason: ProgressSubscriptionDeniedReason,
+  ) {
+    super(
+      reason === 'missing-capability'
+        ? `插件 "${pluginId}" 订阅 "${eventType}" 需要 manifest.capabilitiesProposed 声明 "${POINTS_READ_CAPABILITY}"`
+        : `插件 "${pluginId}" 订阅 "${eventType}" 需要 manifest.subscribes 显式声明该事件`,
+    );
+    this.name = 'PointsSubscriptionDeniedError';
+  }
+}
+
+export function isPointsEventType(eventType: string): boolean {
+  return POINTS_EVENT_TYPES.includes(eventType);
+}
+
+/** 校验一次积分事件订阅：能力 + 白名单（subscribes）同时满足才放行。 */
+export function assertPointsSubscription(
+  pluginId: string,
+  manifest: Pick<Manifest, 'capabilitiesProposed' | 'subscribes'> | null | undefined,
+  eventType: string,
+): void {
+  if (!isPointsEventType(eventType)) return;
+  const capabilities = manifest?.capabilitiesProposed ?? [];
+  if (!capabilities.includes(POINTS_READ_CAPABILITY)) {
+    throw new PointsSubscriptionDeniedError(pluginId, eventType, 'missing-capability');
+  }
+  const subscribes = manifest?.subscribes ?? [];
+  if (!subscribes.includes(eventType)) {
+    throw new PointsSubscriptionDeniedError(pluginId, eventType, 'not-declared');
+  }
+}

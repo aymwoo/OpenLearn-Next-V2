@@ -185,9 +185,9 @@ describe('buildContext', () => {
     expect(ctx.pluginId).toBe('plugin-id-123');
     expect(ctx.manifest).toBe(testManifest);
 
-    // 验证 services 键（7 个核心 + 2 个积分 + 受管名册 + 课节标题 + 4 个 P0 服务 + 进度只读）
+    // 验证 services 键（核心 7 + 积分 2 + 商城 5 + 受管名册 + 课节标题 + P0 服务 + 进度只读）
     const keys = Object.keys(ctx.services);
-    expect(keys).toHaveLength(16);
+    expect(keys).toHaveLength(21);
     expect(keys).toContain('commandBus');
     expect(keys).toContain('eventBus');
     expect(keys).toContain('actionRegistry');
@@ -197,6 +197,11 @@ describe('buildContext', () => {
     expect(keys).toContain('ai');
     expect(keys).toContain('pointsDimension');
     expect(keys).toContain('pointsLedger');
+    expect(keys).toContain('creditAward');
+    expect(keys).toContain('rewardCatalog');
+    expect(keys).toContain('creditRedemption');
+    expect(keys).toContain('rewardCatalogAdmin');
+    expect(keys).toContain('rewardFulfillmentRegistry');
     expect(keys).toContain('roster');
     expect(keys).toContain('lessonOutline');
     expect(keys).toContain('assignmentSubmission');

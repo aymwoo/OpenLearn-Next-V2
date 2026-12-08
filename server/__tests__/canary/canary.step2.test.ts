@@ -478,7 +478,7 @@ describe('金丝雀第 2 步：探针报告与 Token/require 扫描', () => {
   });
 
   it('2d. services 恰好 16 键且 pointsDimension 非空（本环境已注册）', () => {
-    expect(probes.get('2.2-services')?.detail).toMatch(/keys=16, pointsDimension=set/);
+    expect(probes.get('2.2-services')?.detail).toMatch(/keys=21, pointsDimension=set/);
   });
 
   it('2e. require 白名单全部可加载', () => {

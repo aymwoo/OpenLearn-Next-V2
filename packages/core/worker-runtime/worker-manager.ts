@@ -95,19 +95,37 @@ export const BASE_WORKER_SERVICE_TOKENS: readonly string[] = Object.freeze([
 ]);
 
 /**
+ * 需要显式声明才授予的积分 / 奖励领域服务（与前端 `SENSITIVE_FRONTEND_SERVICE_TOKENS` 同构）。
+ *
+ * M3（Issue IL1B7P）：从 2 个扩展到 7 个，使第三方商城 / 内容插件能触达
+ * 发放、目录、兑换与履约端口。句柄可解析 ≠ 可调用 —— 具体方法的能力闸门
+ * 在 `ServiceHost`（worker）与 `wrapPluginRuntimeService`（inline）双侧执行。
+ */
+export const POINTS_SERVICE_TOKENS = Object.freeze([
+  '@openlearn/core:IPointsDimensionRegistry',
+  '@openlearn/core:IPointsLedgerService',
+  '@openlearn/core:ICreditAwardService',
+  '@openlearn/core:IRewardCatalogService',
+  '@openlearn/core:ICreditRedemptionService',
+  '@openlearn/core:IRewardCatalogAdminService',
+  '@openlearn/core:IRewardFulfillmentRegistry',
+]);
+
+/** 每个积分 Token 要求声明的能力：命中任一即授予句柄（实际调用另有方法级闸门）。 */
+const POINTS_TOKEN_CAP_REQUIREMENTS: Readonly<Record<string, readonly string[]>> = Object.freeze({
+  '@openlearn/core:IPointsDimensionRegistry': ['student-data:read'],
+  '@openlearn/core:IPointsLedgerService': ['student-data:read', 'student-data:write'],
+  '@openlearn/core:ICreditAwardService': ['student-data:write'],
+  '@openlearn/core:IRewardCatalogService': ['student-data:read', 'reward:manage'],
+  '@openlearn/core:ICreditRedemptionService': ['student-data:read', 'student-data:write'],
+  '@openlearn/core:IRewardCatalogAdminService': ['reward:manage'],
+  '@openlearn/core:IRewardFulfillmentRegistry': ['reward:manage'],
+});
+
+/**
  * 兼容性超集列表，保留供历史外部模块引用。
  */
-export const ALL_SERVICE_TOKENS = [
-  ...BASE_WORKER_SERVICE_TOKENS,
-  '@openlearn/core:IPointsDimensionRegistry',
-  '@openlearn/core:IPointsLedgerService',
-];
-
-/** 需要显式声明才授予的积分领域服务（与前端 `SENSITIVE_FRONTEND_SERVICE_TOKENS` 同构）。 */
-const POINTS_SERVICE_TOKENS = Object.freeze([
-  '@openlearn/core:IPointsDimensionRegistry',
-  '@openlearn/core:IPointsLedgerService',
-]);
+export const ALL_SERVICE_TOKENS = [...BASE_WORKER_SERVICE_TOKENS, ...POINTS_SERVICE_TOKENS];
 
 /**
  * 规范化依赖条目用于**精确比较**。
@@ -161,19 +179,21 @@ export function computeAllowedWorkerTokens(manifest?: Manifest, requestedTokens?
     const allDeclared = [...reqs, ...opts];
     const caps = Array.isArray(manifest.capabilitiesProposed) ? manifest.capabilitiesProposed : [];
 
-    // 积分服务：仅当插件在 requires/optional 或 capabilitiesProposed 明确声明 points 权限时授予
+    // 积分 / 奖励服务：逐个 Token 判定 —— 既要**精确声明该 Token**（requires/optional），
+    // 又要声明该 Token 要求的**真实能力**（student-data:read/write 或 reward:manage）。
     //
-    // B-2：原先用 `dep.includes('IPointsLedgerService')` 做**子串匹配**，可被伪造绕过 ——
-    // manifest 写 `requires: ['@evil/x:IAmPointsLedgerServiceButFake']` 即命中，
-    // 从而拿到积分账本写入权。改为剥掉版本范围后的**精确 Token 比较**。
+    // B-2：原先用 `dep.includes('IPointsLedgerService')` 子串匹配，可被伪造绕过；
+    // 改为剥掉版本范围后的精确 Token 比较。M3（Issue IL1B7P）顺带移除对
+    // `points` / `points:*` 能力串的判定 —— 那不是合法能力（`CAPABILITIES` 里从无 `points*`），
+    // 该分支对合法 manifest 永远为假，是死代码。现在按 catalog.ts 的真实能力串授予。
     const normalizedDeclared = new Set(
       allDeclared.filter((d): d is string => typeof d === 'string').map(normalizeDepEntry),
     );
-    const hasPointsDep = POINTS_SERVICE_TOKENS.some((t) => normalizedDeclared.has(normalizeDepEntry(t)));
-    const hasPointsCap = caps.some((c) => typeof c === 'string' && (c === 'points' || c.startsWith('points:')));
+    const declaredCaps = new Set(caps.filter((c): c is string => typeof c === 'string'));
 
-    if (hasPointsDep || hasPointsCap) {
-      for (const t of POINTS_SERVICE_TOKENS) allowed.add(t);
+    for (const [token, requiredCaps] of Object.entries(POINTS_TOKEN_CAP_REQUIREMENTS)) {
+      if (!normalizedDeclared.has(normalizeDepEntry(token))) continue;
+      if (requiredCaps.some((cap) => declaredCaps.has(cap))) allowed.add(token);
     }
   }
 

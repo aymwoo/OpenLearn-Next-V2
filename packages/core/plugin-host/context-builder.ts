@@ -26,6 +26,7 @@ import type { ResourceTracker } from './resource-tracker.js';
 import type { ServiceRegistry } from '../di/service-registry.js';
 import { createLogger } from '../observability/logger.js';
 import { recordSecurityAudit } from '../observability/audit-log.js';
+import { CAP_REWARD_MANAGE } from '../capability/catalog.js';
 import {
   CAP_AI_INVOKE,
   CAP_AI_PERSONA,
@@ -34,8 +35,10 @@ import {
   hasCapability,
 } from './method-policy.js';
 import { PluginCapabilityDeniedError } from './errors.js';
+import type { RewardFulfiller } from '../di/reward-fulfillment.js';
 import {
   assertProgressSubscription,
+  assertPointsSubscription,
   createProgressCallbackRateLimiter,
   isProgressEventType,
 } from './progress-event-policy.js';
@@ -51,6 +54,11 @@ import {
   IAIServiceToken,
   IPointsDimensionRegistryToken,
   IPointsLedgerServiceToken,
+  ICreditAwardServiceToken,
+  IRewardCatalogServiceToken,
+  ICreditRedemptionServiceToken,
+  IRewardCatalogAdminServiceToken,
+  IRewardFulfillmentRegistryToken,
   IClassRosterServiceToken,
   ILessonOutlineServiceToken,
   IClassroomLifecycleServiceToken,
@@ -79,6 +87,11 @@ import type {
   AIPersonaDefinition,
   IPointsDimensionRegistry,
   IPointsLedgerService,
+  ICreditAwardService,
+  IRewardCatalogReader,
+  ICreditRedemptionService,
+  IRewardCatalogAdminService,
+  IRewardFulfillmentRegistry,
   IClassRosterService,
   ILessonOutlineService,
   PointsDimensionSpec,
@@ -359,6 +372,8 @@ function wrapEventBus(
     subscribe: createSafeFunction(async (eventType: string, subscriber: any) => {
       // 在注册进总线之前先拒绝，避免「订阅成功但永远收不到」这种更难排查的形态
       assertProgressSubscription(pluginId, manifest, eventType);
+      // M3（B4）：积分 / 商城事件同口径 —— 需 student-data:read + subscribes 显式声明。
+      assertPointsSubscription(pluginId, manifest, eventType);
       const gatedSubscriber = (event: any) => {
         // 配额只作用于进度类事件：其它事件（如课件 attempt）的突发量由总线自身的
         // 超时与错误隔离兜底，不能在这里一刀切，否则大班课堂会误伤存量插件。
@@ -887,6 +902,7 @@ function wrapPluginRuntimeService<T>(
   pluginId: string,
   manifestId?: string,
   capabilities?: readonly string[],
+  db?: unknown,
 ): T {
   if (tokenName === IClassroomMessageServiceToken.name) {
     return wrapClassroomMessageService(raw as IClassroomMessageService, tracker, pluginId) as T;
@@ -930,6 +946,22 @@ function wrapPluginRuntimeService<T>(
   }
   if (tokenName === IClassroomSelfMessageServiceToken.name) {
     return wrapClassroomSelfMessageService(raw as IClassroomSelfMessageService, pluginId, capabilities) as T;
+  }
+  // M3（Issue IL1B7P）：积分 / 商城领域 —— 能力闸门 + 审计 + owner 注入。
+  if (tokenName === ICreditAwardServiceToken.name) {
+    return wrapCreditAwardService(raw as ICreditAwardService, pluginId, capabilities) as T;
+  }
+  if (tokenName === IRewardCatalogServiceToken.name) {
+    return wrapRewardCatalogService(raw as IRewardCatalogReader, pluginId, capabilities) as T;
+  }
+  if (tokenName === ICreditRedemptionServiceToken.name) {
+    return wrapCreditRedemptionService(raw as ICreditRedemptionService, db, pluginId, capabilities) as T;
+  }
+  if (tokenName === IRewardCatalogAdminServiceToken.name) {
+    return wrapRewardCatalogAdminService(raw as IRewardCatalogAdminService, pluginId, capabilities) as T;
+  }
+  if (tokenName === IRewardFulfillmentRegistryToken.name) {
+    return wrapRewardFulfillmentRegistry(raw as IRewardFulfillmentRegistry, tracker, pluginId, capabilities) as T;
   }
   return raw;
 }
@@ -1275,6 +1307,163 @@ function wrapPointsLedgerService(
 }
 
 /**
+ * 通用能力校验：先落审计再抛错（被拒调用同样留痕）。返回 void。
+ *
+ * M3（Issue IL1B7P）：供 5 个积分 / 商城包装层共用，与 worker 侧
+ * \`ServiceHost\` 的鉴权口径保持一致（inline 与 worker 两侧不能一拦一放）。
+ */
+function assertRewardCapability(
+  pluginId: string,
+  capabilities: readonly string[] | undefined,
+  requiredCap: string,
+  method: string,
+  operation: 'read' | 'write',
+  studentId?: string,
+): void {
+  const hasCap = hasCapability(capabilities ?? [], requiredCap);
+  recordSecurityAudit('plugin.student_data_access', {
+    pluginId,
+    studentId: studentId ?? '',
+    method,
+    operation,
+    hasCapability: hasCap,
+    ...(hasCap ? {} : { denied: true }),
+  });
+  if (!hasCap) {
+    console.error(
+      `[Security] 插件 "${pluginId}" 调用 ${method} 被拒：缺少能力 "${requiredCap}"（${operation}）。` +
+        '请在 manifest.capabilitiesProposed 声明它。',
+    );
+    throw new PluginCapabilityDeniedError(pluginId, requiredCap, operation, method);
+  }
+}
+
+/** B7：插件发起的兑换必须校验学生确实在目标班级，防止跨班刷。 */
+function assertRedeemEnrolled(db: unknown, studentId: string, classId: string): void {
+  if (!studentId || !classId) {
+    throw new Error('兑换需要 studentId 与 classId');
+  }
+  const row = (db as { prepare: (sql: string) => { get: (...args: unknown[]) => unknown } })
+    .prepare('SELECT 1 FROM class_students WHERE class_id = ? AND student_id = ? LIMIT 1')
+    .get(classId, studentId);
+  if (!row) {
+    recordSecurityAudit('plugin.student_data_access', {
+      method: 'redeem',
+      operation: 'write',
+      studentId,
+      denied: true,
+    });
+    throw new Error('学生不在该班级，拒绝兑换');
+  }
+}
+
+/** 包装 ICreditAwardService：统一发放（能力 + 来源归因由宿主注入）。 */
+function wrapCreditAwardService(
+  service: ICreditAwardService,
+  pluginId: string,
+  capabilities?: readonly string[],
+): ICreditAwardService {
+  return {
+    award: createSafeFunction((input: Parameters<ICreditAwardService['award']>[0]) => {
+      assertRewardCapability(pluginId, capabilities, CAP_STUDENT_DATA_WRITE, 'award', 'write', input?.studentId);
+      return service.award({ ...input, source: `plugin:${pluginId}`, actorId: input?.actorId ?? `plugin:${pluginId}` });
+    }),
+  } as ICreditAwardService;
+}
+
+/** 包装奖励目录读取端口：需 student-data:read。 */
+function wrapRewardCatalogService(
+  service: IRewardCatalogReader,
+  pluginId: string,
+  capabilities?: readonly string[],
+): IRewardCatalogReader {
+  return {
+    getById: createSafeFunction((id: string) => {
+      assertRewardCapability(pluginId, capabilities, CAP_STUDENT_DATA_READ, 'getById', 'read');
+      return service.getById(id);
+    }),
+    listAvailable: createSafeFunction((now?: number) => {
+      assertRewardCapability(pluginId, capabilities, CAP_STUDENT_DATA_READ, 'listAvailable', 'read');
+      return service.listAvailable(now);
+    }),
+  } as IRewardCatalogReader;
+}
+
+/** 包装 ICreditRedemptionService：兑换 / 退款需写能力 + 班级归属（B7），读需读能力。 */
+function wrapCreditRedemptionService(
+  service: ICreditRedemptionService,
+  db: unknown,
+  pluginId: string,
+  capabilities?: readonly string[],
+): ICreditRedemptionService {
+  return {
+    redeem: createSafeFunction((input: Parameters<ICreditRedemptionService['redeem']>[0]) => {
+      assertRewardCapability(pluginId, capabilities, CAP_STUDENT_DATA_WRITE, 'redeem', 'write', input?.studentId);
+      assertRedeemEnrolled(db, input?.studentId, input?.classId);
+      return service.redeem({ ...input, source: input?.source ?? `plugin:${pluginId}` });
+    }),
+    getBalance: createSafeFunction((studentId: string, classId: string, dimensionId?: string) => {
+      assertRewardCapability(pluginId, capabilities, CAP_STUDENT_DATA_READ, 'getBalance', 'read', studentId);
+      return service.getBalance(studentId, classId, dimensionId);
+    }),
+    getRedemptions: createSafeFunction((studentId: string, classId: string, limit?: number) => {
+      assertRewardCapability(pluginId, capabilities, CAP_STUDENT_DATA_READ, 'getRedemptions', 'read', studentId);
+      return service.getRedemptions(studentId, classId, limit);
+    }),
+    refund: createSafeFunction((input: Parameters<ICreditRedemptionService['refund']>[0]) => {
+      assertRewardCapability(pluginId, capabilities, CAP_STUDENT_DATA_WRITE, 'refund', 'write');
+      return service.refund(input);
+    }),
+  } as ICreditRedemptionService;
+}
+
+/** 包装受管目录写端口：reward:manage，owner 强制注入为插件身份（不可自报）。 */
+function wrapRewardCatalogAdminService(
+  service: IRewardCatalogAdminService,
+  pluginId: string,
+  capabilities?: readonly string[],
+): IRewardCatalogAdminService {
+  const manage = (method: string) => assertRewardCapability(pluginId, capabilities, CAP_REWARD_MANAGE, method, 'write');
+  return {
+    create: createSafeFunction((input: Parameters<IRewardCatalogAdminService['create']>[0]) => {
+      manage('create');
+      return service.create(input, pluginId);
+    }),
+    update: createSafeFunction((id: string, patch: Parameters<IRewardCatalogAdminService['update']>[1]) => {
+      manage('update');
+      return service.update(id, patch, pluginId);
+    }),
+    setStatus: createSafeFunction((id: string, status: 'active' | 'inactive') => {
+      manage('setStatus');
+      return service.setStatus(id, status, pluginId);
+    }),
+  } as IRewardCatalogAdminService;
+}
+
+/** 包装履约注册表：reward:manage，注册 owner 强制注入 + 停用自动注销。 */
+function wrapRewardFulfillmentRegistry(
+  service: IRewardFulfillmentRegistry,
+  tracker: ResourceTracker,
+  pluginId: string,
+  capabilities?: readonly string[],
+): IRewardFulfillmentRegistry {
+  return {
+    register: createSafeFunction((fulfiller: RewardFulfiller) => {
+      assertRewardCapability(pluginId, capabilities, CAP_REWARD_MANAGE, 'register', 'write');
+      const registration = service.register(fulfiller, pluginId);
+      tracker.track(pluginId, { dispose: () => registration.dispose() });
+      return registration;
+    }),
+    get: createSafeFunction((kind: string) => service.get(kind)),
+    list: createSafeFunction(() => service.list()),
+    unregisterByOwner: createSafeFunction(() => {
+      assertRewardCapability(pluginId, capabilities, CAP_REWARD_MANAGE, 'unregisterByOwner', 'write');
+      return service.unregisterByOwner(pluginId);
+    }),
+  } as IRewardFulfillmentRegistry;
+}
+
+/**
  * 包装 IStorageService：按 manifestId 隔离键空间。
  *
  * 迁移自 PluginRuntime lines 392-427。
@@ -1471,6 +1660,12 @@ export async function buildContext(
   const progressReadService = await serviceRegistry.tryResolve(IProgressReadServiceToken);
   const lessonReportService = await serviceRegistry.tryResolve(ILessonReportServiceToken);
   const classroomSelfMessageService = await serviceRegistry.tryResolve(IClassroomSelfMessageServiceToken);
+  // M3（Issue IL1B7P）：积分 / 商城领域服务（未注册降级为 null）。
+  const creditAwardService = await serviceRegistry.tryResolve(ICreditAwardServiceToken);
+  const rewardCatalogService = await serviceRegistry.tryResolve(IRewardCatalogServiceToken);
+  const creditRedemptionService = await serviceRegistry.tryResolve(ICreditRedemptionServiceToken);
+  const rewardCatalogAdminService = await serviceRegistry.tryResolve(IRewardCatalogAdminServiceToken);
+  const rewardFulfillmentRegistry = await serviceRegistry.tryResolve(IRewardFulfillmentRegistryToken);
 
   // 2. 逐个包装 IService — 应用 createSafeFunction + ResourceTracker 集成
   const wrappedCommandBus = wrapCommandBus(commandBusService, tracker, pluginId, manifest.id, actionRegistryService);
@@ -1495,6 +1690,25 @@ export async function buildContext(
     : null;
   const wrappedPointsLedger = pointsLedgerService
     ? wrapPointsLedgerService(pointsLedgerService, pluginId, manifest.capabilitiesProposed)
+    : null;
+  const wrappedCreditAward = creditAwardService
+    ? wrapCreditAwardService(creditAwardService, pluginId, manifest.capabilitiesProposed)
+    : null;
+  const wrappedRewardCatalog = rewardCatalogService
+    ? wrapRewardCatalogService(
+        rewardCatalogService as unknown as IRewardCatalogReader,
+        pluginId,
+        manifest.capabilitiesProposed,
+      )
+    : null;
+  const wrappedCreditRedemption = creditRedemptionService
+    ? wrapCreditRedemptionService(creditRedemptionService, db, pluginId, manifest.capabilitiesProposed)
+    : null;
+  const wrappedRewardCatalogAdmin = rewardCatalogAdminService
+    ? wrapRewardCatalogAdminService(rewardCatalogAdminService, pluginId, manifest.capabilitiesProposed)
+    : null;
+  const wrappedRewardFulfillmentRegistry = rewardFulfillmentRegistry
+    ? wrapRewardFulfillmentRegistry(rewardFulfillmentRegistry, tracker, pluginId, manifest.capabilitiesProposed)
     : null;
   const wrappedRoster = rosterService
     ? wrapRosterService(rosterService, pluginId, manifest.capabilitiesProposed)
@@ -1550,6 +1764,11 @@ export async function buildContext(
     ai: wrappedAI,
     pointsDimension: wrappedPointsDimension,
     pointsLedger: wrappedPointsLedger,
+    creditAward: wrappedCreditAward,
+    rewardCatalog: wrappedRewardCatalog,
+    creditRedemption: wrappedCreditRedemption,
+    rewardCatalogAdmin: wrappedRewardCatalogAdmin,
+    rewardFulfillmentRegistry: wrappedRewardFulfillmentRegistry,
     roster: wrappedRoster,
     lessonOutline: wrappedLessonOutline,
     assignmentSubmission: wrappedAssignmentSubmission,
@@ -1575,6 +1794,11 @@ export async function buildContext(
       '@openlearn/core:IAIService': 'ai',
       '@openlearn/core:IPointsDimensionRegistry': 'pointsDimension',
       '@openlearn/core:IPointsLedgerService': 'pointsLedger',
+      '@openlearn/core:ICreditAwardService': 'creditAward',
+      '@openlearn/core:IRewardCatalogService': 'rewardCatalog',
+      '@openlearn/core:ICreditRedemptionService': 'creditRedemption',
+      '@openlearn/core:IRewardCatalogAdminService': 'rewardCatalogAdmin',
+      '@openlearn/core:IRewardFulfillmentRegistry': 'rewardFulfillmentRegistry',
       '@openlearn/core:IClassRosterService': 'roster',
       '@openlearn/core:ILessonOutlineService': 'lessonOutline',
       '@openlearn/core:IAssignmentSubmissionService': 'assignmentSubmission',
@@ -1750,7 +1974,15 @@ export async function buildContext(
           .resolveByName(token)
           .then(
             (raw) =>
-              wrapPluginRuntimeService(raw, token, tracker, pluginId, manifest.id, manifest.capabilitiesProposed) as T,
+              wrapPluginRuntimeService(
+                raw,
+                token,
+                tracker,
+                pluginId,
+                manifest.id,
+                manifest.capabilitiesProposed,
+                db,
+              ) as T,
           );
       }
       // Issue #327：课堂阶段门禁 / 课堂互动提供者只能经 ctx.resolve 拿到，
@@ -1766,6 +1998,7 @@ export async function buildContext(
               pluginId,
               manifest.id,
               manifest.capabilitiesProposed,
+              db,
             ) as T,
         );
     },

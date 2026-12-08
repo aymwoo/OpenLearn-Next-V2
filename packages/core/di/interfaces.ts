@@ -829,7 +829,7 @@ export const IRewardCatalogAdminServiceToken = new Token<IRewardCatalogAdminServ
 
 /** 履约注册表端口（owner 由宿主注入，插件不可自报） */
 export interface IRewardFulfillmentRegistry {
-  register(fulfiller: import('./reward-fulfillment.js').RewardFulfiller, owner: string): { dispose(): void };
+  register(fulfiller: import('./reward-fulfillment.js').RewardFulfiller, owner?: string): { dispose(): void };
   get(
     kind: string,
   ): { kind: string; owner: string; fulfiller: import('./reward-fulfillment.js').RewardFulfiller } | undefined;

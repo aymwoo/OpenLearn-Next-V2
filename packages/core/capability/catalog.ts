@@ -68,6 +68,14 @@ export const CAP_PROGRESS_READ = 'progress:read';
 /** 授予写入/变更学生个人敏感数据（积分变动等）所需。 */
 export const CAP_STUDENT_DATA_WRITE = 'student-data:write';
 
+/**
+ * 授予「管理自己名下商城商品 / 注册履约器」所需（Issue IL1B7P · M3）。
+ *
+ * 只对自有 source_plugin_id 的商品生效（owner 由宿主按插件身份注入）；
+ * 读目录 / 读余额复用 student-data:read，兑换 / 发放复用 student-data:write。
+ */
+export const CAP_REWARD_MANAGE = 'reward:manage';
+
 /** 具名常量：代码里引用能力时应使用它，避免字符串字面量再次分叉。 */
 export const CAP = {
   // ── 资源型（ActionDescriptor.capabilityRequired）──────────────────────
@@ -109,6 +117,7 @@ export const CAP = {
   TASK_REGISTER: CAP_TASK_REGISTER,
   STUDENT_DATA_READ: CAP_STUDENT_DATA_READ,
   STUDENT_DATA_WRITE: CAP_STUDENT_DATA_WRITE,
+  REWARD_MANAGE: CAP_REWARD_MANAGE,
   ASSESSMENT_READ: CAP_ASSESSMENT_READ,
   PROGRESS_READ: CAP_PROGRESS_READ,
 
