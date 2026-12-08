@@ -11,6 +11,7 @@ export function ReadingActivityCard({
   activity,
   progress,
   lang = 'zh',
+  readOnly = false,
   onProgressUpdated,
   onActivityProgressReported,
 }: StudentActivityModuleProps) {
@@ -63,21 +64,23 @@ export function ReadingActivityCard({
           {zh ? '打开阅读材料链接' : 'Open reading link'}
         </a>
       ) : null}
-      <div className="flex items-center gap-2">
-        <button
-          type="button"
-          onClick={() => void markDone()}
-          disabled={busy || done}
-          className="px-3 py-1.5 text-xs font-bold rounded-lg bg-primary-theme text-white hover:opacity-90 disabled:opacity-50"
-        >
-          {done ? (zh ? '已完成阅读' : 'Completed') : zh ? '标记为已读' : 'Mark as read'}
-        </button>
-        {error && (
-          <span role="alert" className="text-xs text-rose-600">
-            {error}
-          </span>
-        )}
-      </div>
+      {!readOnly && (
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => void markDone()}
+            disabled={busy || done}
+            className="px-3 py-1.5 text-xs font-bold rounded-lg bg-primary-theme text-white hover:opacity-90 disabled:opacity-50"
+          >
+            {done ? (zh ? '已完成阅读' : 'Completed') : zh ? '标记为已读' : 'Mark as read'}
+          </button>
+          {error && (
+            <span role="alert" className="text-xs text-rose-600">
+              {error}
+            </span>
+          )}
+        </div>
+      )}
     </div>
   );
 }

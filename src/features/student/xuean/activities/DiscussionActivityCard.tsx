@@ -28,6 +28,7 @@ export function DiscussionActivityCard({
   activity,
   progress,
   lang = 'zh',
+  readOnly = false,
   onProgressUpdated,
   onActivityProgressReported,
 }: StudentActivityModuleProps) {
@@ -122,7 +123,7 @@ export function DiscussionActivityCard({
               <span className="text-[10px] text-muted">{formatTime(postItem.created_at)}</span>
             </div>
             <p className="mt-1 text-sm text-main whitespace-pre-wrap break-words">{postItem.content}</p>
-            {allowReplies ? (
+            {!readOnly && allowReplies ? (
               <button
                 type="button"
                 onClick={() => setReplyTo(postItem)}
@@ -146,52 +147,54 @@ export function DiscussionActivityCard({
         ))}
       </div>
 
-      <form
-        className="rounded-lg border border-theme/60 p-3 space-y-2"
-        onSubmit={(event) => {
-          event.preventDefault();
-          void post();
-        }}
-      >
-        {replyTo ? (
-          <div className="flex items-center justify-between gap-2 text-[11px] text-muted">
-            <span>
-              {zh ? '回复' : 'Replying to'} {replyTo.author_name || (zh ? '同学' : 'Student')}
-            </span>
-            <button type="button" onClick={() => setReplyTo(null)} className="underline">
-              {zh ? '取消' : 'Cancel'}
-            </button>
-          </div>
-        ) : null}
-        <textarea
-          value={content}
-          onChange={(event) => setContent(event.target.value)}
-          rows={3}
-          aria-label={zh ? '讨论内容' : 'Discussion content'}
-          aria-invalid={Boolean(error)}
-          aria-describedby="discussion-activity-error"
-          required
-          placeholder={zh ? '写下你的观点…' : 'Share your thoughts…'}
-          className="w-full px-3 py-2 text-sm rounded-lg border border-theme bg-surface text-main focus:outline-none focus:ring-2 focus:ring-primary-theme/40"
-        />
-        <div className="flex items-center gap-2 flex-wrap">
-          <button
-            type="submit"
-            disabled={busy}
-            className="px-3 py-1.5 text-xs font-bold rounded-lg bg-primary-theme text-white hover:opacity-90 disabled:opacity-50"
-          >
-            {busy ? (zh ? '发布中…' : 'Posting…') : zh ? (replyTo ? '发布回复' : '发布发言') : 'Post'}
-          </button>
-          {done ? (
-            <span className="text-xs font-semibold text-emerald-600">{zh ? '已参与' : 'Participated'}</span>
+      {!readOnly && (
+        <form
+          className="rounded-lg border border-theme/60 p-3 space-y-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void post();
+          }}
+        >
+          {replyTo ? (
+            <div className="flex items-center justify-between gap-2 text-[11px] text-muted">
+              <span>
+                {zh ? '回复' : 'Replying to'} {replyTo.author_name || (zh ? '同学' : 'Student')}
+              </span>
+              <button type="button" onClick={() => setReplyTo(null)} className="underline">
+                {zh ? '取消' : 'Cancel'}
+              </button>
+            </div>
           ) : null}
-          {error && (
-            <span id="discussion-activity-error" role="alert" className="text-xs text-rose-600">
-              {error}
-            </span>
-          )}
-        </div>
-      </form>
+          <textarea
+            value={content}
+            onChange={(event) => setContent(event.target.value)}
+            rows={3}
+            aria-label={zh ? '讨论内容' : 'Discussion content'}
+            aria-invalid={Boolean(error)}
+            aria-describedby="discussion-activity-error"
+            required
+            placeholder={zh ? '写下你的观点…' : 'Share your thoughts…'}
+            className="w-full px-3 py-2 text-sm rounded-lg border border-theme bg-surface text-main focus:outline-none focus:ring-2 focus:ring-primary-theme/40"
+          />
+          <div className="flex items-center gap-2 flex-wrap">
+            <button
+              type="submit"
+              disabled={busy}
+              className="px-3 py-1.5 text-xs font-bold rounded-lg bg-primary-theme text-white hover:opacity-90 disabled:opacity-50"
+            >
+              {busy ? (zh ? '发布中…' : 'Posting…') : zh ? (replyTo ? '发布回复' : '发布发言') : 'Post'}
+            </button>
+            {done ? (
+              <span className="text-xs font-semibold text-emerald-600">{zh ? '已参与' : 'Participated'}</span>
+            ) : null}
+            {error && (
+              <span id="discussion-activity-error" role="alert" className="text-xs text-rose-600">
+                {error}
+              </span>
+            )}
+          </div>
+        </form>
+      )}
     </div>
   );
 }

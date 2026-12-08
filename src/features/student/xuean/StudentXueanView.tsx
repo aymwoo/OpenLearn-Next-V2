@@ -114,6 +114,11 @@ interface Props {
    * 只在页头给出「回到当前活动」提示。
    */
   followedActivityId?: string | null;
+  /**
+   * 只读展示（IL19AU）：教师端「活动内容」标签页复用学生端渲染时使用。
+   * 严格跟随 `followedActivityId`，隐藏全部导航/进度/导读/翻页，且卡片不提供提交入口。
+   */
+  readOnly?: boolean;
 }
 
 export function StudentXueanView({
@@ -126,6 +131,7 @@ export function StudentXueanView({
   classId = null,
   preview = false,
   followedActivityId = null,
+  readOnly = false,
 }: Props) {
   const [data, setData] = useState<XueanData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -205,18 +211,20 @@ export function StudentXueanView({
   // 当前展示项：'home' 或某个活动 id。默认展示回退活动，没有活动时展示学案首页。
   const [activeItem, setActiveItem] = useState<string | null>(null);
   useEffect(() => {
-    if (!data) return;
+    if (readOnly || !data) return;
     setActiveItem((current) => {
       if (current === 'home' && data.blocks.length > 0) return current;
       if (current && data.activities.some((activity) => activity.id === current)) return current;
       return fallbackActivityId ?? (data.blocks.length > 0 ? 'home' : null);
     });
-  }, [data, fallbackActivityId]);
+  }, [data, fallbackActivityId, readOnly]);
 
   // 教师指定活动（IL153V）：指针**变化时**才切换，学生手动点其它活动不会被立刻拉回；
   // 用 ref 记住已应用的指针，避免每次 refresh（data 换新对象）都把学生拽回教师的活动。
   const appliedFollowRef = useRef<string | null>(null);
   useEffect(() => {
+    // 只读视图没有本地导航，严格由 currentItem 跟随指针，不写 activeItem。
+    if (readOnly) return;
     if (!followedActivityId) {
       appliedFollowRef.current = null;
       return;
@@ -225,14 +233,15 @@ export function StudentXueanView({
     if (!data?.activities.some((activity) => activity.id === followedActivityId)) return;
     appliedFollowRef.current = followedActivityId;
     setActiveItem(followedActivityId);
-  }, [followedActivityId, data]);
+  }, [followedActivityId, data, readOnly]);
 
   // 活动导航横向滚动：切换时把选中项滚入可视区（只滚动导航自身）。
   const tablistRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
+    if (readOnly) return;
     const tab = tablistRef.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
     tab?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
-  }, [activeItem, data]);
+  }, [activeItem, data, readOnly]);
 
   if (loading) return <div className="text-center text-muted py-16">加载学案中…</div>;
   if (!data)
@@ -251,8 +260,11 @@ export function StudentXueanView({
 
   // 首帧派生当前项，避免 effect 尚未执行时短暂显示空态。
   const defaultItem = fallbackActivityId ?? (data.blocks.length > 0 ? 'home' : null);
-  const currentItem =
-    activeItem === 'home'
+  // 只读视图没有本地导航：严格跟随教师指针。fallbackActivityId 已以指针为锚点处理
+  // 「活动被关闭」「指针为空」的回退，且永远不会解析到 'home'。
+  const currentItem = readOnly
+    ? fallbackActivityId
+    : activeItem === 'home'
       ? data.blocks.length > 0
         ? 'home'
         : defaultItem
@@ -340,34 +352,37 @@ export function StudentXueanView({
     <div className="flex h-full min-h-0 flex-col overflow-hidden">
       {/* 学案头部：默认两行（标题 + 进度 + 活动导航）；外层顶栏已显示环节名时收成一行。
           层级只取 z-10：本栏是 flex item，`z-20` 会与 `AppHeader` 的 `relative z-20` 同级，
-          DOM 更靠后就要压在头像菜单之上（Issue IL18D4）。 */}
-      <div
-        data-testid="student-xuean-topbar"
-        className="z-10 shrink-0 border-b border-theme bg-surface/95 backdrop-blur-md"
-      >
-        {showTitle ? (
-          <div className="w-full px-5 pt-4 sm:px-6">
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <h2 className="min-w-0 truncate text-base font-black tracking-tight text-main sm:text-lg">
-                {lessonTitle ?? data.lessonId}
-              </h2>
-              <span className="inline-flex shrink-0 items-center gap-1.5 text-[11px] font-medium text-muted">
-                <span className="inline-block h-1.5 w-1.5 rounded-full bg-primary-theme" aria-hidden="true" />
-                {lang === 'zh' ? '学案式学习' : 'Guided study'}
-              </span>
+          DOM 更靠后就要压在头像菜单之上（Issue IL18D4）。
+          只读视图不渲染导航/进度，避免教师在「活动内容」页切换活动与左栏指针不同步。 */}
+      {!readOnly && (
+        <div
+          data-testid="student-xuean-topbar"
+          className="z-10 shrink-0 border-b border-theme bg-surface/95 backdrop-blur-md"
+        >
+          {showTitle ? (
+            <div className="w-full px-5 pt-4 sm:px-6">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <h2 className="min-w-0 truncate text-base font-black tracking-tight text-main sm:text-lg">
+                  {lessonTitle ?? data.lessonId}
+                </h2>
+                <span className="inline-flex shrink-0 items-center gap-1.5 text-[11px] font-medium text-muted">
+                  <span className="inline-block h-1.5 w-1.5 rounded-full bg-primary-theme" aria-hidden="true" />
+                  {lang === 'zh' ? '学案式学习' : 'Guided study'}
+                </span>
+                {progressNode}
+              </div>
+              <div className="mt-2">{tabsNode}</div>
+            </div>
+          ) : (
+            <div className="flex w-full items-center gap-3 px-5 py-2 sm:px-6">
+              {tabsNode}
               {progressNode}
             </div>
-            <div className="mt-2">{tabsNode}</div>
-          </div>
-        ) : (
-          <div className="flex w-full items-center gap-3 px-5 py-2 sm:px-6">
-            {tabsNode}
-            {progressNode}
-          </div>
-        )}
-      </div>
+          )}
+        </div>
+      )}
 
-      {isAwayFromFollowed && followedActivity && (
+      {!readOnly && isAwayFromFollowed && followedActivity && (
         <div
           data-testid="xuean-follow-activity-banner"
           role="status"
@@ -391,7 +406,7 @@ export function StudentXueanView({
           学案首页本身就在展示这些块，此时不再并排重复一份。 */}
       <div
         className={`grid min-h-0 flex-1 grid-cols-1 ${
-          currentItem === 'home' ? '' : 'xl:grid-cols-[minmax(0,1fr)_280px]'
+          !readOnly && currentItem !== 'home' ? 'xl:grid-cols-[minmax(0,1fr)_280px]' : ''
         }`}
       >
         <div className="min-h-0 overflow-y-auto">
@@ -431,11 +446,12 @@ export function StudentXueanView({
                       // 活动名与本环节同名时不再重复一遍（顶栏与活动导航已经给出）。
                       hideTitle={activity.title.trim() === (lessonTitle ?? '').trim()}
                       hasAddon={hasActivityAddon}
-                      preview={preview}
-                      onProgressUpdated={refresh}
-                      onActivityProgressReported={onActivityProgressReported}
+                      preview={preview || readOnly}
+                      readOnly={readOnly}
+                      onProgressUpdated={readOnly ? () => {} : refresh}
+                      onActivityProgressReported={readOnly ? undefined : onActivityProgressReported}
                     />
-                    {data.activities.length > 1 && (
+                    {!readOnly && data.activities.length > 1 && (
                       <div className="flex items-center justify-between gap-3 pt-1">
                         <button
                           type="button"
@@ -469,8 +485,8 @@ export function StudentXueanView({
           </div>
         </div>
 
-        {/* 导读栏：活动页常驻，小屏隐藏（活动导航仍可完成全部切换） */}
-        {currentItem === 'home' ? null : (
+        {/* 导读栏：活动页常驻，小屏隐藏（活动导航仍可完成全部切换）；只读视图不展示。 */}
+        {readOnly || currentItem === 'home' ? null : (
           <aside
             aria-label={lang === 'zh' ? '学案导读' : 'Study guide'}
             className="hidden min-h-0 overflow-y-auto border-l border-theme bg-surface-secondary/20 px-4 py-5 xl:block"
@@ -847,6 +863,7 @@ function ActivityItem({
   studentId = null,
   classId = null,
   preview = false,
+  readOnly = false,
 }: {
   index: number;
   activity: Activity;
@@ -862,6 +879,8 @@ function ActivityItem({
   classId?: string | null;
   /** 教师预览：`LearningSurfaceHost` 的 attempt 写 is_preview=1。 */
   preview?: boolean;
+  /** 只读展示：隐藏卡片的提交入口，不回写进度（IL19AU）。 */
+  readOnly?: boolean;
 }) {
   const status = progress?.status ?? 'not_started';
   const pct = progress?.progress_percent ?? 0;
@@ -880,6 +899,8 @@ function ActivityItem({
       return (
         <AssessmentActivityCard
           activity={activity}
+          lang={lang}
+          readOnly={readOnly}
           onProgressUpdated={onProgressUpdated}
           onActivityProgressReported={onActivityProgressReported}
         />
@@ -890,7 +911,10 @@ function ActivityItem({
   // 插件活动：由第三方插件通过 `xuean.activity.student` 提供学生端渲染。
   if (activity.type.includes(':')) {
     return (
-      <div className="rounded-xl border border-theme bg-surface p-4">
+      <div
+        className="rounded-xl border border-theme bg-surface p-4"
+        data-testid={readOnly ? 'xuean-readonly-activity' : undefined}
+      >
         <div className="flex items-center gap-2 flex-wrap mb-2">
           <span className="text-xs font-mono text-muted">#{index + 1}</span>
           <span className="text-xs px-1.5 py-0.5 rounded bg-indigo-500/10 text-indigo-600 border border-indigo-500/20">
@@ -908,6 +932,7 @@ function ActivityItem({
             studentId,
             classId,
             lang,
+            readOnly,
           }}
           fallback={<p className="text-[11px] text-amber-600">插件未加载，暂时无法显示此活动。</p>}
         />
@@ -921,6 +946,7 @@ function ActivityItem({
                 lessonId: activity.lesson_id,
                 progress: progress ?? null,
                 lang,
+                readOnly,
               }}
               lang={lang}
             />
@@ -944,6 +970,7 @@ function ActivityItem({
     activity,
     progress,
     lang,
+    readOnly,
     onProgressUpdated,
     onActivityProgressReported,
   };
@@ -962,7 +989,10 @@ function ActivityItem({
 
   return (
     <>
-      <div className="rounded-xl border border-theme bg-surface p-4 hover:border-primary-theme/30 transition">
+      <div
+        className="rounded-xl border border-theme bg-surface p-4 hover:border-primary-theme/30 transition"
+        data-testid={readOnly ? 'xuean-readonly-activity' : undefined}
+      >
         <div className="flex items-start gap-3">
           {/* 序号圆徽 */}
           <div className="w-8 h-8 rounded-full bg-primary-theme/10 text-primary-theme font-black text-sm flex items-center justify-center shrink-0 border border-primary-theme/20">
@@ -1048,6 +1078,7 @@ function ActivityItem({
                     lessonId: activity.lesson_id,
                     progress: progress ?? null,
                     lang,
+                    readOnly,
                   }}
                   lang={lang}
                 />

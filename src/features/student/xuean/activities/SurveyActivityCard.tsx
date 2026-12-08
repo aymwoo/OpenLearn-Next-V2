@@ -18,6 +18,7 @@ export function SurveyActivityCard({
   activity,
   progress,
   lang = 'zh',
+  readOnly = false,
   onProgressUpdated,
   onActivityProgressReported,
 }: StudentActivityModuleProps) {
@@ -85,6 +86,7 @@ export function SurveyActivityCard({
       data-testid="survey-activity-module"
       onSubmit={(event) => {
         event.preventDefault();
+        if (readOnly) return;
         void submit();
       }}
     >
@@ -110,6 +112,7 @@ export function SurveyActivityCard({
               onChange={(event) => setSingle(question.id, event.target.value)}
               aria-label={`${index + 1}. ${question.title}`}
               required={question.required}
+              disabled={readOnly}
               rows={3}
               className="w-full px-3 py-2 text-sm rounded-lg border border-theme bg-surface text-main focus:outline-none focus:ring-2 focus:ring-primary-theme/40"
             />
@@ -128,6 +131,7 @@ export function SurveyActivityCard({
                       name={name}
                       checked={checked}
                       required={question.required && optionIndex === 0}
+                      disabled={readOnly}
                       onChange={() =>
                         question.type === 'multiple'
                           ? toggleMultiple(question.id, option)
@@ -143,7 +147,7 @@ export function SurveyActivityCard({
           )}
         </fieldset>
       ))}
-      {questions.length > 0 ? (
+      {!readOnly && questions.length > 0 ? (
         <div className="flex items-center gap-2 flex-wrap">
           <button
             type="submit"
