@@ -770,4 +770,13 @@ describe('useClassroomSocket — 学生演示状态', () => {
     expect(presentationStore.getState().page).toBe(4);
     expect(presentationStore.getState().tab).toBe('courseware');
   });
+
+  it('open-state-changed 转发为 window 事件，供门禁与学案视图刷新', () => {
+    const dispatch = vi.spyOn(window, 'dispatchEvent');
+    renderHook(() => useClassroomSocket(makeOptions()));
+
+    trigger('open-state-changed', { lessonId: 'l1', changes: [], reset: false });
+
+    expect(dispatch).toHaveBeenCalledWith(expect.objectContaining({ type: 'openlearn:segment-gate-changed' }));
+  });
 });

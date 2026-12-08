@@ -13,6 +13,7 @@ import { kernelContainer } from '../../packages/core/kernel/index.js';
 import { modePackCoversSegmentType } from '../../packages/core/plugin-host/mode-pack.js';
 import { resolvePluginCommandType } from '../../packages/core/plugin-host/plugin-namespace.js';
 import { listModePacks, type ModePackDescriptor } from './mode-pack-catalog.js';
+import { readOpenState, stateOf, type LessonOpenState } from './open-state.js';
 import { setActiveSegment, lessonActiveSegments } from '../shared-state.js';
 import { CLASSROOM_EVENTS, publishClassroomEvent } from '../classroom-events.js';
 import { randomId } from '../utils/id.js';
@@ -312,11 +313,32 @@ export class SegmentGateService {
       visibleSegmentId: input.targetSegmentId,
     };
 
+    // Issue IL160Z：教师显式关闭优先于一切自动判定。bypass 保留，让教师在课堂上
+    // 仍能看到自己关闭的环节内容。切勿设置 followedClassSegment —— SegmentGateBanner
+    // 会据此静默隐藏锁定提示，学生就看不到「教师尚未开放」。
+    const openState = readOpenState(input.lessonId);
+    const targetState = stateOf(openState, 'segment', input.targetSegmentId);
+    if (!input.bypass && targetState === 'closed') {
+      return {
+        ...base,
+        allowed: false,
+        reason: '教师尚未开放此环节',
+        visibleSegmentId: this.nearestOpenSegment(segments, validClassSegmentId, input.targetSegmentId, openState),
+        gates: [],
+      };
+    }
+
     if (input.bypass) {
       return { ...base, allowed: true, bypass: true };
     }
 
-    if (input.enforceClassSegment && validClassSegmentId && input.targetSegmentId !== validClassSegmentId) {
+    // open（显式打开）允许学生自由进入，不受全班指针对齐限制；closed 已在上面短路。
+    if (
+      input.enforceClassSegment &&
+      validClassSegmentId &&
+      input.targetSegmentId !== validClassSegmentId &&
+      targetState !== 'open'
+    ) {
       return {
         ...base,
         allowed: false,
@@ -372,6 +394,26 @@ export class SegmentGateService {
       usedDeprecatedProgressConditions: resolved.usedDeprecatedProgressConditions,
       visibleSegmentId: summary.allowed ? input.targetSegmentId : previousSegmentId,
     };
+  }
+
+  /**
+   * 学生请求的环节被教师关闭时，回退到最近的未关闭环节等待（Issue IL160Z）。
+   * 以教师当前环节为锚点而不是请求环节，避免学生借回退机制跳到自己想看的环节；
+   * 锚点失效（mode pack 合成环节）时退化为 timeline 最后一个环节。
+   */
+  private nearestOpenSegment(
+    segments: TimelineSegment[],
+    classSegmentId: string | null,
+    targetSegmentId: string,
+    openState: LessonOpenState,
+  ): string | null {
+    const anchor = classSegmentId && segments.some((s) => s.id === classSegmentId) ? classSegmentId : targetSegmentId;
+    const anchorIndex = segments.findIndex((s) => s.id === anchor);
+    for (let i = anchorIndex < 0 ? segments.length - 1 : anchorIndex; i >= 0; i -= 1) {
+      const id = segments[i].id;
+      if (stateOf(openState, 'segment', id) !== 'closed') return id;
+    }
+    return null;
   }
 
   private hasOverride(lessonId: string, segmentId: string, studentId: string): boolean {

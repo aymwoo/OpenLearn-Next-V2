@@ -197,6 +197,29 @@ describe('StudentXueanView', () => {
     expect(screen.queryByTestId('xuean-follow-activity-banner')).toBeNull();
   });
 
+  it('教师关闭当前活动时回退到最近的未关闭活动', async () => {
+    getXuean.mockResolvedValue({
+      ok: true,
+      data: {
+        lessonId: 'lesson-1',
+        blocks: [],
+        activities: [
+          { ...baseActivity, id: 'a1', type: 'reading', title: '活动一', order_index: 0 },
+          { ...baseActivity, id: 'a3', type: 'reading', title: '活动三', order_index: 2 },
+        ],
+        progressByActivity: {},
+        // a2 被教师关闭，服务端已过滤内容但仍返回完整 id 顺序供回退定位
+        allActivityIds: ['a1', 'a2', 'a3'],
+      },
+    });
+
+    render(<StudentXueanView lessonId="lesson-1" followedActivityId="a2" />);
+
+    // a2 被关闭：按有序列表向前回退到最近的未关闭活动 a1，且被关闭的 a2 不再出现
+    expect(await screen.findByLabelText('活动 1：活动一')).toBeTruthy();
+    expect(screen.queryByRole('tab', { name: /活动二/ })).toBeNull();
+  });
+
   it('插件活动交给 xuean.activity.student 槽位渲染', async () => {
     getXuean.mockResolvedValue({
       ok: true,

@@ -19,6 +19,7 @@ import { getPresentStudentIds } from '../presence.js';
 import { normalizeAcademicYear } from '../utils/academic-year.js';
 import { randomId } from '../utils/id.js';
 import { ARCHIVED_REPORT_STAGE } from './classroom-runtime-service.js';
+import { EMPTY_OPEN_STATE, parseOpenState, type LessonOpenState } from './open-state.js';
 import { BUILTIN_TEACHING_MODE_MAP } from './teaching-modes.js';
 
 /** 会话归属判定所需的调用方身份。管理员不做裁剪，tokens 为空。 */
@@ -83,6 +84,8 @@ export interface SessionViewStatePatch {
   activeSegmentId?: string | null;
   /** 学案活动指针（`settings_json.viewState.activeActivityId`），见 Issue IL153V。 */
   activeActivityId?: string | null;
+  /** 环节 / 活动开放状态（`settings_json.viewState.openState`），见 Issue IL160Z。null = 恢复默认。 */
+  openState?: LessonOpenState | null;
 }
 
 /** 会话现场：原始整行 + 当前活动投票 / 抢答器，由调用方按角色裁剪。 */
@@ -452,6 +455,19 @@ export class ClassroomSessionService {
             WHERE id = ?`,
         )
         .run(activityId, sessionId);
+    }
+
+    // Issue IL160Z：三态开放状态与 currentPage / activeActivityId 同走 json_set 原子写，
+    // 避免读整列回写覆盖并发的 countdown / 白板页。null 表示恢复默认（全部 follow）。
+    if (patch.openState !== undefined) {
+      const value = parseOpenState(patch.openState ?? EMPTY_OPEN_STATE);
+      this.db
+        .prepare(
+          `UPDATE classroom_sessions
+              SET settings_json = json_set(coalesce(settings_json, '{}'), '$.viewState.openState', json(?))
+            WHERE id = ?`,
+        )
+        .run(JSON.stringify(value), sessionId);
     }
 
     const fresh = this.db.prepare('SELECT settings_json FROM classroom_sessions WHERE id = ?').get(sessionId) as

@@ -32,6 +32,14 @@ import {
   type ActiveCountdownState,
 } from '../shared-state.js';
 import { segmentGateService } from '../services/segment-gate-service.js';
+import { CLASSROOM_EVENTS, publishClassroomEventDetached } from '../classroom-events.js';
+import {
+  EMPTY_OPEN_STATE,
+  mergeOpenState,
+  readOpenState,
+  type OpenStateKind,
+  type OpenStateValue,
+} from '../services/open-state.js';
 import {
   actorUserId,
   authorizeClass,
@@ -979,6 +987,137 @@ export function registerClassroomRoutes(
           io.to(lessonId).emit('student-active-segment-changed', { lessonId, activeSegmentId });
         }
         res.json({ success: true, activeSegmentId, classSegmentId: segmentGateService.readClassSegmentId(lessonId) });
+      } catch (e: any) {
+        sendSafeError(res, e, 500);
+      }
+    },
+  );
+
+  // ── Issue IL160Z：环节 / 活动教师端三态开关 ────────────────────────────
+  const OPEN_STATE_VALUES = new Set<string>(['follow', 'open', 'closed']);
+  type OpenStateEntry = { kind: OpenStateKind; id: string; state: OpenStateValue };
+
+  const parseOpenStateEntry = (lessonId: string, raw: unknown): { entry: OpenStateEntry } | { error: string } => {
+    if (!raw || typeof raw !== 'object') return { error: 'entries 格式错误' };
+    const { kind, id, state } = raw as { kind?: unknown; id?: unknown; state?: unknown };
+    if (kind !== 'segment' && kind !== 'activity') return { error: 'kind 必须是 segment 或 activity' };
+    if (typeof id !== 'string' || !id.trim()) return { error: 'id is required' };
+    const targetId = id.trim().slice(0, 128);
+    if (typeof state !== 'string' || !OPEN_STATE_VALUES.has(state)) {
+      return { error: 'state 必须是 follow / open / closed' };
+    }
+    if (kind === 'segment') {
+      const lesson = db.prepare('SELECT timeline FROM lessons WHERE id = ?').get(lessonId) as
+        { timeline: string | null } | undefined;
+      let segments: unknown[] = [];
+      try {
+        const parsed = typeof lesson?.timeline === 'string' ? JSON.parse(lesson.timeline) : lesson?.timeline;
+        if (Array.isArray(parsed)) segments = parsed;
+      } catch {
+        // 解析失败视为无环节
+      }
+      if (!segments.some((s: any) => s && typeof s === 'object' && s.id === targetId)) {
+        return { error: '环节不属于本课节' };
+      }
+    } else {
+      const row = db
+        .prepare('SELECT 1 AS ok FROM lesson_activities WHERE id = ? AND lesson_id = ?')
+        .get(targetId, lessonId) as { ok: number } | undefined;
+      if (!row) return { error: '活动不属于本课节' };
+    }
+    return { entry: { kind, id: targetId, state: state as OpenStateValue } };
+  };
+
+  const writeOpenState = async (req: Request, res: Response, entries: OpenStateEntry[], reset: boolean) => {
+    const { lessonId } = req.params;
+    const actorId = getActorId(req) || 'teacher';
+    const role = (req as any).session?.role;
+    if (!segmentGateService.canApplyReconnectBroadcast(lessonId, actorId, role)) {
+      return res.status(403).json({ error: '仅主讲教师可调整开放状态' });
+    }
+    await classroomService.getOrCreateSession(lessonId, actorId);
+    const session = classroomSessionService.getActiveSessionForLesson(lessonId);
+    if (!session?.id) return res.status(404).json({ error: '课堂会话不存在' });
+
+    const base = reset ? EMPTY_OPEN_STATE : readOpenState(lessonId);
+    const merged = entries.reduce((acc, entry) => mergeOpenState(acc, entry.kind, entry.id, entry.state), {
+      segments: { ...base.segments },
+      activities: { ...base.activities },
+    });
+    const finalState = reset ? EMPTY_OPEN_STATE : merged;
+    db.transaction(() => {
+      classroomSessionService.updateViewState(String(session.id), { openState: finalState });
+    })();
+    await publishClassroomEventDetached(
+      CLASSROOM_EVENTS.OPEN_STATE_CHANGED,
+      { lessonId, changes: entries, reset, actorId },
+      { correlationId: lessonId, source: 'server.open-state' },
+    );
+    return res.json({ success: true, openState: finalState });
+  };
+
+  // 教师读取当前开放状态：服务端为真值，教师端三态按钮据此初始化。
+  app.get(
+    '/api/classroom/sessions/:lessonId/open-state',
+    requireAuth('teacher', 'administrator'),
+    (req: Request, res: Response) => {
+      const { lessonId } = req.params;
+      const control = controlDecision(req, lessonId);
+      if (rejectUnless(res, control)) return;
+      res.json({ success: true, openState: readOpenState(lessonId) });
+    },
+  );
+
+  app.post(
+    '/api/classroom/sessions/:lessonId/open-state',
+    requireAuth('teacher', 'administrator'),
+    async (req: Request, res: Response) => {
+      try {
+        const { lessonId } = req.params;
+        const control = controlDecision(req, lessonId);
+        if (rejectUnless(res, control)) return;
+        const parsed = parseOpenStateEntry(lessonId, req.body);
+        if ('error' in parsed) return res.status(400).json({ error: parsed.error });
+        return await writeOpenState(req, res, [parsed.entry], false);
+      } catch (e: any) {
+        sendSafeError(res, e, 500);
+      }
+    },
+  );
+
+  app.post(
+    '/api/classroom/sessions/:lessonId/open-state/bulk',
+    requireAuth('teacher', 'administrator'),
+    async (req: Request, res: Response) => {
+      try {
+        const { lessonId } = req.params;
+        const control = controlDecision(req, lessonId);
+        if (rejectUnless(res, control)) return;
+        const raw = req.body?.entries;
+        if (!Array.isArray(raw)) return res.status(400).json({ error: 'entries must be an array' });
+        const entries: OpenStateEntry[] = [];
+        for (const item of raw) {
+          const parsed = parseOpenStateEntry(lessonId, item);
+          if ('error' in parsed) return res.status(400).json({ error: parsed.error });
+          entries.push(parsed.entry);
+        }
+        return await writeOpenState(req, res, entries, false);
+      } catch (e: any) {
+        sendSafeError(res, e, 500);
+      }
+    },
+  );
+
+  // 恢复跟随：清空开放状态，全部回到默认 follow（Issue IL160Z）。
+  app.post(
+    '/api/classroom/sessions/:lessonId/open-state/reset',
+    requireAuth('teacher', 'administrator'),
+    async (req: Request, res: Response) => {
+      try {
+        const { lessonId } = req.params;
+        const control = controlDecision(req, lessonId);
+        if (rejectUnless(res, control)) return;
+        return await writeOpenState(req, res, [], true);
       } catch (e: any) {
         sendSafeError(res, e, 500);
       }

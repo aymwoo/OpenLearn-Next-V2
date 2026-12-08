@@ -560,6 +560,12 @@ export const SOCKET_ROUTES: readonly SocketRoute[] = [
     description: '教师撤销环节放行 → 课节房间，学生端重新核对进入条件',
   },
   {
+    eventType: 'lesson.open_state_changed',
+    socketEvent: 'open-state-changed',
+    rooms: lessonRoom,
+    description: '教师切换环节 / 活动开放状态 → 课节房间，学生端重新核对进入条件',
+  },
+  {
     eventType: 'points.awarded',
     socketEvent: 'classroom:points_awarded',
     // 积分是账户级事实、不隶属某一课节：只投获得者本人与教师房间。

@@ -71,6 +71,7 @@ describe('XueanActivitiesPanel', () => {
     assessmentBodies: [] as Array<Record<string, unknown>>,
     createBodies: [] as Array<Record<string, unknown>>,
     reordered: [] as string[][],
+    openStateBodies: [] as Array<Record<string, unknown>>,
   };
 
   beforeEach(() => {
@@ -78,6 +79,7 @@ describe('XueanActivitiesPanel', () => {
     state.assessmentBodies = [];
     state.createBodies = [];
     state.reordered = [];
+    state.openStateBodies = [];
     assessmentList.mockReset().mockResolvedValue({ items: [] });
     globalThis.fetch = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
@@ -101,6 +103,21 @@ describe('XueanActivitiesPanel', () => {
       if (url === '/api/lessons/lesson-1/activities/reorder') {
         state.reordered.push((JSON.parse(String(init?.body ?? '{}')).ids ?? []) as string[]);
         return response([]);
+      }
+      if (url === '/api/classroom/sessions/lesson-1/open-state' && method === 'GET') {
+        return response({ success: true, openState: { segments: {}, activities: {} } });
+      }
+      if (url === '/api/classroom/sessions/lesson-1/open-state' && method === 'POST') {
+        state.openStateBodies.push(JSON.parse(String(init?.body ?? '{}')));
+        return response({ success: true, openState: { segments: {}, activities: {} } });
+      }
+      if (url === '/api/classroom/sessions/lesson-1/open-state/reset' && method === 'POST') {
+        state.openStateBodies.push({ kind: 'reset' });
+        return response({ success: true, openState: { segments: {}, activities: {} } });
+      }
+      if (url === '/api/classroom/sessions/lesson-1/open-state/bulk' && method === 'POST') {
+        state.openStateBodies.push({ kind: 'bulk', ...JSON.parse(String(init?.body ?? '{}')) });
+        return response({ success: true, openState: { segments: {}, activities: {} } });
       }
       return response({ error: 'unexpected' }, false);
     }) as typeof fetch;
@@ -215,5 +232,20 @@ describe('XueanActivitiesPanel', () => {
 
     await waitFor(() => expect(state.reordered).toHaveLength(1));
     expect(state.reordered[0]).toEqual(['a2', 'a1']);
+  });
+
+  it('恢复跟随按钮调用 reset 端点，活动卡片提供三态切换', async () => {
+    state.activities = [row('act-1', 0, '导学任务')];
+    render(<XueanActivitiesPanel />);
+    await screen.findByText('导学任务');
+
+    fireEvent.click(screen.getByRole('button', { name: /恢复跟随|Reset to follow/ }));
+    await waitFor(() => expect(state.openStateBodies.some((body) => body.kind === 'reset')).toBe(true));
+
+    const select = screen.getByRole('combobox', { name: /导学任务/ });
+    fireEvent.change(select, { target: { value: 'closed' } });
+    await waitFor(() =>
+      expect(state.openStateBodies.some((body) => body.id === 'act-1' && body.state === 'closed')).toBe(true),
+    );
   });
 });

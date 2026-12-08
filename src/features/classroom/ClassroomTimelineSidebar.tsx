@@ -20,6 +20,19 @@ import { isModePacksEnabled } from './mode-pack/flags';
 import { resolveOutlineContribution } from './mode-pack/outlineContribution';
 import { useModePackCatalog } from './mode-pack/useModePackCatalog';
 import { getLessonActivities } from '../../services/lessonActivitiesService.js';
+import { OpenStateBulkControls, OpenStateSelect } from '../../components/OpenStateControls.js';
+import {
+  bulkOpenState,
+  countOpenStates,
+  EMPTY_OPEN_STATE,
+  getOpenState,
+  resetOpenState,
+  setOpenState,
+  stateOf,
+  type LessonOpenState,
+  type OpenStateEntry,
+  type OpenStateValue,
+} from '../../services/openStateService.js';
 import { groupXueanActivities } from './xueanActivityGrouping';
 import { isXueanActivityPublished } from './mode-pack/xuean-activity-navigation';
 import type { StudentProgressType } from '../../types/app';
@@ -122,6 +135,8 @@ function OutlineActivityRows({
   lessonId,
   lang,
   numberOffset,
+  openState,
+  onOpenStateChange,
   activeActivityId,
   onSelectActivity,
 }: {
@@ -131,6 +146,8 @@ function OutlineActivityRows({
   lang: string;
   /** 本区之前已展示的活动数，用于全课节连续编号（Issue IL15OT）。 */
   numberOffset: number;
+  openState: LessonOpenState;
+  onOpenStateChange: (activityId: string, state: OpenStateValue) => void;
   activeActivityId?: string | null;
   onSelectActivity?: (activity: ClassroomSelectedActivity) => void;
 }) {
@@ -212,8 +229,14 @@ function OutlineActivityRows({
                 </span>
               )}
             </button>
-            {/* 活动行级操作槽：重新派发 / 跳转批阅 / 附加资源等；点击不触发整行跳转 */}
-            <div className="flex items-center gap-1 shrink-0 empty:hidden" onClick={(e) => e.stopPropagation()}>
+            {/* 活动行级操作槽：开放状态开关（Issue IL160Z）+ 重新派发 / 跳转批阅 / 附加资源等；点击不触发整行跳转 */}
+            <div className="flex items-center gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
+              <OpenStateSelect
+                lang={lang}
+                value={stateOf(openState, 'activity', activity.id)}
+                onChange={(state) => onOpenStateChange(activity.id, state)}
+                label={lang === 'zh' ? `活动「${activity.title}」开放状态` : `Open state of ${activity.title}`}
+              />
               <ExtensionPointRenderer
                 slot="classroom.outline.activity_action"
                 slotProps={{ activity, activityIndex, segment, lessonId, lang }}
@@ -248,6 +271,48 @@ export function ClassroomTimelineSidebar({
 }: ClassroomTimelineSidebarProps) {
   const modePacks = useModePackCatalog();
   const pluginHost = useOptionalPluginHost();
+
+  // Issue IL160Z：环节与学案活动开关都在课堂侧边栏内管理，服务端为真值。
+  // 放在这里而不是备课面板，是为了让学案模式课堂上课时也能即时开关活动。
+  const [openState, setOpenStateValue] = useState<LessonOpenState>(EMPTY_OPEN_STATE);
+  useEffect(() => {
+    if (!selectedLesson) {
+      setOpenStateValue(EMPTY_OPEN_STATE);
+      return;
+    }
+    let cancelled = false;
+    void getOpenState(selectedLesson).then((result) => {
+      if (!cancelled && result.ok) setOpenStateValue(result.data);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedLesson]);
+
+  const applyOpenState = (
+    result: { ok: true; data: { openState: LessonOpenState } } | { ok: false; error: unknown },
+  ) => {
+    if (result.ok) setOpenStateValue(result.data.openState);
+  };
+
+  const changeOpenState = (kind: 'segment' | 'activity', id: string, state: OpenStateValue) => {
+    if (!selectedLesson) return;
+    void setOpenState(selectedLesson, { kind, id, state }).then(applyOpenState);
+  };
+
+  const bulkChangeOpenState = (action: 'openAll' | 'closeAll' | 'reset') => {
+    if (!selectedLesson) return;
+    if (action === 'reset') {
+      void resetOpenState(selectedLesson).then(applyOpenState);
+      return;
+    }
+    const value: OpenStateValue = action === 'openAll' ? 'open' : 'closed';
+    const entries: OpenStateEntry[] = [
+      ...timelineSegments.map((segment) => ({ kind: 'segment' as const, id: segment.id, state: value })),
+      ...outlineActivities.map((activity) => ({ kind: 'activity' as const, id: activity.id, state: value })),
+    ];
+    void bulkOpenState(selectedLesson, entries).then(applyOpenState);
+  };
 
   // 学案活动大纲：一次拉取课时级活动，再按 segment_id / type 规则归类到各环节。
   // 未指派且无法推断的活动进「未归属」兜底区，不丢失、不重复。
@@ -364,6 +429,25 @@ export function ClassroomTimelineSidebar({
         </div>
 
         <div className="flex items-center gap-0.5 shrink-0">
+          <OpenStateBulkControls
+            lang={lang}
+            counts={(() => {
+              const seg = countOpenStates(
+                openState,
+                'segment',
+                timelineSegments.map((s) => s.id),
+              );
+              const act = countOpenStates(
+                openState,
+                'activity',
+                outlineActivities.map((a) => a.id),
+              );
+              return { follow: seg.follow + act.follow, open: seg.open + act.open, closed: seg.closed + act.closed };
+            })()}
+            onOpenAll={() => bulkChangeOpenState('openAll')}
+            onCloseAll={() => bulkChangeOpenState('closeAll')}
+            onReset={() => bulkChangeOpenState('reset')}
+          />
           <button
             type="button"
             onClick={onToggleAllSegments}
@@ -419,6 +503,8 @@ export function ClassroomTimelineSidebar({
                   lessonId={selectedLesson}
                   lang={lang}
                   numberOffset={activityNumberOffsets.get(UNASSIGNED_SEGMENT_KEY) ?? 0}
+                  openState={openState}
+                  onOpenStateChange={(id, state) => changeOpenState('activity', id, state)}
                   activeActivityId={activeActivityId}
                   onSelectActivity={onSelectActivity}
                 />
@@ -533,6 +619,12 @@ export function ClassroomTimelineSidebar({
                       </div>
 
                       <div className="flex items-center shrink-0">
+                        <OpenStateSelect
+                          lang={lang}
+                          value={stateOf(openState, 'segment', seg.id)}
+                          onChange={(state) => changeOpenState('segment', seg.id, state)}
+                          label={lang === 'zh' ? `环节「${seg.title}」开放状态` : `Open state of ${seg.title}`}
+                        />
                         {isActive ? (
                           <span
                             className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded-full bg-emerald-600 text-white font-bold text-[10px] shrink-0 shadow-2xs"
@@ -630,6 +722,8 @@ export function ClassroomTimelineSidebar({
                                   lessonId={selectedLesson}
                                   lang={lang}
                                   numberOffset={activityNumberOffsets.get(seg.id) ?? 0}
+                                  openState={openState}
+                                  onOpenStateChange={(id, state) => changeOpenState('activity', id, state)}
                                   activeActivityId={activeActivityId}
                                   onSelectActivity={onSelectActivity}
                                 />
