@@ -928,4 +928,96 @@ describe('学案式课时包路由 (IKVO15 · P0)', () => {
       expect(moved.body.segment_id).toBe('seg-preview');
     });
   });
+
+  describe('活动级开放状态覆盖环节级（IL19AR）', () => {
+    const actOpen = rid('act_open');
+    const actFollow = rid('act_follow');
+    const actClosed = rid('act_closed');
+    const sessionId = rid('cs');
+
+    const setOpenState = (segments: Record<string, string>, activities: Record<string, string>) => {
+      db.prepare(
+        `INSERT INTO classroom_sessions (id, lesson_id, class_id, teacher_id, stage, settings_json, created_at)
+         VALUES (?, ?, ?, ?, 'IN_CLASS_TEACHING', ?, ?)
+         ON CONFLICT(id) DO UPDATE SET settings_json = excluded.settings_json, created_at = excluded.created_at`,
+      ).run(
+        sessionId,
+        lessonId,
+        classId,
+        teacherId,
+        JSON.stringify({ viewState: { openState: { segments, activities } } }),
+        Date.now(),
+      );
+    };
+
+    beforeAll(() => {
+      const now = Date.now();
+      for (const [id, title, segmentId] of [
+        [actOpen, '环节暂停但允许进入', 'seg-preview'],
+        [actFollow, '环节暂停但跟随课堂', 'seg-preview'],
+        [actClosed, '环节允许但暂停进入', 'seg-preview'],
+      ]) {
+        db.prepare(
+          `INSERT OR REPLACE INTO lesson_activities
+            (id, lesson_id, order_index, type, title, config_json, segment_id, required, visible, created_at, updated_at)
+           VALUES (?, ?, 0, 'reading', ?, NULL, ?, 0, 1, ?, ?)`,
+        ).run(id, lessonId, title, segmentId, now, now);
+      }
+    });
+
+    afterAll(() => {
+      db.prepare('DELETE FROM lesson_activities WHERE id IN (?, ?, ?)').run(actOpen, actFollow, actClosed);
+      db.prepare('DELETE FROM classroom_sessions WHERE id = ?').run(sessionId);
+    });
+
+    it('环节暂停时只暴露活动级允许进入的活动', async () => {
+      setOpenState({ 'seg-preview': 'closed' }, { [actOpen]: 'open', [actClosed]: 'closed' });
+      const res = await fetchJson<XueanResponse>(`${baseUrl}/api/lessons/${lessonId}/xuean`, {
+        headers: studentCookie,
+      });
+      expect(res.status).toBe(200);
+      const ids = res.body.activities.map((activity) => activity.id);
+      expect(ids).toContain(actOpen);
+      expect(ids).not.toContain(actFollow);
+      expect(ids).not.toContain(actClosed);
+    });
+
+    it('环节允许时活动级暂停仍拦截，跟随活动继承环节状态', async () => {
+      setOpenState({ 'seg-preview': 'open' }, { [actOpen]: 'open', [actClosed]: 'closed' });
+      const res = await fetchJson<XueanResponse>(`${baseUrl}/api/lessons/${lessonId}/xuean`, {
+        headers: studentCookie,
+      });
+      const ids = res.body.activities.map((activity) => activity.id);
+      expect(ids).toContain(actOpen);
+      expect(ids).toContain(actFollow);
+      expect(ids).not.toContain(actClosed);
+    });
+
+    it('未显式归属的活动按类型推断环节，规则覆盖其它环节类型', async () => {
+      const inferred = rid('act_infer');
+      const now = Date.now();
+      db.prepare(
+        `INSERT OR REPLACE INTO lesson_activities
+          (id, lesson_id, order_index, type, title, config_json, segment_id, required, visible, created_at, updated_at)
+         VALUES (?, ?, 0, 'quiz', ?, NULL, NULL, 0, 1, ?, ?)`,
+      ).run(inferred, lessonId, '按类型推断归属练习环节', now, now);
+
+      try {
+        // quiz → xuean:drill → seg-drill；follow 继承环节允许状态。
+        setOpenState({ 'seg-drill': 'open' }, { [actClosed]: 'closed' });
+        const allowed = await fetchJson<XueanResponse>(`${baseUrl}/api/lessons/${lessonId}/xuean`, {
+          headers: studentCookie,
+        });
+        expect(allowed.body.activities.map((activity) => activity.id)).toContain(inferred);
+
+        setOpenState({ 'seg-drill': 'closed' }, {});
+        const denied = await fetchJson<XueanResponse>(`${baseUrl}/api/lessons/${lessonId}/xuean`, {
+          headers: studentCookie,
+        });
+        expect(denied.body.activities.map((activity) => activity.id)).not.toContain(inferred);
+      } finally {
+        db.prepare('DELETE FROM lesson_activities WHERE id = ?').run(inferred);
+      }
+    });
+  });
 });
