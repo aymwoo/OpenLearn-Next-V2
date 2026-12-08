@@ -593,7 +593,7 @@ MFE 远端登记。MFE 执行边界已移除，表保留作历史数据兼容。
 
 <!-- AUTO-GENERATED:table-inventory BEGIN -->
 
-共 **118** 张表（迁移 96 个，金样生成于 2026-12-08T07:44:19.615Z）。列清单为列名（类型与约束见迁移 SQL）：
+共 **119** 张表（迁移 97 个，金样生成于 2026-12-08T08:10:39.431Z）。列清单为列名（类型与约束见迁移 SQL）：
 
 - `_academic_year_backfill`: backfilled_at, id
 - `_class_passcode_encryption`: id, note
@@ -685,7 +685,8 @@ MFE 远端登记。MFE 执行边界已移除，表保留作历史数据兼容。
 - `processes`: created_at, id, logs, name, payload, plugin_id, state, status, task_type, updated_at
 - `question_asset_links`: assessment_id, asset_id, bank_item_id, created_at, id
 - `question_bank_items`: answer_key_json, config_json, created_at, difficulty, id, owner_id, stem, tags_json, type, updated_at, visibility
-- `reward_catalog`: available_from, available_until, color, cost_points, created_at, description, eligibility_json, icon, id, name, name_en, redeemed_count, sort_order, status, stock, updated_at
+- `reward_catalog`: available_from, available_until, color, cost_points, created_at, description, eligibility_json, fulfillment_kind, icon, id, name, name_en, per_user_limit, redeemed_count, sort_order, source_plugin_id, status, stock, type, updated_at
+- `reward_fulfillments`: attempts, class_id, created_at, fulfilled_at, id, kind, last_error, payload_json, redemption_id, reward_id, source_plugin_id, status, student_id, updated_at
 - `reward_redemptions`: actor_id, balance_after, balance_before, class_id, cost_points, created_at, id, idempotency_key, point_log_id, reason, reward_id, reward_name, status, student_id
 - `schedules`: academic_year, class_id, created_at, id, lesson_id, notes, scheduled_date, status, time_slot
 - `segment_gate_overrides`: actor_id, created_at, lesson_id, reason, segment_id, student_id

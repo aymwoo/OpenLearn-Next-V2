@@ -11,9 +11,11 @@ import { kernelContainer } from '../../packages/core/kernel/index.js';
 import {
   ICreditAwardServiceToken,
   IRewardCatalogServiceToken,
+  IRewardCatalogAdminServiceToken,
   ICreditRedemptionServiceToken,
   IClassroomMessageServiceToken,
   type ICreditAwardService,
+  type IRewardCatalogAdminService,
   type ICreditRedemptionService,
   type IClassroomMessageService,
 } from '../../packages/core/di/interfaces.js';
@@ -54,6 +56,11 @@ function deny(res: Response, status: number, error: string) {
  */
 async function getCatalog(): Promise<RewardCatalogService> {
   return kernelContainer.serviceRegistry.resolve(IRewardCatalogServiceToken) as Promise<RewardCatalogService>;
+}
+
+/** 受管目录写端口（owner = null 表示宿主/管理员，可管理全目录）。 */
+async function getCatalogAdmin(): Promise<IRewardCatalogAdminService> {
+  return kernelContainer.serviceRegistry.resolve<IRewardCatalogAdminService>(IRewardCatalogAdminServiceToken);
 }
 
 /** 工具：角色判定（管理员 > 教师 > 学生） */
@@ -170,22 +177,54 @@ export function registerClassroomFlowServerRoutes(app: Express): void {
   // ── 奖励目录：创建/上下架（管理员）────────────────────────────────────
   app.post('/api/classroomflowserver/rewards', requireScopedAuth('admin'), async (req: Request, res: Response) => {
     try {
-      const svc = await getCatalog();
+      const svc = await getCatalogAdmin();
       const b = (req.body ?? {}) as Record<string, unknown>;
-      const item = svc.create({
-        id: String(b.id ?? ''),
-        name: String(b.name ?? ''),
-        nameEn: b.nameEn as string | null | undefined,
-        description: b.description as string | null | undefined,
-        icon: b.icon as string | null | undefined,
-        color: b.color as string | null | undefined,
-        costPoints: Number(b.costPoints),
-        stock: b.stock === undefined || b.stock === null ? null : Number(b.stock),
-        eligibility: (b.eligibility as RewardEligibility) ?? null,
-        availableFrom: b.availableFrom === undefined ? null : Number(b.availableFrom),
-        availableUntil: b.availableUntil === undefined ? null : Number(b.availableUntil),
-        sortOrder: b.sortOrder === undefined ? undefined : Number(b.sortOrder),
-      });
+      const item = svc.create(
+        {
+          id: String(b.id ?? ''),
+          name: String(b.name ?? ''),
+          nameEn: b.nameEn as string | null | undefined,
+          description: b.description as string | null | undefined,
+          icon: b.icon as string | null | undefined,
+          color: b.color as string | null | undefined,
+          costPoints: Number(b.costPoints),
+          stock: b.stock === undefined || b.stock === null ? null : Number(b.stock),
+          eligibility: (b.eligibility as RewardEligibility) ?? null,
+          availableFrom: b.availableFrom === undefined ? null : Number(b.availableFrom),
+          availableUntil: b.availableUntil === undefined ? null : Number(b.availableUntil),
+          sortOrder: b.sortOrder === undefined ? undefined : Number(b.sortOrder),
+          type: b.type === undefined ? undefined : String(b.type),
+          fulfillmentKind: b.fulfillmentKind === undefined ? undefined : String(b.fulfillmentKind),
+          perUserLimit: b.perUserLimit === undefined || b.perUserLimit === null ? null : Number(b.perUserLimit),
+        },
+        null,
+      );
+      return res.json({ success: true, reward: item });
+    } catch (e) {
+      return sendSafeError(res, e, 400);
+    }
+  });
+
+  // ── 奖励目录：更新（管理员，G6）────────────────────────────────────────
+  app.patch('/api/classroomflowserver/rewards/:id', requireScopedAuth('admin'), async (req: Request, res: Response) => {
+    try {
+      const svc = await getCatalogAdmin();
+      const b = (req.body ?? {}) as Record<string, unknown>;
+      const patch: Record<string, unknown> = {};
+      for (const key of ['name', 'nameEn', 'description', 'icon', 'color', 'type', 'fulfillmentKind'] as const) {
+        if (b[key] !== undefined) patch[key] = b[key];
+      }
+      if (b.costPoints !== undefined) patch.costPoints = Number(b.costPoints);
+      if (b.stock !== undefined) patch.stock = b.stock === null ? null : Number(b.stock);
+      if (b.eligibility !== undefined) patch.eligibility = b.eligibility as RewardEligibility | null;
+      if (b.availableFrom !== undefined)
+        patch.availableFrom = b.availableFrom === null ? null : Number(b.availableFrom);
+      if (b.availableUntil !== undefined)
+        patch.availableUntil = b.availableUntil === null ? null : Number(b.availableUntil);
+      if (b.sortOrder !== undefined) patch.sortOrder = Number(b.sortOrder);
+      if (b.perUserLimit !== undefined) patch.perUserLimit = b.perUserLimit === null ? null : Number(b.perUserLimit);
+      const item = svc.update(req.params.id, patch as never, null);
+      if (!item) return res.status(404).json({ success: false, error: 'Reward not found' });
       return res.json({ success: true, reward: item });
     } catch (e) {
       return sendSafeError(res, e, 400);
@@ -244,6 +283,30 @@ export function registerClassroomFlowServerRoutes(app: Express): void {
       return sendSafeError(res, e, 500);
     }
   });
+
+  // ── 退款（管理员，G4：误兑补偿）────────────────────────────────────────
+  app.post(
+    '/api/classroomflowserver/redemptions/:id/refund',
+    requireScopedAuth('admin'),
+    async (req: Request, res: Response) => {
+      try {
+        const svc =
+          await kernelContainer.serviceRegistry.resolve<ICreditRedemptionService>(ICreditRedemptionServiceToken);
+        const result = svc.refund({
+          redemptionId: req.params.id,
+          reason: ((req.body ?? {}) as Record<string, unknown>).reason as string | undefined,
+          actorId: getActorId(req),
+        });
+        if (!result.ok) {
+          const status = result.code === 'REDEMPTION_NOT_FOUND' ? 404 : 400;
+          return res.status(status).json({ success: false, code: result.code, error: result.message });
+        }
+        return res.json({ success: true, ...result });
+      } catch (e) {
+        return sendSafeError(res, e, 500);
+      }
+    },
+  );
 
   // ── 我的兑换（G5，学生本人）───────────────────────────────────────────
   app.get('/api/classroomflowserver/redemptions', requireScopedAuth('self'), async (req: Request, res) => {

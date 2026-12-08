@@ -542,7 +542,11 @@ export type {
   ICreditAwardService,
   ICreditRedemptionService,
   IRewardCatalogReader,
+  IRewardCatalogAdminService,
+  IRewardFulfillmentRegistry,
+  IRewardFulfillmentService,
 } from '../core/di/interfaces.js';
+export type { RewardFulfiller } from '../core/di/reward-fulfillment.js';
 
 export {
   IClassroomLifecycleServiceToken,
@@ -553,6 +557,9 @@ export {
   IClassroomMessageServiceToken,
   ICreditAwardServiceToken,
   IRewardCatalogServiceToken,
+  IRewardCatalogAdminServiceToken,
+  IRewardFulfillmentRegistryToken,
+  IRewardFulfillmentServiceToken,
   ICreditRedemptionServiceToken,
 } from '../core/di/interfaces.js';
 

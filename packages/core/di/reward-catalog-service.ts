@@ -33,6 +33,14 @@ export interface RewardItem {
   availableFrom: number | null;
   availableUntil: number | null;
   sortOrder: number;
+  /** 奖励类型（generic / virtual / physical / permission / unlock ...） */
+  type: string;
+  /** 履约方式：none | plugin | manual；与履约器 kind 对应 */
+  fulfillmentKind: string;
+  /** 商品归属：NULL = 宿主商品；非空 = 由该插件创建 */
+  sourcePluginId: string | null;
+  /** 每人限购：NULL = 不限 */
+  perUserLimit: number | null;
   createdAt: number;
   updatedAt: number;
 }
@@ -50,10 +58,21 @@ export interface CreateRewardInput {
   availableFrom?: number | null;
   availableUntil?: number | null;
   sortOrder?: number;
+  type?: string;
+  fulfillmentKind?: string;
+  /** 由受管写端口按调用方注入；普通 create 调用可不传 */
+  sourcePluginId?: string | null;
+  perUserLimit?: number | null;
 }
 
 export type ResolveFailureCode =
-  'REWARD_NOT_FOUND' | 'REWARD_INACTIVE' | 'REWARD_EXPIRED' | 'REWARD_NOT_STARTED' | 'OUT_OF_STOCK' | 'NOT_ELIGIBLE';
+  | 'REWARD_NOT_FOUND'
+  | 'REWARD_INACTIVE'
+  | 'REWARD_EXPIRED'
+  | 'REWARD_NOT_STARTED'
+  | 'OUT_OF_STOCK'
+  | 'NOT_ELIGIBLE'
+  | 'PER_USER_LIMIT';
 
 export interface ResolveResult {
   ok: boolean;
@@ -66,6 +85,8 @@ export interface ResolveResult {
 
 export interface ResolveContext {
   classId: string;
+  /** 兑换者 id（用于每人限购判定） */
+  studentId?: string;
   /** 兑换者角色（用于 roles 资格判定） */
   role?: string | null;
   /** 兑换者在学分维度的当前余额（用于 minPoints 资格判定） */
@@ -97,13 +118,19 @@ export class RewardCatalogService {
       throw new Error('availableUntil 必须晚于 availableFrom');
     }
     const now = Date.now();
+    if (input.perUserLimit !== null && input.perUserLimit !== undefined) {
+      if (!Number.isInteger(input.perUserLimit) || input.perUserLimit < 1) {
+        throw new Error('perUserLimit 必须为正整数或 null');
+      }
+    }
     this.db
       .prepare(
         `INSERT INTO reward_catalog (
            id, name, name_en, description, icon, color, cost_points, stock,
            redeemed_count, status, eligibility_json, available_from, available_until,
-           sort_order, created_at, updated_at
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 'active', ?, ?, ?, ?, ?, ?)`,
+           sort_order, type, fulfillment_kind, source_plugin_id, per_user_limit,
+           created_at, updated_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         input.id,
@@ -118,10 +145,61 @@ export class RewardCatalogService {
         input.availableFrom ?? null,
         input.availableUntil ?? null,
         input.sortOrder ?? 100,
+        input.type ?? 'generic',
+        input.fulfillmentKind ?? 'none',
+        input.sourcePluginId ?? null,
+        input.perUserLimit ?? null,
         now,
         now,
       );
     return this.getById(input.id)!;
+  }
+
+  /** 更新目录项（G6）：只接受白名单字段，未提供的字段保持不变。 */
+  update(id: string, patch: Partial<CreateRewardInput>): RewardItem | null {
+    const existing = this.getById(id);
+    if (!existing) return null;
+    const sets: string[] = [];
+    const values: unknown[] = [];
+    const push = (col: string, value: unknown) => {
+      sets.push(`${col} = ?`);
+      values.push(value);
+    };
+    if (patch.name !== undefined) push('name', patch.name);
+    if (patch.nameEn !== undefined) push('name_en', patch.nameEn ?? null);
+    if (patch.description !== undefined) push('description', patch.description ?? null);
+    if (patch.icon !== undefined) push('icon', patch.icon ?? null);
+    if (patch.color !== undefined) push('color', patch.color ?? null);
+    if (patch.costPoints !== undefined) {
+      if (!Number.isFinite(patch.costPoints) || patch.costPoints <= 0) throw new Error('costPoints 必须为正数');
+      push('cost_points', patch.costPoints);
+    }
+    if (patch.stock !== undefined) {
+      if (patch.stock !== null && (!Number.isInteger(patch.stock) || patch.stock < 0)) {
+        throw new Error('stock 必须为非负整数或 null');
+      }
+      push('stock', patch.stock ?? null);
+    }
+    if (patch.eligibility !== undefined) {
+      push('eligibility_json', patch.eligibility ? JSON.stringify(patch.eligibility) : null);
+    }
+    if (patch.availableFrom !== undefined) push('available_from', patch.availableFrom ?? null);
+    if (patch.availableUntil !== undefined) push('available_until', patch.availableUntil ?? null);
+    if (patch.sortOrder !== undefined) push('sort_order', patch.sortOrder);
+    if (patch.type !== undefined) push('type', patch.type);
+    if (patch.fulfillmentKind !== undefined) push('fulfillment_kind', patch.fulfillmentKind);
+    if (patch.perUserLimit !== undefined) {
+      if (patch.perUserLimit !== null && (!Number.isInteger(patch.perUserLimit) || patch.perUserLimit < 1)) {
+        throw new Error('perUserLimit 必须为正整数或 null');
+      }
+      push('per_user_limit', patch.perUserLimit ?? null);
+    }
+    if (sets.length === 0) return existing;
+    sets.push('updated_at = ?');
+    values.push(Date.now());
+    values.push(id);
+    this.db.prepare(`UPDATE reward_catalog SET ${sets.join(', ')} WHERE id = ?`).run(...values);
+    return this.getById(id);
   }
 
   getById(id: string): RewardItem | null {
@@ -184,6 +262,19 @@ export class RewardCatalogService {
       }
     }
 
+    // 每人限购（G7）：以未退款的兑换记录计数，重复兑换到上限后拒绝。
+    if (item.perUserLimit !== null && item.perUserLimit !== undefined && ctx.studentId) {
+      const redeemed = this.db
+        .prepare(
+          `SELECT COUNT(*) AS n FROM reward_redemptions
+            WHERE student_id = ? AND reward_id = ? AND status != 'refunded'`,
+        )
+        .get(ctx.studentId, rewardId) as { n: number };
+      if (redeemed.n >= item.perUserLimit) {
+        return { ok: false, code: 'PER_USER_LIMIT', message: `该商品每人限兑 ${item.perUserLimit} 次` };
+      }
+    }
+
     return { ok: true, costPoints: item.costPoints, item };
   }
 
@@ -204,6 +295,23 @@ export class RewardCatalogService {
         .run(Date.now(), rewardId);
     }
     return true;
+  }
+
+  /** 退款时回补库存并回退已兑换数（与 consumeStock 对称，best-effort）。 */
+  restoreStock(rewardId: string): void {
+    const item = this.getById(rewardId);
+    if (!item) return;
+    if (item.stock !== null) {
+      this.db
+        .prepare(
+          'UPDATE reward_catalog SET stock = stock + 1, redeemed_count = MAX(0, redeemed_count - 1), updated_at = ? WHERE id = ?',
+        )
+        .run(Date.now(), rewardId);
+    } else {
+      this.db
+        .prepare('UPDATE reward_catalog SET redeemed_count = MAX(0, redeemed_count - 1), updated_at = ? WHERE id = ?')
+        .run(Date.now(), rewardId);
+    }
   }
 
   private map(r: Record<string, unknown>): RewardItem {
@@ -230,6 +338,10 @@ export class RewardCatalogService {
       availableFrom: (r.available_from as number | null) ?? null,
       availableUntil: (r.available_until as number | null) ?? null,
       sortOrder: (r.sort_order as number) ?? 100,
+      type: (r.type as string) ?? 'generic',
+      fulfillmentKind: (r.fulfillment_kind as string) ?? 'none',
+      sourcePluginId: (r.source_plugin_id as string | null) ?? null,
+      perUserLimit: (r.per_user_limit as number | null) ?? null,
       createdAt: r.created_at as number,
       updatedAt: r.updated_at as number,
     };

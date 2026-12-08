@@ -19,6 +19,7 @@ import { v7 as uuidv7 } from 'uuid';
 import { PointsLedgerService } from './points-ledger-service.js';
 import { RewardCatalogService, type ResolveFailureCode } from './reward-catalog-service.js';
 import { enqueueCompensation, type CreditEventPublisher, type SideEffectEnqueuer } from './credit-award-service.js';
+import type { RefundRedemptionInput } from './interfaces.js';
 
 /** 兑换扣减使用的默认学分维度；可被构造参数覆盖。 */
 export const DEFAULT_REDEEM_DIMENSION = 'reward_credit';
@@ -43,6 +44,8 @@ export interface RedeemCreditInput {
   reason?: string | null;
   /** 学分维度，默认 reward_credit */
   dimensionId?: string;
+  /** 来源归因（B8）：默认 classroomflowserver；插件发起为 plugin:<id> */
+  source?: string | null;
 }
 
 export type RedeemFailureCode =
@@ -74,6 +77,50 @@ interface RedemptionRow {
   point_log_id: string | null;
 }
 
+/** 履约触发钩子（M2）：兑换事务提交后异步创建/分发履约，不阻塞资金事务。 */
+export interface RedemptionFulfillmentHook {
+  start(input: {
+    redemptionId: string;
+    rewardId: string;
+    studentId: string;
+    classId: string;
+    kind: string;
+    sourcePluginId?: string | null;
+    payload?: unknown;
+  }): unknown;
+  refund?(redemptionId: string): Promise<boolean>;
+}
+
+/** 统一发放服务结构端口：退款返分走它，保证单一来源口径与幂等。 */
+export interface RefundAwardPort {
+  award(input: {
+    studentId: string;
+    classId: string;
+    dimensionId: string;
+    deltaPoints: number;
+    source: string;
+    idempotencyKey: string;
+    reason: string;
+    actorId?: string | null;
+  }): {
+    ok: boolean;
+    code?: string;
+    message?: string;
+    pointLogId?: string;
+    balanceAfter?: number;
+    idempotentHit?: boolean;
+  };
+}
+
+export interface RefundResult {
+  ok: boolean;
+  code?: string;
+  message?: string;
+  refundedPoints?: number;
+  balanceAfter?: number;
+  idempotentHit?: boolean;
+}
+
 export class CreditRedemptionService {
   private db: Database;
   private ledger: PointsLedgerService;
@@ -81,13 +128,20 @@ export class CreditRedemptionService {
   private defaultDimension: string;
   private eventPublisher?: CreditEventPublisher;
   private enqueuer?: SideEffectEnqueuer;
+  private fulfillment?: RedemptionFulfillmentHook;
+  private awardService?: RefundAwardPort;
 
   constructor(
     db: Database,
     ledger: PointsLedgerService,
     defaultDimension = DEFAULT_REDEEM_DIMENSION,
     catalog?: RewardCatalogService,
-    deps?: { eventPublisher?: CreditEventPublisher; sideEffectEnqueuer?: SideEffectEnqueuer },
+    deps?: {
+      eventPublisher?: CreditEventPublisher;
+      sideEffectEnqueuer?: SideEffectEnqueuer;
+      fulfillment?: RedemptionFulfillmentHook;
+      awardService?: RefundAwardPort;
+    },
   ) {
     this.db = db;
     this.ledger = ledger;
@@ -95,6 +149,19 @@ export class CreditRedemptionService {
     this.catalog = catalog;
     this.eventPublisher = deps?.eventPublisher;
     this.enqueuer = deps?.sideEffectEnqueuer;
+    this.fulfillment = deps?.fulfillment;
+    this.awardService = deps?.awardService;
+  }
+
+  /** 事件来源（保留 plugin:<id> 全名）；空值回落 classroomflowserver。 */
+  private static normalizeSource(source?: string | null): string {
+    return source && source.trim() ? source.trim() : 'classroomflowserver';
+  }
+
+  /** 流水 plugin_id：插件来源去掉 plugin: 前缀，其余原样（B8 归因）。 */
+  private static pluginIdFromSource(source?: string | null): string {
+    const s = CreditRedemptionService.normalizeSource(source);
+    return s.startsWith('plugin:') ? s.slice(7) : s;
   }
 
   /**
@@ -113,6 +180,9 @@ export class CreditRedemptionService {
 
     const now = Date.now();
     const redemptionId = `red_${uuidv7()}`;
+    // 目录项的履约配置（事务内解析后带出，事务外触发交付）
+    let resolvedKind = 'none';
+    let resolvedSource: string | null = null;
 
     // 事务：幂等 → 余额/目录校验 → 负流水 → 兑换记录 → 库存扣减，全成或全败。
     const tx = this.db.transaction((): RedeemResult => {
@@ -160,6 +230,7 @@ export class CreditRedemptionService {
       if (this.catalog) {
         const resolved = this.catalog.resolveForRedeem(input.rewardId, {
           classId: input.classId,
+          studentId: input.studentId,
           role: input.role ?? null,
           balance: balanceBefore,
           now,
@@ -169,6 +240,8 @@ export class CreditRedemptionService {
         }
         costPoints = resolved.costPoints!;
         rewardName = resolved.item?.name ?? input.rewardId;
+        resolvedKind = resolved.item?.fulfillmentKind ?? 'none';
+        resolvedSource = resolved.item?.sourcePluginId ?? null;
       }
 
       if (balanceBefore < costPoints) {
@@ -187,7 +260,7 @@ export class CreditRedemptionService {
         dim,
         -costPoints,
         `redeem:${input.rewardId}`,
-        'classroomflowserver',
+        CreditRedemptionService.pluginIdFromSource(input.source),
       );
       const balanceAfter = balanceBefore - costPoints;
 
@@ -233,12 +306,32 @@ export class CreditRedemptionService {
     });
 
     const result = tx();
-    if (!result.ok || result.idempotentHit || !this.eventPublisher) return result;
+    if (!result.ok || result.idempotentHit) return result;
+
+    // 履约（事务外）：钱已原子扣完，交付异步补；失败由履约服务自持重试 / 退款兜底。
+    if (resolvedKind && resolvedKind !== 'none' && this.fulfillment) {
+      try {
+        void Promise.resolve(
+          this.fulfillment.start({
+            redemptionId: result.redemptionId!,
+            rewardId: input.rewardId,
+            studentId: input.studentId,
+            classId: input.classId,
+            kind: resolvedKind,
+            sourcePluginId: resolvedSource,
+          }),
+        ).catch((err) => console.warn('[credit-redemption] 履约启动失败', err));
+      } catch (err) {
+        console.warn('[credit-redemption] 履约启动失败', err);
+      }
+    }
+
+    if (!this.eventPublisher) return result;
 
     const event = {
       id: result.redemptionId!,
       type: 'reward.redeemed',
-      source: 'classroomflowserver',
+      source: CreditRedemptionService.normalizeSource(input.source),
       payload: {
         redemptionId: result.redemptionId,
         studentId: input.studentId,
@@ -316,6 +409,117 @@ export class CreditRedemptionService {
       balanceAfter: r.balance_after,
       createdAt: r.created_at,
     }));
+  }
+
+  /**
+   * 退款（G4）：返还积分 + 回补库存 + 回收履约。
+   *
+   * 返分走统一发放服务（source='reward_refund'，幂等键 refund:<redemptionId>），
+   * 保证「同一兑换只退一次分」；库存回补与状态改写放在一个条件事务里，
+   * 只有真正把 status 从非 refunded 改成 refunded 的那次才回补，杜绝重复退款重复补库存。
+   *
+   * 退款是补偿动作，不重放兑换事务：交付状态由履约服务独立回收（best-effort）。
+   */
+  refund(input: RefundRedemptionInput): RefundResult {
+    const { redemptionId } = input;
+    if (!redemptionId) return { ok: false, code: 'INVALID_INPUT', message: 'redemptionId 必填' };
+
+    const row = this.db
+      .prepare(
+        `SELECT id, student_id, class_id, reward_id, status, cost_points, point_log_id
+           FROM reward_redemptions WHERE id = ?`,
+      )
+      .get(redemptionId) as
+      | {
+          id: string;
+          student_id: string;
+          class_id: string;
+          reward_id: string;
+          status: string;
+          cost_points: number;
+          point_log_id: string | null;
+        }
+      | undefined;
+    if (!row) return { ok: false, code: 'REDEMPTION_NOT_FOUND', message: '兑换记录不存在' };
+    if (row.status === 'refunded') {
+      return { ok: true, idempotentHit: true, refundedPoints: row.cost_points };
+    }
+    if (!this.awardService) {
+      return { ok: false, code: 'NOT_CONFIGURED', message: '未配置发放服务，无法退款' };
+    }
+
+    // 以负流水的维度与金额为准（兑换可能不在默认维度）。
+    let dimensionId = this.defaultDimension;
+    let refundPoints = row.cost_points;
+    if (row.point_log_id) {
+      const log = this.db
+        .prepare('SELECT dimension_id, delta_points FROM student_point_logs WHERE id = ?')
+        .get(row.point_log_id) as { dimension_id: string; delta_points: number } | undefined;
+      if (log) {
+        dimensionId = log.dimension_id;
+        refundPoints = -log.delta_points;
+      }
+    }
+    if (refundPoints <= 0) {
+      return { ok: false, code: 'INVALID_STATE', message: '无可退款的扣减流水' };
+    }
+
+    const award = this.awardService.award({
+      studentId: row.student_id,
+      classId: row.class_id,
+      dimensionId,
+      deltaPoints: refundPoints,
+      source: 'reward_refund',
+      idempotencyKey: `refund:${redemptionId}`,
+      reason: `兑换退款：${row.reward_id}`,
+      actorId: input.actorId ?? null,
+    });
+    if (!award.ok && !award.idempotentHit) {
+      return { ok: false, code: award.code, message: award.message };
+    }
+
+    // 标记退款 + 回补库存：仅首次真正改写时回补。
+    const didMark = this.db.transaction(() => {
+      const info = this.db
+        .prepare(`UPDATE reward_redemptions SET status = 'refunded' WHERE id = ? AND status != 'refunded'`)
+        .run(redemptionId);
+      if (info.changes > 0 && this.catalog) this.catalog.restoreStock(row.reward_id);
+      return info.changes > 0;
+    })();
+
+    // 回收履约（best-effort，异步，不阻塞退款结果）。
+    if (didMark && this.fulfillment?.refund) {
+      void Promise.resolve(this.fulfillment.refund(redemptionId)).catch((err) =>
+        console.warn('[credit-redemption] 履约退款失败', err),
+      );
+    }
+
+    if (didMark && this.eventPublisher) {
+      const refundEvent = {
+        id: `reward.refunded:${redemptionId}`,
+        type: 'reward.refunded',
+        source: 'classroomflowserver',
+        payload: {
+          redemptionId,
+          studentId: row.student_id,
+          classId: row.class_id,
+          rewardId: row.reward_id,
+          refundedPoints: refundPoints,
+          balanceAfter: award.balanceAfter,
+        },
+        timestamp: Date.now(),
+      };
+      void this.eventPublisher
+        .publish(refundEvent)
+        .catch((err) => console.warn('[credit-redemption] reward.refunded 发布失败', err));
+    }
+
+    return {
+      ok: true,
+      refundedPoints: refundPoints,
+      balanceAfter: award.balanceAfter,
+      idempotentHit: !didMark,
+    };
   }
 
   /** 查询某学生当前可用余额（供门面 credits/summary 复用） */

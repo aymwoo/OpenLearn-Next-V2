@@ -67,6 +67,9 @@ import {
   ICoursewareAdapterRegistryToken,
   ICreditAwardServiceToken,
   IRewardCatalogServiceToken,
+  IRewardCatalogAdminServiceToken,
+  IRewardFulfillmentRegistryToken,
+  IRewardFulfillmentServiceToken,
   ICreditRedemptionServiceToken,
   IClassroomMessageServiceToken,
   IAssignmentSubmissionServiceToken,
@@ -89,6 +92,8 @@ import { lessonViewerFromActorId, setLessonViewerResolver } from '../di/lesson-v
 import { PointsDimensionRegistry } from '../di/points-dimension-registry.js';
 import { PointsLedgerService } from '../di/points-ledger-service.js';
 import { RewardCatalogService } from '../di/reward-catalog-service.js';
+import { RewardCatalogAdminService } from '../di/reward-catalog-admin-service.js';
+import { RewardFulfillmentRegistry, RewardFulfillmentService } from '../di/reward-fulfillment.js';
 import { CreditRedemptionService } from '../di/credit-redemption-service.js';
 import { CreditAwardService } from '../di/credit-award-service.js';
 import { ClassroomMessageService } from '../di/classroom-message-service.js';
@@ -132,6 +137,8 @@ import type { Database as BetterSqliteDatabase } from 'better-sqlite3';
 
 export class Kernel {
   public readonly eventBus: EventBus;
+  /** 履约服务（M2）：server 启动时用于周期重试。 */
+  public rewardFulfillmentService!: RewardFulfillmentService;
   public readonly commandBus: CommandBus;
   public readonly actionRegistry: ActionRegistry;
   public readonly capabilityGuard: CapabilityGuard;
@@ -307,20 +314,35 @@ export class Kernel {
     const rewardCatalog = new RewardCatalogService(flowDb);
     const sideEffectEnqueuer = new DbSideEffectEnqueuer(flowDb);
     this.serviceRegistry.register(IRewardCatalogServiceToken, rewardCatalog);
+    this.serviceRegistry.register(IRewardCatalogAdminServiceToken, new RewardCatalogAdminService(rewardCatalog));
+
+    // 履约底座（M2）：注册表 + 履约服务 + 退款返分依赖统一发放服务。
+    // 先建 awardService，再建 redemption（退款要注入 awardService）。
+    const creditAwardService = new CreditAwardService(flowDb, flowLedger, {
+      eventPublisher: this.eventBus,
+      sideEffectEnqueuer,
+    });
+    this.serviceRegistry.register(ICreditAwardServiceToken, creditAwardService);
+
+    const fulfillmentRegistry = new RewardFulfillmentRegistry();
+    this.serviceRegistry.register(IRewardFulfillmentRegistryToken, fulfillmentRegistry);
+    const fulfillmentService = new RewardFulfillmentService(flowDb, {
+      registry: fulfillmentRegistry,
+      eventPublisher: this.eventBus,
+    });
+    this.serviceRegistry.register(IRewardFulfillmentServiceToken, fulfillmentService);
+
     this.serviceRegistry.register(
       ICreditRedemptionServiceToken,
       new CreditRedemptionService(flowDb, flowLedger, undefined, rewardCatalog, {
         eventPublisher: this.eventBus,
         sideEffectEnqueuer,
+        fulfillment: fulfillmentService,
+        awardService: creditAwardService,
       }),
     );
-    this.serviceRegistry.register(
-      ICreditAwardServiceToken,
-      new CreditAwardService(flowDb, flowLedger, {
-        eventPublisher: this.eventBus,
-        sideEffectEnqueuer,
-      }),
-    );
+    // 暴露给内核/服务端启动组装（server.ts 周期调用 retryDue）。
+    this.rewardFulfillmentService = fulfillmentService;
     // 通讯协议可靠投递：与发放共用事件总线与补偿入队器。
     const classroomMessageService = new ClassroomMessageService(flowDb, this.eventBus, sideEffectEnqueuer);
     this.serviceRegistry.register(IClassroomMessageServiceToken, classroomMessageService);
