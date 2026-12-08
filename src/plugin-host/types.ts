@@ -1637,9 +1637,11 @@ export interface ClassroomFlowController {
    * 指向某个学案活动：定位教学光标、必要时切到承载该活动的环节，并广播全班。
    *
    * `type` 用于跨环节定位（活动类型 → 环节类型）；缺省时只移动活动指针。
+   * `segmentId` 是该活动在界面上显式归属的环节（例如左栏教学环节进度表所在抽屉），
+   * 优先级高于按 type 推断，保证「从哪个环节点进去就落在哪个环节」（IL15Q3）。
    * 未发布 / 不属于本课的活动由宿主与服务端拒绝，不会把学生带进空活动。
    */
-  setActiveActivity(activity: { id: string; type?: string | null }): void;
+  setActiveActivity(activity: { id: string; type?: string | null; segmentId?: string | null }): void;
   /** 切换课堂阶段（课前/课中/课后） */
   advanceStage(stage: string): void;
   /** 发送通讯协议可靠消息（走 classroom.sendMessage 命令） */

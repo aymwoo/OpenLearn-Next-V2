@@ -245,7 +245,8 @@ describe('ClassroomTimelineSidebar', () => {
 
     expect(await screen.findByText('阅读材料')).toBeTruthy();
     expect(screen.getByText('随堂测验')).toBeTruthy();
-    expect(mockGetLessonActivities).toHaveBeenCalledWith('lesson-101');
+    // 教师端按 includeHidden 拉取：未发布活动也进大纲（以禁用行呈现）
+    expect(mockGetLessonActivities).toHaveBeenCalledWith('lesson-101', { includeHidden: true });
 
     const actionSlots = screen
       .getAllByTestId('extension-point-renderer')
@@ -350,6 +351,137 @@ describe('ClassroomTimelineSidebar', () => {
     const fallback = await screen.findByTestId('xuean-unassigned-activities');
     expect(within(fallback).getByText('插件活动')).toBeTruthy();
     expect(screen.queryAllByTestId('outline-xuean-activity-row')).toHaveLength(1);
+  });
+
+  describe('IL15Q3 左栏活动行可点即进入', () => {
+    const xueanSegments: TimelineSegmentItem[] = [
+      { id: 'seg-preview', title: '预习', type: 'xuean:preview' },
+      { id: 'seg-drill', title: '练习', type: 'xuean:drill' },
+    ];
+
+    function renderSidebar(extra: Record<string, unknown> = {}) {
+      return render(
+        <ClassroomTimelineSidebar
+          {...defaultProps}
+          timelineSegments={xueanSegments}
+          activeSegmentId="seg-preview"
+          expandedSegmentMap={{ 'seg-preview': true, 'seg-drill': true }}
+          getPagesForSegment={() => []}
+          {...extra}
+        />,
+      );
+    }
+
+    it('点击活动行触发 onSelectActivity，并带上归属环节', async () => {
+      setModePacksEnabledForTests(true);
+      mockGetLessonActivities.mockResolvedValue({
+        ok: true,
+        data: [
+          { id: 'a1', title: '阅读材料', type: 'reading', segment_id: 'seg-preview', visible: 1 },
+          { id: 'a2', title: '随堂测验', type: 'quiz', segment_id: 'seg-drill', visible: 1 },
+        ],
+      });
+      const onSelectActivity = vi.fn();
+      renderSidebar({ onSelectActivity });
+
+      fireEvent.click(await screen.findByText('阅读材料'));
+      expect(onSelectActivity).toHaveBeenLastCalledWith({
+        id: 'a1',
+        type: 'reading',
+        segmentId: 'seg-preview',
+      });
+
+      fireEvent.click(screen.getByText('随堂测验'));
+      expect(onSelectActivity).toHaveBeenLastCalledWith({ id: 'a2', type: 'quiz', segmentId: 'seg-drill' });
+    });
+
+    it('未发布 / 未到发布时间的活动行禁用并给出原因提示', async () => {
+      setModePacksEnabledForTests(true);
+      mockGetLessonActivities.mockResolvedValue({
+        ok: true,
+        data: [
+          { id: 'a-draft', title: '草稿活动', type: 'quiz', segment_id: 'seg-drill', visible: 0 },
+          {
+            id: 'a-scheduled',
+            title: '定时活动',
+            type: 'quiz',
+            segment_id: 'seg-drill',
+            visible: 1,
+            release_at: Date.now() + 60 * 60 * 1000,
+          },
+        ],
+      });
+      const onSelectActivity = vi.fn();
+      renderSidebar({ onSelectActivity });
+
+      const draftRow = (await screen.findByText('草稿活动')).closest(
+        '[data-testid="outline-xuean-activity-row"]',
+      ) as HTMLElement;
+      const scheduledRow = screen
+        .getByText('定时活动')
+        .closest('[data-testid="outline-xuean-activity-row"]') as HTMLElement;
+      for (const row of [draftRow, scheduledRow]) {
+        expect(row.getAttribute('data-published')).toBe('false');
+        const jumpButton = within(row).getByTestId('outline-xuean-activity-jump') as HTMLButtonElement;
+        expect(jumpButton.disabled).toBe(true);
+        expect(jumpButton.getAttribute('title')).toContain('尚未发布给学生');
+        fireEvent.click(row);
+        fireEvent.click(jumpButton);
+      }
+      expect(onSelectActivity).not.toHaveBeenCalled();
+    });
+
+    it('当前活动行高亮并标记 aria-current', async () => {
+      setModePacksEnabledForTests(true);
+      mockGetLessonActivities.mockResolvedValue({
+        ok: true,
+        data: [
+          { id: 'a1', title: '阅读材料', type: 'reading', segment_id: 'seg-preview', visible: 1 },
+          { id: 'a2', title: '课堂讨论', type: 'discussion', segment_id: 'seg-preview', visible: 1 },
+        ],
+      });
+      renderSidebar({ onSelectActivity: vi.fn(), activeActivityId: 'a2' });
+
+      const currentRow = (await screen.findByText('课堂讨论')).closest(
+        '[data-testid="outline-xuean-activity-row"]',
+      ) as HTMLElement;
+      const otherRow = screen
+        .getByText('阅读材料')
+        .closest('[data-testid="outline-xuean-activity-row"]') as HTMLElement;
+      expect(within(currentRow).getByTestId('outline-xuean-activity-jump').getAttribute('aria-current')).toBe('true');
+      expect(within(currentRow).getByText('当前')).toBeTruthy();
+      expect(within(otherRow).getByTestId('outline-xuean-activity-jump').getAttribute('aria-current')).toBeNull();
+    });
+
+    it('插件动作按钮点击不触发整行跳转', async () => {
+      setModePacksEnabledForTests(true);
+      mockGetLessonActivities.mockResolvedValue({
+        ok: true,
+        data: [{ id: 'a1', title: '阅读材料', type: 'reading', segment_id: 'seg-preview', visible: 1 }],
+      });
+      const onSelectActivity = vi.fn();
+      renderSidebar({ onSelectActivity });
+
+      await screen.findByText('阅读材料');
+      const action = screen
+        .getAllByTestId('extension-point-renderer')
+        .find((el) => el.getAttribute('data-slot') === 'classroom.outline.activity_action')!;
+      fireEvent.click(action);
+      expect(onSelectActivity).not.toHaveBeenCalled();
+    });
+
+    it('未归属区活动行不带环节归属（由宿主按类型兜底）', async () => {
+      setModePacksEnabledForTests(true);
+      mockGetLessonActivities.mockResolvedValue({
+        ok: true,
+        data: [{ id: 'a9', title: '插件活动', type: 'prov_openai:essay', visible: 1 }],
+      });
+      const onSelectActivity = vi.fn();
+      renderSidebar({ onSelectActivity });
+
+      fireEvent.click(await screen.findByText('插件活动'));
+      expect(onSelectActivity).toHaveBeenCalledWith({ id: 'a9', type: 'prov_openai:essay', segmentId: null });
+    });
   });
 
   describe('stripHtml 工具函数', () => {

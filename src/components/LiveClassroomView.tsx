@@ -915,24 +915,47 @@ export function LiveClassroomView({
       // 以及 view-state 持久化 + 全班广播。只改本地指针会让学生端不同步。
       if (target) handleStartSegment(target);
     },
-    setActiveActivity: (activity: { id: string; type?: string | null }) => {
+    setActiveActivity: (activity: { id: string; type?: string | null; segmentId?: string | null }) => {
       if (!activity?.id || !selectedLesson) return;
-      // 活动与环节按类型一一对应（预习→阅读 / 研读→作品 / 练习→测验）：
-      // 跳到另一个类型的活动时先切环节，复用左栏广播的完整副作用链；
-      // 同一类型优先留在当前环节，不做无谓的环节跳转。
+      const lessonId = selectedLesson;
+      // 环节定位与左栏归类同口径（IL15Q3）：显式归属的环节优先，其次按活动类型推断；
+      // 都定位不到时只移动活动指针，不强行切到别的环节。
+      const requestedSegmentId =
+        typeof activity.segmentId === 'string' && activity.segmentId ? activity.segmentId : null;
+      const explicitSegment = requestedSegmentId
+        ? (timelineSegments.find((s) => s.id === requestedSegmentId) ?? null)
+        : null;
       const type = typeof activity.type === 'string' ? activity.type : null;
-      const candidates = type
+      const byType = type
         ? timelineSegments.filter((s) => xueanActivityTypeOfSegment((s as { type?: string }).type) === type)
         : [];
-      const targetSegment = candidates.find((s) => s.id === activeSegmentId) ?? candidates[0] ?? null;
+      const targetSegment = explicitSegment ?? byType.find((s) => s.id === activeSegmentId) ?? byType[0] ?? null;
+
+      const applyLocalCursor = () => classroomActivityCursorStore.getState().setCursor(lessonId, activity.id);
+      // 跨环节时先切环节：复用左栏「广播环节」的完整副作用链（计时重置、跳首页、切 tab、feed/Toast）；
+      // 同一环节内就地移动活动指针。
       if (targetSegment && targetSegment.id !== activeSegmentId) handleStartSegment(targetSegment);
-      // 先落本地（store 是全班指针的镜像），再广播：服务端落库后其它端跟随。
-      classroomActivityCursorStore.getState().setCursor(selectedLesson, activity.id);
-      socketRef?.current?.emit('teacher-broadcast-activity', {
-        lessonId: selectedLesson,
-        activityId: activity.id,
-        activeSegmentId: targetSegment?.id ?? activeSegmentId ?? null,
-      });
+
+      const socket = socketRef?.current;
+      if (!socket || typeof socket.emit !== 'function') {
+        applyLocalCursor();
+        return;
+      }
+      // 活动指针由服务端回执驱动落本地：被拒绝（未发布 / 已删除 / 演示占用）时本地指针保持原值，
+      // 不再出现「教师端显示当前活动 X、学生端仍停在旧活动」的两端错位（IL15Q3）。
+      socket.emit(
+        'teacher-broadcast-activity',
+        {
+          lessonId,
+          activityId: activity.id,
+          activeSegmentId: targetSegment?.id ?? activeSegmentId ?? null,
+        },
+        (ack?: { ok?: boolean } | undefined) => {
+          // 错误提示由 socket 'error' 处理器统一给出，这里只决定是否推进本地游标。
+          if (ack && ack.ok === false) return;
+          applyLocalCursor();
+        },
+      );
     },
     advanceStage: (stage: string) => void handleStageChange(stage),
     sendMessage: async (input: {
@@ -1521,6 +1544,9 @@ export function LiveClassroomView({
             }
           },
           onStartSegment: handleStartSegment,
+          // IL15Q3：左栏活动行是「切换教学活动」的主入口（点击即进入并同步全班）。
+          onSelectActivity: (activity) => segmentMainFlowController.setActiveActivity(activity),
+          activeActivityId,
           getPagesForSegment,
         }}
         middleWorkspaceProps={{

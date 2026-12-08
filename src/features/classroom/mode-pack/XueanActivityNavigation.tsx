@@ -34,7 +34,7 @@ export interface XueanActivityNavigationProps {
   segments: readonly XueanActivitySegmentLike[];
   lang?: 'zh' | 'en';
   /** 跳转到某个活动；宿主负责同步环节、落库并广播。 */
-  onJump: (activity: { id: string; type?: string | null }) => void;
+  onJump: (activity: { id: string; type?: string | null; segmentId?: string | null }) => void;
 }
 
 const NAV_BUTTON_CLASS =
@@ -92,7 +92,9 @@ export function XueanActivityNavigation({
   const nextIndex = resolveActivityStepIndex(published, activeActivityId, 1);
 
   const jump = (activity: XueanActivityLike) => {
-    onJump({ id: activity.id, type: activity.type ?? null });
+    // 显式归属的环节优先（与左栏归类同口径）；未指派时交给宿主按 type 推断。
+    const segmentId = typeof activity.segment_id === 'string' && activity.segment_id ? activity.segment_id : undefined;
+    onJump({ id: activity.id, type: activity.type ?? null, segmentId });
   };
 
   // 没有活动时整行不出现：空白导航条只会让人以为功能坏了。
