@@ -12,6 +12,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Features
 
+- **积分商城 M1：积分闭环收口（Issue IL1B7P）**：新增迁移 096 的 `student_point_logs(student_id, class_id, dimension_id)` 复合索引；`reward_credit` 与教师端实际在用的 9 个维度注册进 `PointsDimensionRegistry`，教师课堂激励弹窗新增「表现分 / 商城积分」切换——选商城积分即把加分落到 `reward_credit`，解决「发了分但商城余额恒为 0」。4 条积分写入口（统一服务 / 教师发分 / 学案批阅 / 插件带幂等键调用）收敛到 `CreditAwardService.award`，由幂等唯一索引防重复加分、拒绝客户端自报 `pluginId` 来源，并统一 `points.awarded` payload（补齐 `reason` / `createdAt`）。新增 `reward.redeemed` socket 路由（本人 + 教师房间）、「我的兑换」读接口 `GET /api/classroomflowserver/redemptions`，并将奖励目录 / 兑换 / 发放凭据三表加入插件 SQL 黑名单。
+
 - **学案课教师端新增「活动内容」只读标签页（Issue IL19AU）**：学案模式上课时，教师中栏现可在「演示白板 / 学生提交数据 / 作业成绩评定 / 随堂测验」之外切换到「活动内容」，直接复用学生端学案的活动渲染展示当前选中活动的材料与任务，不展示学案大纲/环节列表。页面严格跟随左侧「教学环节进度表」的 `activeActivityId` 活动指针：左栏选中 A1 即显示 A1，切到 A2 即同步切换；活动被关闭时回退最近可见活动。展示页为纯只读——不渲染活动导航、进度、导读与上一/下一活动，内置活动卡片隐藏提交入口并禁用输入控件，测验卡片不提供「开始作答」入口，避免教师以自身身份回写学生进度造成状态不同步。该标签只在学案课出现，切回白板课自动回落；学生端 tab 广播回落 `courseware`，不改变学生页面。
 
 - **学案互动课堂：左栏「教学环节进度表」点击活动行即可切换全班，中栏顶部环节导航冗余区移除（Issue IL15Q3）**：此前把全班带到某个学案活动只能走中栏「活动总览」弹层或「上一活动 / 下一活动」，左栏抽屉里明明列出了 A1/A2… 却点不动；中栏顶部还重复挂着「‹ 上一环节 ｜ N/N ｜ 下一环节 ›」与「Mode Pack · 学案工作区 环节：xxx」两行。

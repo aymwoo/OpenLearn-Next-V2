@@ -191,4 +191,43 @@ describe('CreditRedemptionService — 学分兑换扣减事务', () => {
     expect(service.redeem({ ...base, studentId: '' }).code).toBe('INVALID_INPUT');
     expect(service.redeem({ ...base, idempotencyKey: '' }).code).toBe('INVALID_INPUT');
   });
+
+  it('我的兑换（G5）：只返回本人在指定班级的记录，按时间倒序', () => {
+    grant('stu-mine', 'cls-1', 100);
+    grant('stu-other', 'cls-1', 100);
+    service.redeem({
+      studentId: 'stu-mine',
+      classId: 'cls-1',
+      rewardId: 'r-mine-1',
+      costPoints: 10,
+      idempotencyKey: 'mine:1',
+    });
+    service.redeem({
+      studentId: 'stu-mine',
+      classId: 'cls-1',
+      rewardId: 'r-mine-2',
+      costPoints: 20,
+      idempotencyKey: 'mine:2',
+    });
+    service.redeem({
+      studentId: 'stu-other',
+      classId: 'cls-1',
+      rewardId: 'r-other',
+      costPoints: 30,
+      idempotencyKey: 'other:1',
+    });
+
+    const mine = service.getRedemptions('stu-mine', 'cls-1');
+    expect(mine).toHaveLength(2);
+    expect(mine.map((r) => r.rewardId).sort()).toEqual(['r-mine-1', 'r-mine-2']);
+    expect(mine[0]).toMatchObject({ studentId: 'stu-mine', classId: 'cls-1', status: 'completed' });
+    expect(typeof mine[0].costPoints).toBe('number');
+    expect(typeof mine[0].createdAt).toBe('number');
+    // 跨班级/跨学生隔离
+    expect(service.getRedemptions('stu-mine', 'cls-other')).toHaveLength(0);
+    expect(service.getRedemptions('stu-other', 'cls-1')).toHaveLength(1);
+    // limit 钳制在 1..200，防滥用
+    expect(service.getRedemptions('stu-mine', 'cls-1', 0)).toHaveLength(1);
+    expect(service.getRedemptions('stu-mine', 'cls-1', 9999)).toHaveLength(2);
+  });
 });

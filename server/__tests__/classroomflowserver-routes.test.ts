@@ -1,7 +1,7 @@
 /**
  * ClassroomFlowServer 路由注册契约测试。
  *
- * 锁死：12 个端点都挂上、且每个都带认证/数据范围中间件（route-scope 审计的
+ * 锁死：13 个端点都挂上、且每个都带认证/数据范围中间件（route-scope 审计的
  * 第一道闸）；业务行为由三个 service 的单测覆盖，这里只验证门面接线。
  */
 import { describe, it, expect, vi } from 'vitest';
@@ -28,7 +28,7 @@ function makeMockApp(): { app: Express; routes: RegisteredRoute[] } {
 }
 
 describe('ClassroomFlowServer 路由注册契约', () => {
-  it('注册全部 12 个端点，且每个都带 ≥2 个中间件（认证/范围 + handler）', () => {
+  it('注册全部 13 个端点，且每个都带 ≥2 个中间件（认证/范围 + handler）', () => {
     const { app, routes } = makeMockApp();
     registerClassroomFlowServerRoutes(app);
 
@@ -39,6 +39,7 @@ describe('ClassroomFlowServer 路由注册契约', () => {
       'POST /api/classroomflowserver/rewards',
       'POST /api/classroomflowserver/rewards/:id/status',
       'POST /api/classroomflowserver/redeem',
+      'GET /api/classroomflowserver/redemptions',
       'GET /api/classroomflowserver/credits/summary',
       'GET /api/classroomflowserver/messages',
       'POST /api/classroomflowserver/messages',

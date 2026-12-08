@@ -220,7 +220,7 @@ export function ClassroomLeaderboardModal({
             dimensionId: 'creative_bonus',
             deltaPoints,
             reason: `${reason}（${groupName} 整组）`,
-            pluginId: 'classroom-leaderboard',
+            idempotencyKey: crypto.randomUUID(),
           }),
         });
         if (res.ok) ok += 1;

@@ -92,6 +92,10 @@ describe('CreditAwardService — 统一学分发放接口', () => {
     expect(published[0].type).toBe('points.awarded');
     expect(published[0].payload.studentId).toBe('stu-1');
     expect(published[0].payload.deltaPoints).toBe(10);
+    // W2：统一 payload 必须保留学生端 toast / store.record 依赖的字段
+    expect(published[0].payload.reason).toBe('完成随堂互动');
+    expect(typeof published[0].payload.createdAt).toBe('number');
+    expect(published[0].payload.balanceAfter).toBe(10);
     // 事件 id = 流水 id，供下游按 id 去重（Q5/C）
     expect(published[0].id).toBe(r.pointLogId);
   });

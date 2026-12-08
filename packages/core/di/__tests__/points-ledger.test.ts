@@ -40,7 +40,11 @@ describe('Student Points Ledger & Dimension Registry (Wave 1)', () => {
     registry.registerDimension(customDim);
 
     expect(registry.getDimension('ai_practice')).toEqual(customDim);
-    expect(registry.listDimensions().length).toBe(5);
+    // 默认维度会随治理范围扩充（含商城货币 reward_credit），只断言自定义
+    // 维度确实注册进去且内置四维度仍在，不对默认维度总数做硬编码。
+    expect(registry.listDimensions().length).toBeGreaterThanOrEqual(5);
+    expect(registry.getDimension('attendance')).toBeDefined();
+    expect(registry.getDimension('reward_credit')).toBeDefined();
   });
 
   it('should throw error when registering invalid dimension', () => {

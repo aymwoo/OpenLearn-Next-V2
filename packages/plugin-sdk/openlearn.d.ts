@@ -655,6 +655,8 @@ interface IPointsLedgerService {
     deltaPoints: number,
     reason: string,
     pluginId?: string,
+    /** 幂等键（可选）：传入后由宿主包装层收敛到统一发放服务，重复键不重复加分。 */
+    idempotencyKey?: string,
   ): Promise<PointLogItem>;
   getLogs(studentId: string, classId?: string): Promise<PointLogItem[]>;
   getStudentTotalByDimension(studentId: string, classId: string, dimensionId: string): Promise<number>;

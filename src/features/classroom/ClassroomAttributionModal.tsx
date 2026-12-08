@@ -131,6 +131,9 @@ export function ClassroomAttributionModal({
   const [studentPointsMap, setStudentPointsMap] = useState<Record<string, number>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isInternalProfileOpen, setIsInternalProfileOpen] = useState(false);
+  // R2：教师显式选择「商城积分」后，本次加分落在 reward_credit 维度；
+  // 默认「表现分」仍写入各奖项自己的维度，保持既有成长档案语义。
+  const [awardToWallet, setAwardToWallet] = useState(false);
 
   useEffect(() => {
     if (!isOpen) {
@@ -176,15 +179,18 @@ export function ClassroomAttributionModal({
 
     try {
       if (classId) {
+        // 商城货币维度由教师显式选择，避免「发了分但商城余额恒为 0」。
+        const effectiveDimensionId = awardToWallet ? 'reward_credit' : dimensionId;
         await fetch(`/api/students/${selectedStudent.id}/points`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             classId,
-            dimensionId,
+            dimensionId: effectiveDimensionId,
             deltaPoints,
             reason,
-            pluginId: 'classroom-attribution',
+            // 统一发放服务要求幂等键；每次点击生成一次，重试同一键不会重复加分。
+            idempotencyKey: crypto.randomUUID(),
           }),
         });
       }
@@ -366,6 +372,40 @@ export function ClassroomAttributionModal({
               </div>
 
               <div className="flex items-center gap-1.5 text-xs">
+                <span className="text-muted text-[11px]">{lang === 'zh' ? '发分到:' : 'Award to:'}</span>
+                <button
+                  type="button"
+                  aria-pressed={!awardToWallet}
+                  onClick={() => setAwardToWallet(false)}
+                  title={lang === 'zh' ? '计入各奖项原本的表现维度' : 'Use each award’s original dimension'}
+                  className={`px-2 py-0.5 rounded border text-[11px] font-semibold transition cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-theme ${
+                    !awardToWallet
+                      ? 'bg-primary-theme/10 text-primary-theme border-primary-theme/40'
+                      : 'border-border text-muted hover:text-foreground hover:bg-surface-secondary'
+                  }`}
+                >
+                  {lang === 'zh' ? '表现分' : 'Performance'}
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={awardToWallet}
+                  onClick={() => setAwardToWallet(true)}
+                  title={
+                    lang === 'zh'
+                      ? '积分计入商城货币维度，学生可在积分商城兑换'
+                      : 'Award into the mall currency dimension for redemption'
+                  }
+                  className={`px-2 py-0.5 rounded border text-[11px] font-semibold transition cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-theme ${
+                    awardToWallet
+                      ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-400/60'
+                      : 'border-border text-muted hover:text-foreground hover:bg-surface-secondary'
+                  }`}
+                >
+                  {lang === 'zh' ? '商城积分' : 'Mall credits'}
+                </button>
+                <span className="text-muted/70" aria-hidden="true">
+                  ·
+                </span>
                 <span className="text-muted text-[11px]">{lang === 'zh' ? '快速微调:' : 'Adjust:'}</span>
                 {[
                   { label: '+1', delta: 1 },

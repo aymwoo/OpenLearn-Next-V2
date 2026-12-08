@@ -41,6 +41,75 @@ export class PointsDimensionRegistry implements IPointsDimensionRegistry {
         maxScore: 100,
         description: '期末考试与阶段性测验卷面得分',
       },
+      // ── 积分商城 M1（G11 / R2）────────────────────────────────────────
+      // 商城货币维度：兑换服务与余额接口的默认维度。此前只在代码常量里
+      // 出现、未进注册表，导致「维度管理」UI 看不到它，也无法被治理。
+      // 教师发分时须显式选择本维度，学生商城余额才会 > 0。
+      {
+        id: 'reward_credit',
+        name: '商城积分',
+        category: 'builtin',
+        defaultWeight: 0,
+        description: '积分商城专用货币，可由教师发分时显式选取',
+      },
+      // 教师端实际在用、但此前从未注册的绩效维度。注册表是维度治理的
+      // 唯一真相，缺注册会让雷达档案与维度下拉都看不到真实在用的分。
+      {
+        id: 'logic_clarity',
+        name: '逻辑清晰',
+        category: 'builtin',
+        defaultWeight: 0,
+        description: '课堂抽问：算法流程叙述规范',
+      },
+      {
+        id: 'creative_bonus',
+        name: '创意满分',
+        category: 'builtin',
+        defaultWeight: 0,
+        description: '课堂抽问/小组加分：方案构思新颖独特',
+      },
+      {
+        id: 'brave_speech',
+        name: '勇于发言',
+        category: 'builtin',
+        defaultWeight: 0,
+        description: '课堂抽问：积极参与大胆质疑',
+      },
+      {
+        id: 'peer_help',
+        name: '互助示范',
+        category: 'builtin',
+        defaultWeight: 0,
+        description: '课堂抽问：协助同伴答疑排错',
+      },
+      {
+        id: 'diligence',
+        name: '勤奋分',
+        category: 'builtin',
+        defaultWeight: 0,
+        description: '演示数据与学习习惯激励',
+      },
+      {
+        id: 'micro_adjust',
+        name: '课堂微调',
+        category: 'builtin',
+        defaultWeight: 0,
+        description: '教师课堂即时 ±1/±2 微调',
+      },
+      {
+        id: 'attribution',
+        name: '课堂表现',
+        category: 'builtin',
+        defaultWeight: 0,
+        description: '成长档案弹窗发起的课堂表现加分',
+      },
+      {
+        id: 'xuean_activity',
+        name: '学案活动',
+        category: 'builtin',
+        defaultWeight: 0,
+        description: '学案活动批阅得分',
+      },
     ];
 
     defaults.forEach((dim) => this.registerDimension(dim));

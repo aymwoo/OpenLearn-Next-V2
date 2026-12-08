@@ -262,6 +262,11 @@ export class CreditAwardService {
         balanceAfter: result.balanceAfter,
         pointLogId: result.pointLogId,
         source: input.source,
+        // 保留消费端已依赖的字段（useClassroomSocket 的 toast 与 store.record）。
+        // 此前 grading.ts 裸发 logItem 时 payload 是完整 PointLogItem，收敛后
+        // 统一服务必须补齐这两个字段，否则学生端 toast 文案为空、createdAt 丢失。
+        reason: input.reason,
+        createdAt: now,
       },
       timestamp: now,
     };
