@@ -1,5 +1,9 @@
 import { describe, it, expect } from 'vitest';
-import { isXueanLessonForClassroom, shouldAutoSelectSegmentMain } from '../initialMiddleTab';
+import {
+  isXueanLessonForClassroom,
+  shouldAutoSelectActivityContent,
+  shouldAutoSelectSegmentMain,
+} from '../initialMiddleTab';
 
 const XUEAN_TIMELINE = JSON.stringify([
   { id: 'seg-1', title: '预习', type: 'xuean:preview' },
@@ -67,6 +71,20 @@ describe('shouldAutoSelectSegmentMain', () => {
       expect(shouldAutoSelectSegmentMain({ timeline: JSON.stringify([]) }, true)).toBe(false);
       expect(shouldAutoSelectSegmentMain({ timeline: JSON.stringify([null, { id: 'seg-1' }]) }, true)).toBe(false);
     });
+  });
+});
+
+describe('shouldAutoSelectActivityContent', () => {
+  it('学案课默认落活动内容，且与 mode pack 开关无关', () => {
+    expect(shouldAutoSelectActivityContent({ delivery_mode: 'xuean' })).toBe(true);
+    expect(shouldAutoSelectActivityContent({ mode_pack_id: '@openlearn/mode-xuean' })).toBe(true);
+    expect(shouldAutoSelectActivityContent({ timeline: XUEAN_TIMELINE })).toBe(true);
+  });
+
+  it('白板课与非学案课不落活动内容', () => {
+    expect(shouldAutoSelectActivityContent({ delivery_mode: 'whiteboard' })).toBe(false);
+    expect(shouldAutoSelectActivityContent({ timeline: JSON.stringify([{ type: 'lecture' }]) })).toBe(false);
+    expect(shouldAutoSelectActivityContent(null)).toBe(false);
   });
 });
 

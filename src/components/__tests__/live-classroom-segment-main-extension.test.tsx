@@ -25,6 +25,11 @@ vi.mock('../../features/classroom/ClassroomInteractiveCockpit', () => ({
   ClassroomInteractiveCockpit: () => null,
 }));
 
+// 学案课默认落「活动内容」，此处只验证 tab 切换，不需要真实学案渲染。
+vi.mock('../../features/student/xuean/StudentXueanView', () => ({
+  StudentXueanView: () => <div data-testid="student-xuean-view-mock" />,
+}));
+
 vi.mock('socket.io-client', () => ({
   io: () => ({
     on: vi.fn(),
@@ -193,7 +198,7 @@ describe('LiveClassroomView - classroom.active_segment.main extension slot', () 
     expect(capturedProps.lang).toBe('zh');
   });
 
-  it('未声明交付模式但环节是学案的旧课，首屏直接落在环节工作区', async () => {
+  it('未声明交付模式但环节是学案的旧课，首屏直接落在活动内容', async () => {
     usePluginHostStore.getState().registerExtensionPoint('classroom.active_segment.main', {
       id: 'physics-lab-main',
       label: '物理虚拟实验主工作区',
@@ -232,8 +237,9 @@ describe('LiveClassroomView - classroom.active_segment.main extension slot', () 
       </PluginHostProvider>,
     );
 
-    // 首屏即环节工作区：不再需要点「课堂面板 → 环节工作区」两个按钮。
-    expect(await screen.findByTestId('classroom-active-segment-main-container')).toBeTruthy();
+    // 首屏即活动内容：学案课（含未声明交付模式但环节是学案的旧课）默认展示活动材料。
+    expect(await screen.findByTestId('teacher-activity-content-panel')).toBeTruthy();
+    expect(await screen.findByTestId('student-xuean-view-mock')).toBeTruthy();
     expect(screen.queryByTestId('classroom-toolbar-setup-dialog')).toBeNull();
   });
 
@@ -269,7 +275,12 @@ describe('LiveClassroomView - classroom.active_segment.main extension slot', () 
       </PluginHostProvider>,
     );
 
-    // 首屏落在学案「预习」环节工作区（primary 扩展自动接管）。
+    // 首屏落在活动内容；学案包的 primary 声明不得把默认页抢回环节工作区。
+    expect(await screen.findByTestId('teacher-activity-content-panel')).toBeTruthy();
+    expect(screen.queryByTestId('mock-xuean-preview-workspace')).toBeNull();
+
+    // 教师手动点「环节工作区」仍可进入（primary 只影响自动切换，不挡手动入口）。
+    fireEvent.click(screen.getByTestId('teacher-active-segment-main-tab-btn'));
     expect(await screen.findByTestId('mock-xuean-preview-workspace')).toBeTruthy();
 
     // 教师手动点开「学生提交数据」页。
