@@ -11,5 +11,6 @@ describe('mapTeacherMiddleTabToStudentTab', () => {
     expect(mapTeacherMiddleTabToStudentTab('submissions')).toBe('courseware');
     expect(mapTeacherMiddleTabToStudentTab('top_performers')).toBe('courseware');
     expect(mapTeacherMiddleTabToStudentTab('segment_main')).toBe('courseware');
+    expect(mapTeacherMiddleTabToStudentTab('activity_content')).toBe('courseware');
   });
 });

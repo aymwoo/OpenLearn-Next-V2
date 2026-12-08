@@ -1,4 +1,4 @@
-import React, { useEffect, type ComponentProps, type RefObject } from 'react';
+import React, { lazy, Suspense, useEffect, type ComponentProps, type RefObject } from 'react';
 import { Presentation, ChevronRight, AlertTriangle, Trophy, Sparkles } from 'lucide-react';
 import { LazyWhiteboard } from '../../components/LazyWhiteboard';
 import { buildTeacherWhiteboardHostProps } from '../whiteboard/host/whiteboard-host-contract';
@@ -22,6 +22,11 @@ import type { Lesson, ClassType, StudentType } from '../../store/appStore';
 
 type LazyWhiteboardProps = ComponentProps<typeof LazyWhiteboard>;
 type TopPerformersAddToast = NonNullable<ComponentProps<typeof TopPerformersWidget>['addToast']>;
+
+// IL19AU：学案课教师端「活动内容」复用学生端渲染，按需加载避免首屏包体增长。
+const StudentXueanView = lazy(() =>
+  import('../student/xuean/StudentXueanView').then((m) => ({ default: m.StudentXueanView })),
+);
 
 export type LiveClassroomMiddleWorkspaceProps = LiveSubmissionsPanelProps & {
   isLeftSidebarCollapsed: boolean;
@@ -57,6 +62,10 @@ export type LiveClassroomMiddleWorkspaceProps = LiveSubmissionsPanelProps & {
   fetchElements: (lessonId: string) => void;
   /** 白板课：中栏默认只有画布，「课堂面板」里再打开提交、成绩和榜单。 */
   compact?: boolean;
+  /** 学案课：中栏显示「活动内容」只读标签（IL19AU）。 */
+  isXueanLesson?: boolean;
+  /** 左栏教学环节进度表当前选中的活动 id，驱动「活动内容」页同步（IL19AU）。 */
+  activeActivityId?: string | null;
   /** 注入白板工具栏右侧的附加内容（课堂倒计时）。 */
   toolbarExtras?: React.ReactNode;
 };
@@ -97,16 +106,23 @@ export function LiveClassroomMiddleWorkspace(props: LiveClassroomMiddleWorkspace
     students,
     addToast,
     compact = false,
+    isXueanLesson = false,
+    activeActivityId = null,
     toolbarExtras,
     ...submissionsProps
   } = props;
 
   // 当前环节没有匹配的主工作区扩展时，不能停留在空的「环节工作区」页，
   // 否则中栏只剩一块空白，白板与大纲页面都不再出现（白板未挂载 ⇒ 页面列表也为空）。
-  const effectiveMiddleTab = middleTab === 'segment_main' && !hasSegmentMainExtension ? 'whiteboard' : middleTab;
+  const effectiveMiddleTab =
+    (middleTab === 'segment_main' && !hasSegmentMainExtension) || (middleTab === 'activity_content' && !isXueanLesson)
+      ? 'whiteboard'
+      : middleTab;
   useEffect(() => {
     if (middleTab === 'segment_main' && !hasSegmentMainExtension) setMiddleTab('whiteboard');
-  }, [middleTab, hasSegmentMainExtension, setMiddleTab]);
+    // 切回白板课后不留空面板（活动指针与学案渲染只对学案课有意义）。
+    if (middleTab === 'activity_content' && !isXueanLesson) setMiddleTab('whiteboard');
+  }, [middleTab, hasSegmentMainExtension, isXueanLesson, setMiddleTab]);
 
   return (
     <div className="flex-1 flex flex-col min-w-0 bg-surface-secondary/40 p-3 gap-3 relative">
@@ -170,6 +186,20 @@ export function LiveClassroomMiddleWorkspace(props: LiveClassroomMiddleWorkspace
                     <Trophy size={12} className="text-amber-700 dark:text-amber-400" />
                     <span>{lang === 'zh' ? '🏆 随堂测验榜' : '🏆 Top Performers'}</span>
                   </button>
+                  {isXueanLesson && (
+                    <button
+                      id="teacher_activity_content_tab_btn"
+                      data-testid="teacher-activity-content-tab-btn"
+                      onClick={() => setMiddleTab('activity_content')}
+                      className={`px-3 py-1 rounded-md text-xs font-bold transition-all cursor-pointer ${
+                        middleTab === 'activity_content'
+                          ? 'bg-surface text-primary-ink shadow-sm'
+                          : 'text-muted hover:text-main'
+                      }`}
+                    >
+                      {lang === 'zh' ? '📄 活动内容' : '📄 Activity Content'}
+                    </button>
+                  )}
                   {hasSegmentMainExtension && currentActiveSegment && (
                     <button
                       id="teacher_active_segment_main_tab_btn"
@@ -351,6 +381,28 @@ export function LiveClassroomMiddleWorkspace(props: LiveClassroomMiddleWorkspace
                   </button>
                 </div>
               )}
+            </div>
+          ) : effectiveMiddleTab === 'activity_content' ? (
+            <div
+              data-testid="teacher-activity-content-panel"
+              className="flex-grow flex-1 min-h-0 w-full relative rounded-xl overflow-hidden border border-theme shadow-md bg-surface"
+            >
+              <Suspense
+                fallback={
+                  <div className="flex items-center justify-center h-full text-muted text-sm">
+                    {lang === 'zh' ? '加载活动内容中…' : 'Loading activity content…'}
+                  </div>
+                }
+              >
+                <StudentXueanView
+                  lessonId={selectedLesson || ''}
+                  lang={lang === 'zh' ? 'zh' : 'en'}
+                  showTitle={false}
+                  preview
+                  readOnly
+                  followedActivityId={activeActivityId}
+                />
+              </Suspense>
             </div>
           ) : effectiveMiddleTab === 'control' ? (
             <ClassroomToolbarControlPage lang={lang === 'zh' ? 'zh' : 'en'} lessonId={selectedLesson} />

@@ -12,6 +12,8 @@ import { postActivityProgress } from '../../../services/lessonActivitiesService.
 interface AssessmentActivityCardProps {
   activity: { id: string; title: string; config_json?: string | null };
   lang?: 'zh' | 'en';
+  /** 只读展示（IL19AU）：不提供「开始作答 / 查看结果」入口，避免以教师身份写 attempt。 */
+  readOnly?: boolean;
   onProgressUpdated?: () => void;
   /** Mode Pack 工作区可选：交卷并回写活动进度后通知（如 ClassroomMessage xuean:task）。 */
   onActivityProgressReported?: (info: { activityId: string; status: string }) => void;
@@ -20,6 +22,7 @@ interface AssessmentActivityCardProps {
 export function AssessmentActivityCard({
   activity,
   lang = 'zh',
+  readOnly = false,
   onProgressUpdated,
   onActivityProgressReported,
 }: AssessmentActivityCardProps) {
@@ -102,28 +105,30 @@ export function AssessmentActivityCard({
           <p className="mt-1 text-sm font-semibold text-main truncate">{activity.title}</p>
           {scoreText && <p className="mt-1 text-xs text-emerald-600 font-bold">{scoreText}</p>}
         </div>
-        <div className="flex items-center gap-2 shrink-0">
-          {result ? (
-            <button
-              type="button"
-              onClick={() => void start()}
-              disabled={busy}
-              className="px-3 py-1.5 text-xs rounded-lg border border-theme hover:bg-surface-secondary text-main disabled:opacity-50"
-            >
-              {zh ? '查看结果' : 'View result'}
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => void start()}
-              disabled={busy || !assignmentId}
-              className="px-3 py-1.5 text-xs rounded-lg bg-primary-theme text-white hover:opacity-90 disabled:opacity-50 flex items-center gap-1.5"
-            >
-              {busy && <Loader2 size={12} className="animate-spin" />}
-              {zh ? '开始作答' : 'Start'}
-            </button>
-          )}
-        </div>
+        {!readOnly && (
+          <div className="flex items-center gap-2 shrink-0">
+            {result ? (
+              <button
+                type="button"
+                onClick={() => void start()}
+                disabled={busy}
+                className="px-3 py-1.5 text-xs rounded-lg border border-theme hover:bg-surface-secondary text-main disabled:opacity-50"
+              >
+                {zh ? '查看结果' : 'View result'}
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => void start()}
+                disabled={busy || !assignmentId}
+                className="px-3 py-1.5 text-xs rounded-lg bg-primary-theme text-white hover:opacity-90 disabled:opacity-50 flex items-center gap-1.5"
+              >
+                {busy && <Loader2 size={12} className="animate-spin" />}
+                {zh ? '开始作答' : 'Start'}
+              </button>
+            )}
+          </div>
+        )}
       </div>
       {error && <p className="mt-2 text-xs text-rose-600">{error}</p>}
     </div>

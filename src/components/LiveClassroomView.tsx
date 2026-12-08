@@ -1550,6 +1550,8 @@ export function LiveClassroomView({
         }}
         middleWorkspaceProps={{
           compact: !isXueanLesson,
+          isXueanLesson,
+          activeActivityId,
           toolbarExtras: isXueanLesson ? null : classroomCountdownNode,
           isLeftSidebarCollapsed,
           setIsLeftSidebarCollapsed,

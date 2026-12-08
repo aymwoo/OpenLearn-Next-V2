@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, cleanup } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent } from '@testing-library/react';
 import type { ComponentProps } from 'react';
 import { LiveClassroomMiddleWorkspace } from '../LiveClassroomMiddleWorkspace';
 import {
@@ -12,6 +12,20 @@ vi.mock('../../../components/LazyWhiteboard', () => ({
   LazyWhiteboard: (props: Record<string, unknown>) => {
     whiteboardProps.push(props);
     return <div data-testid="lazy-whiteboard" />;
+  },
+}));
+
+const studentActivityProps = vi.hoisted(() => vi.fn());
+vi.mock('../../student/xuean/StudentXueanView', () => ({
+  StudentXueanView: (props: Record<string, unknown>) => {
+    studentActivityProps(props);
+    return (
+      <div
+        data-testid="student-xuean-view-mock"
+        data-readonly={String(props.readOnly)}
+        data-followed={String(props.followedActivityId)}
+      />
+    );
   },
 }));
 
@@ -84,5 +98,57 @@ describe('LiveClassroomMiddleWorkspace 环节工作区回退', () => {
 
     expect(screen.queryByTestId('lazy-whiteboard')).toBeNull();
     expect(setMiddleTab).not.toHaveBeenCalled();
+  });
+});
+
+describe('LiveClassroomMiddleWorkspace 活动内容标签（IL19AU）', () => {
+  it('非学案课不显示活动内容标签', () => {
+    render(<LiveClassroomMiddleWorkspace {...makeProps({ compact: false, middleTab: 'whiteboard' })} />);
+
+    expect(screen.queryByTestId('teacher-activity-content-tab-btn')).toBeNull();
+  });
+
+  it('学案课点击标签请求切换到活动内容', () => {
+    const setMiddleTab = vi.fn();
+    render(
+      <LiveClassroomMiddleWorkspace
+        {...makeProps({ compact: false, isXueanLesson: true, middleTab: 'whiteboard', setMiddleTab })}
+      />,
+    );
+
+    fireEvent.click(screen.getByTestId('teacher-activity-content-tab-btn'));
+    expect(setMiddleTab).toHaveBeenCalledWith('activity_content');
+  });
+
+  it('活动内容面板复用只读学生视图并跟随左栏活动指针', async () => {
+    render(
+      <LiveClassroomMiddleWorkspace
+        {...makeProps({
+          compact: false,
+          isXueanLesson: true,
+          middleTab: 'activity_content',
+          activeActivityId: 'a2',
+        })}
+      />,
+    );
+
+    const view = await screen.findByTestId('student-xuean-view-mock');
+    expect(view.getAttribute('data-readonly')).toBe('true');
+    expect(view.getAttribute('data-followed')).toBe('a2');
+    const props = studentActivityProps.mock.calls.at(-1)?.[0];
+    expect(props?.showTitle).toBe(false);
+    expect(props?.preview).toBe(true);
+  });
+
+  it('切回白板课时活动内容标签回落白板，避免空面板', () => {
+    const setMiddleTab = vi.fn();
+    render(
+      <LiveClassroomMiddleWorkspace
+        {...makeProps({ compact: false, isXueanLesson: false, middleTab: 'activity_content', setMiddleTab })}
+      />,
+    );
+
+    expect(screen.getByTestId('lazy-whiteboard')).toBeTruthy();
+    expect(setMiddleTab).toHaveBeenCalledWith('whiteboard');
   });
 });

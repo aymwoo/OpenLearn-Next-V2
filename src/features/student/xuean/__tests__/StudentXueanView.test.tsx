@@ -542,3 +542,67 @@ describe('StudentXueanView', () => {
     expect(topbar.className).toContain('z-10');
   });
 });
+
+describe('StudentXueanView 只读展示（IL19AU）', () => {
+  const readOnlyData = {
+    lessonId: 'lesson-1',
+    blocks: [],
+    activities: [
+      { ...baseActivity, id: 'a1', type: 'reading', title: '活动一', order_index: 0 },
+      { ...baseActivity, id: 'a2', type: 'reading', title: '活动二', order_index: 1 },
+      { ...baseActivity, id: 'a3', type: 'reading', title: '活动三', order_index: 2 },
+    ],
+    progressByActivity: {},
+    allActivityIds: ['a1', 'a2', 'a3'],
+  };
+
+  beforeEach(() => {
+    getXuean.mockResolvedValue({ ok: true, data: readOnlyData });
+  });
+
+  it('严格跟随教师指针，隐藏导航/进度/导读/翻页与提交入口', async () => {
+    render(<StudentXueanView lessonId="lesson-1" readOnly followedActivityId="a2" />);
+
+    const content = await screen.findByTestId('xuean-readonly-activity');
+    expect(within(content).getByText('活动二')).toBeTruthy();
+    expect(screen.getByLabelText('活动 2：活动二')).toBeTruthy();
+    expect(screen.queryByTestId('student-xuean-topbar')).toBeNull();
+    expect(screen.queryAllByRole('tab')).toHaveLength(0);
+    expect(screen.queryByTestId('xuean-follow-activity-banner')).toBeNull();
+    expect(screen.queryByLabelText('学案导读')).toBeNull();
+    expect(screen.queryByRole('button', { name: /上一活动/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /下一活动/ })).toBeNull();
+    // 内置卡片不提供提交 / 标记入口，学生端默认行为不受影响。
+    expect(screen.queryByRole('button', { name: /标记为已读/ })).toBeNull();
+  });
+
+  it('指针变化时展示内容同步切换', async () => {
+    const { rerender } = render(<StudentXueanView lessonId="lesson-1" readOnly followedActivityId="a1" />);
+    expect(await screen.findByLabelText('活动 1：活动一')).toBeTruthy();
+
+    rerender(<StudentXueanView lessonId="lesson-1" readOnly followedActivityId="a3" />);
+    expect(await screen.findByLabelText('活动 3：活动三')).toBeTruthy();
+    expect(screen.queryByLabelText('活动 1：活动一')).toBeNull();
+  });
+
+  it('指针指向被关闭的活动时回退最近可见活动', async () => {
+    getXuean.mockResolvedValue({
+      ok: true,
+      data: {
+        ...readOnlyData,
+        activities: readOnlyData.activities.filter((activity) => activity.id !== 'a3'),
+      },
+    });
+
+    render(<StudentXueanView lessonId="lesson-1" readOnly followedActivityId="a3" />);
+
+    expect(await screen.findByLabelText('活动 2：活动二')).toBeTruthy();
+  });
+
+  it('不传 readOnly 时保留学生端导航（回归）', async () => {
+    render(<StudentXueanView lessonId="lesson-1" followedActivityId="a1" />);
+
+    expect(await screen.findByRole('tab', { name: /1\. 活动一/ })).toBeTruthy();
+    expect(screen.getByTestId('student-xuean-topbar')).toBeTruthy();
+  });
+});

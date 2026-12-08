@@ -16,6 +16,8 @@ export interface StudentActivityModuleProps {
     submission_json?: string | null;
   };
   lang?: 'zh' | 'en';
+  /** 只读展示（IL19AU）：隐藏提交入口、禁用输入控件，不回写进度。 */
+  readOnly?: boolean;
   onProgressUpdated?: () => void;
   onActivityProgressReported?: (info: { activityId: string; status: string }) => void;
 }

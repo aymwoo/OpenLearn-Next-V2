@@ -13,6 +13,7 @@ export function FormActivityCard({
   activity,
   progress,
   lang = 'zh',
+  readOnly = false,
   onProgressUpdated,
   onActivityProgressReported,
 }: StudentActivityModuleProps) {
@@ -73,6 +74,7 @@ export function FormActivityCard({
       data-testid="form-activity-module"
       onSubmit={(event) => {
         event.preventDefault();
+        if (readOnly) return;
         void submit();
       }}
     >
@@ -103,6 +105,7 @@ export function FormActivityCard({
                 value={String(value ?? '')}
                 onChange={(event) => update(field.id, event.target.value)}
                 required={field.required}
+                disabled={readOnly}
                 aria-invalid={invalid}
                 aria-describedby="form-activity-error"
                 rows={3}
@@ -114,6 +117,7 @@ export function FormActivityCard({
                 value={String(value ?? '')}
                 onChange={(event) => update(field.id, event.target.value)}
                 required={field.required}
+                disabled={readOnly}
                 aria-invalid={invalid}
                 aria-describedby="form-activity-error"
                 className={inputClass}
@@ -146,6 +150,7 @@ export function FormActivityCard({
                 value={String(value ?? '')}
                 onChange={(event) => update(field.id, event.target.value)}
                 required={field.required}
+                disabled={readOnly}
                 aria-invalid={invalid}
                 aria-describedby="form-activity-error"
                 className={inputClass}
@@ -154,7 +159,7 @@ export function FormActivityCard({
           </div>
         );
       })}
-      {fields.length > 0 ? (
+      {!readOnly && fields.length > 0 ? (
         <div className="flex items-center gap-2 flex-wrap">
           <button
             type="submit"

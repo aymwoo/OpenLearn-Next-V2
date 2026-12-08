@@ -33,6 +33,7 @@ export function SubmissionActivityCard({
   activity,
   progress,
   lang = 'zh',
+  readOnly = false,
   onProgressUpdated,
   onActivityProgressReported,
 }: StudentActivityModuleProps) {
@@ -80,6 +81,7 @@ export function SubmissionActivityCard({
       data-testid="submission-activity-module"
       onSubmit={(event) => {
         event.preventDefault();
+        if (readOnly) return;
         void submit();
       }}
     >
@@ -90,7 +92,7 @@ export function SubmissionActivityCard({
           className="rounded-lg border border-theme/60 bg-surface-secondary/40 p-3 text-sm text-main"
         />
       ) : null}
-      {acceptText && acceptLink ? (
+      {!readOnly && acceptText && acceptLink ? (
         <div className="inline-flex rounded-lg border border-theme overflow-hidden text-xs">
           <button
             type="button"
@@ -121,6 +123,7 @@ export function SubmissionActivityCard({
           aria-invalid={Boolean(error)}
           aria-describedby="submission-activity-error"
           required
+          disabled={readOnly}
           placeholder="https://…"
           className="w-full px-3 py-2 text-sm rounded-lg border border-theme bg-surface text-main focus:outline-none focus:ring-2 focus:ring-primary-theme/40"
         />
@@ -132,38 +135,41 @@ export function SubmissionActivityCard({
           aria-invalid={Boolean(error)}
           aria-describedby="submission-activity-error"
           required
+          disabled={readOnly}
           rows={5}
           placeholder={zh ? '在这里写下你的作答或作品说明…' : 'Write your answer here…'}
           className="w-full px-3 py-2 text-sm rounded-lg border border-theme bg-surface text-main focus:outline-none focus:ring-2 focus:ring-primary-theme/40"
         />
       )}
-      <div className="flex items-center gap-2 flex-wrap">
-        <button
-          type="submit"
-          disabled={busy}
-          className="px-3 py-1.5 text-xs font-bold rounded-lg bg-primary-theme text-white hover:opacity-90 disabled:opacity-50"
-        >
-          {busy
-            ? zh
-              ? '提交中…'
-              : 'Submitting…'
-            : done || saved
+      {!readOnly && (
+        <div className="flex items-center gap-2 flex-wrap">
+          <button
+            type="submit"
+            disabled={busy}
+            className="px-3 py-1.5 text-xs font-bold rounded-lg bg-primary-theme text-white hover:opacity-90 disabled:opacity-50"
+          >
+            {busy
               ? zh
-                ? '更新提交'
-                : 'Update'
-              : zh
-                ? '提交作品'
-                : 'Submit'}
-        </button>
-        {(done || saved) && !error ? (
-          <span className="text-xs font-semibold text-emerald-600">{zh ? '已提交' : 'Submitted'}</span>
-        ) : null}
-        {error && (
-          <span id="submission-activity-error" role="alert" className="text-xs text-rose-600">
-            {error}
-          </span>
-        )}
-      </div>
+                ? '提交中…'
+                : 'Submitting…'
+              : done || saved
+                ? zh
+                  ? '更新提交'
+                  : 'Update'
+                : zh
+                  ? '提交作品'
+                  : 'Submit'}
+          </button>
+          {(done || saved) && !error ? (
+            <span className="text-xs font-semibold text-emerald-600">{zh ? '已提交' : 'Submitted'}</span>
+          ) : null}
+          {error && (
+            <span id="submission-activity-error" role="alert" className="text-xs text-rose-600">
+              {error}
+            </span>
+          )}
+        </div>
+      )}
     </form>
   );
 }
