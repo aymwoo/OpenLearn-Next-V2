@@ -42,9 +42,16 @@ vi.mock('../../../services/openStateService.js', () => ({
   bulkOpenState: mockBulkOpenState,
   resetOpenState: mockResetOpenState,
   EMPTY_OPEN_STATE: { segments: {}, activities: {} },
-  stateOf: (state: any, kind: string, id: string) =>
-    (kind === 'segment' ? state.segments[id] : state.activities[id]) ?? 'follow',
-  countOpenStates: (state: any, kind: string, ids: string[]) => {
+  stateOf: (
+    state: { segments: Record<string, string>; activities: Record<string, string> },
+    kind: string,
+    id: string,
+  ) => (kind === 'segment' ? state.segments[id] : state.activities[id]) ?? 'follow',
+  countOpenStates: (
+    state: { segments: Record<string, string>; activities: Record<string, string> },
+    kind: string,
+    ids: string[],
+  ) => {
     const counts: { follow: number; open: number; closed: number } = { follow: 0, open: 0, closed: 0 };
     for (const id of ids) {
       const value: string = (kind === 'segment' ? state.segments[id] : state.activities[id]) ?? 'follow';
