@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterAll } from 'vitest';
+import { describe, it, expect, beforeEach, afterAll, vi } from 'vitest';
 import { setupPresence, type PresenceDeps } from '../presence.js';
 import { lessonActiveSegments } from '../shared-state.js';
 import { kernelContainer } from '../../packages/core/kernel/index.js';
@@ -10,7 +10,7 @@ type Emitted = {
   payload: unknown;
 };
 
-type SocketHandler = (data: unknown) => void;
+type SocketHandler = (data: unknown, ack?: (result: unknown) => void) => void;
 
 /** 最小 socket 替身：只提供 presence 处理器用到的接口。 */
 interface MockSocket {
@@ -21,7 +21,7 @@ interface MockSocket {
   to: (room: string) => { emit: (event: string, payload: unknown) => void };
   join: (room: string) => void;
   leave: () => void;
-  trigger: (event: string, data: unknown) => void;
+  trigger: (event: string, data: unknown, ack?: (result: unknown) => void) => void;
   _emitted: Emitted[];
 }
 
@@ -75,10 +75,10 @@ function buildPresence() {
       to: () => ({ emit: () => {} }),
       join: () => {},
       leave: () => {},
-      trigger: (event, data) => {
+      trigger: (event, data, ack) => {
         const handler = socketHandlers.get(event);
         if (!handler) throw new Error(`no socket handler for ${event}`);
-        handler(data);
+        handler(data, ack);
       },
       _emitted: socketEmitted,
     };
@@ -167,10 +167,11 @@ describe('teacher-broadcast-activity（IL153V 活动级教学光标）', () => {
     });
   });
 
-  it('未发布活动拒绝广播，也不落库', () => {
+  it('未发布活动拒绝广播，并回执 ACTIVITY_NOT_PUBLISHED（IL15Q3 ack）', () => {
     const m = buildPresence();
     const socket = m.connect({ userId: 'teacher-il153v', role: 'teacher' });
-    socket.trigger('teacher-broadcast-activity', { lessonId: teacherLessonId, activityId: activityDraftId });
+    const ack = vi.fn();
+    socket.trigger('teacher-broadcast-activity', { lessonId: teacherLessonId, activityId: activityDraftId }, ack);
 
     expect(m.globalEmitted.some((e) => e.event === 'student-active-activity-changed')).toBe(false);
     expect(socket._emitted).toContainEqual({
@@ -178,6 +179,22 @@ describe('teacher-broadcast-activity（IL153V 活动级教学光标）', () => {
       event: 'error',
       payload: expect.objectContaining({ code: 'ACTIVITY_NOT_PUBLISHED' }),
     });
+    expect(ack).toHaveBeenCalledWith({ ok: false, code: 'ACTIVITY_NOT_PUBLISHED' });
+    expect(readSession().segmentId).toBe('seg-reading');
+  });
+
+  it('广播成功时回执 ok，教师端据此推进本地游标（IL15Q3 ack）', () => {
+    const m = buildPresence();
+    const socket = m.connect({ userId: 'teacher-il153v', role: 'teacher' });
+    const ack = vi.fn();
+    socket.trigger(
+      'teacher-broadcast-activity',
+      { lessonId: teacherLessonId, activityId: activityPublishedId, activeSegmentId: 'seg-reading' },
+      ack,
+    );
+
+    expect(ack).toHaveBeenCalledWith({ ok: true });
+    // 显式携带的环节 id 优先（与左栏归类同口径），不按活动类型反推。
     expect(readSession().segmentId).toBe('seg-reading');
   });
 

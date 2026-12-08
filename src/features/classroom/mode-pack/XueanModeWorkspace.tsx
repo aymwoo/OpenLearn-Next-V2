@@ -10,7 +10,6 @@ import { xueanActivityTypeForSegment } from '../../../../packages/core/plugin-ho
 import { useActivityCursor } from '../../../store/classroomActivityCursorStore';
 import { ProgressPanel } from '../../teacher/xuean/ProgressPanel';
 import { StudentXueanView } from '../../student/xuean/StudentXueanView';
-import { resolveSegmentStepIndex } from './segment-navigation';
 import { XueanActivityNavigation } from './XueanActivityNavigation';
 
 export type XueanModeWorkspaceRole = 'teacher' | 'student';
@@ -24,11 +23,10 @@ export function XueanModeWorkspace(props: ClassroomActiveSegmentMainSlotProps & 
   // 课中环节工作区只呈现本环节的活动，不再把整节课的全部环节一并铺开。
   const segmentActivityType = segmentType.startsWith('xuean') ? xueanActivityTypeForSegment(segmentType) : null;
   // 环节导航只读 flow.snapshot，推进动作交回宿主 —— 保证与学生端轮询、计时和广播口径一致。
+  // IL15Q3：内置工作区不再渲染「上一环节 / 下一环节 / N/N」与「Mode Pack · 学案工作区」标题行，
+  // 环节切换改由左栏「教学环节进度表」承担（避免中栏重复入口、让出高度）。
+  // 活动总览仍需要环节列表用于按环节归类。
   const flowSegments = flow.snapshot?.segments ?? [];
-  const activeSegmentId = flow.snapshot?.activeSegmentId ?? null;
-  const currentIndex = flowSegments.findIndex((item) => item.id === activeSegmentId);
-  const canGoPrev = resolveSegmentStepIndex(flowSegments, activeSegmentId, -1) >= 0;
-  const canGoNext = resolveSegmentStepIndex(flowSegments, activeSegmentId, 1) >= 0;
   // 活动指针同样取自快照（教师为本地指定值 / 学生为跟随值），不在工作区另建流程引擎。
   const activeActivityId = flow.snapshot?.activeActivityId ?? null;
   // 学生课堂跟随教师活动：store 是实时指针的唯一来源，预览 / 普通学案页没有游标时为空。
@@ -45,37 +43,6 @@ export function XueanModeWorkspace(props: ClassroomActiveSegmentMainSlotProps & 
     >
       {role !== 'student' && (
         <>
-          <div className="shrink-0 flex items-center justify-between gap-2 px-1">
-            <button
-              type="button"
-              data-testid="xuean-segment-prev"
-              aria-disabled={!canGoPrev}
-              onClick={() => {
-                if (canGoPrev) flow.stepSegment(-1);
-              }}
-              className="px-2 py-1 rounded-md border border-theme/50 bg-surface text-xs font-medium text-main hover:bg-surface-secondary aria-disabled:opacity-40 aria-disabled:cursor-not-allowed cursor-pointer"
-            >
-              {lang === 'zh' ? '‹ 上一环节' : '‹ Previous'}
-            </button>
-            <span data-testid="xuean-segment-position" className="text-[11px] font-mono text-muted tabular-nums">
-              {currentIndex >= 0 ? `${currentIndex + 1} / ${flowSegments.length}` : `— / ${flowSegments.length}`}
-            </span>
-            <button
-              type="button"
-              data-testid="xuean-segment-next"
-              aria-disabled={!canGoNext}
-              onClick={() => {
-                if (canGoNext) flow.stepSegment(1);
-              }}
-              className="px-2 py-1 rounded-md border border-theme/50 bg-surface text-xs font-medium text-main hover:bg-surface-secondary aria-disabled:opacity-40 aria-disabled:cursor-not-allowed cursor-pointer"
-            >
-              {lang === 'zh' ? '下一环节 ›' : 'Next ›'}
-            </button>
-          </div>
-          <div className="shrink-0 text-xs font-semibold text-muted px-1">
-            Mode Pack · 学案工作区
-            <span className="ml-2 font-normal">环节：{title}</span>
-          </div>
           {effectiveLessonId && (
             <XueanActivityNavigation
               lessonId={effectiveLessonId}

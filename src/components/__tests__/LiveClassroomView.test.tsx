@@ -9,6 +9,8 @@ import {
   resetClassroomToolbarVisibility,
   setClassroomToolbarFeatureEnabled,
 } from '../../features/classroom/classroomToolbarVisibility';
+import { setModePacksEnabledForTests } from '../../features/classroom/mode-pack/flags';
+import { classroomActivityCursorStore } from '../../store/classroomActivityCursorStore';
 
 // Mock child components & dependencies
 vi.mock('../LazyWhiteboard', () => ({
@@ -1526,5 +1528,123 @@ describe('LiveClassroomView - Student Pop-up & Sync', () => {
     });
 
     fetchSpy.mockRestore();
+  });
+
+  describe('IL15Q3：左栏活动行 → 切活动并同步全班', () => {
+    const xueanLesson = {
+      id: 'lesson-101',
+      title: '学案课',
+      timeline: JSON.stringify([
+        { id: 'seg-preview', title: '预习', type: 'xuean:preview' },
+        { id: 'seg-drill', title: '练习', type: 'xuean:drill' },
+      ]),
+    };
+
+    const xueanSegments = [
+      { id: 'seg-preview', title: '预习', type: 'xuean:preview', duration: '5m' },
+      { id: 'seg-drill', title: '练习', type: 'xuean:drill', duration: '10m' },
+    ];
+
+    const activities = [
+      { id: 'a-reading', title: '阅读材料', type: 'reading', segment_id: 'seg-preview', visible: 1 },
+      { id: 'a-quiz', title: '随堂测验', type: 'quiz', segment_id: 'seg-drill', visible: 1 },
+    ];
+
+    function renderXuean(extra: Record<string, unknown> = {}) {
+      const emit = vi.fn();
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockImplementation((url: string) => {
+          if (url.includes('/api/classroom/sessions/')) {
+            return Promise.resolve({
+              ok: true,
+              json: async () => ({
+                hasActiveSession: true,
+                stage: 'IN_CLASS_TEACHING',
+                session: { class_id: 'class-g1', current_segment_id: 'seg-preview', started_at: Date.now() - 60000 },
+              }),
+            });
+          }
+          if (url.includes('/api/lessons/lesson-101/activities')) {
+            return Promise.resolve({ ok: true, json: async () => activities });
+          }
+          return Promise.resolve({ ok: true, json: async () => ({}) });
+        }),
+      );
+
+      render(
+        <AppDataProvider
+          value={
+            {
+              ...defaultProps,
+              lessons: [xueanLesson],
+              timelineSegments: xueanSegments,
+              activeSegmentId: 'seg-preview',
+              socketRef: { current: { emit } },
+              ...extra,
+            } as any
+          }
+        >
+          <LiveClassroomView initialPortalOpen={false} />
+        </AppDataProvider>,
+      );
+      return { emit };
+    }
+
+    afterEach(() => {
+      setModePacksEnabledForTests(null);
+      classroomActivityCursorStore.getState().reset();
+    });
+
+    it('跨环节点击：先切到承载环节，再广播 teacher-broadcast-activity', async () => {
+      setModePacksEnabledForTests(true);
+      const setActiveSegmentId = vi.fn();
+      const { emit } = renderXuean({ setActiveSegmentId });
+
+      // 展开「练习」抽屉，点其中的测验活动
+      fireEvent.click(await screen.findByText('练习'));
+      fireEvent.click(await screen.findByText('随堂测验'));
+
+      expect(setActiveSegmentId).toHaveBeenCalledWith('seg-drill');
+      expect(emit).toHaveBeenCalledWith(
+        'teacher-broadcast-activity',
+        { lessonId: 'lesson-101', activityId: 'a-quiz', activeSegmentId: 'seg-drill' },
+        expect.any(Function),
+      );
+      // 先切环节，后广播活动
+      expect(setActiveSegmentId.mock.invocationCallOrder[0]).toBeLessThan(emit.mock.invocationCallOrder[0]);
+      // 活动指针等待服务端回执，不先写本地
+      expect(classroomActivityCursorStore.getState().activeActivityId).toBeNull();
+
+      // 回执 ok 后才推进本地游标
+      const ack = emit.mock.calls[0][2] as (result: { ok: boolean }) => void;
+      ack({ ok: true });
+      expect(classroomActivityCursorStore.getState().activeActivityId).toBe('a-quiz');
+    });
+
+    it('同环节点击只广播活动，不切环节', async () => {
+      setModePacksEnabledForTests(true);
+      const setActiveSegmentId = vi.fn();
+      const { emit } = renderXuean({ setActiveSegmentId });
+
+      fireEvent.click(await screen.findByText('阅读材料'));
+
+      expect(setActiveSegmentId).not.toHaveBeenCalled();
+      expect(emit).toHaveBeenCalledWith(
+        'teacher-broadcast-activity',
+        { lessonId: 'lesson-101', activityId: 'a-reading', activeSegmentId: 'seg-preview' },
+        expect.any(Function),
+      );
+    });
+
+    it('服务端拒绝时不推进本地游标（避免与学生端错位）', async () => {
+      setModePacksEnabledForTests(true);
+      const { emit } = renderXuean();
+
+      fireEvent.click(await screen.findByText('阅读材料'));
+      const ack = emit.mock.calls[0][2] as (result: { ok: boolean; code?: string }) => void;
+      ack({ ok: false, code: 'ACTIVITY_NOT_PUBLISHED' });
+      expect(classroomActivityCursorStore.getState().activeActivityId).toBeNull();
+    });
   });
 });

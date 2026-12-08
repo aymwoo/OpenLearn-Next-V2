@@ -15,6 +15,8 @@ export interface XueanActivityLike {
   title?: string | null;
   type?: string | null;
   order_index?: number | null;
+  /** 显式归属的环节（IL14JX）：跳转时优先于按 type 推断（IL15Q3）。 */
+  segment_id?: string | null;
   visible?: number | boolean | null;
   release_at?: number | null;
 }
