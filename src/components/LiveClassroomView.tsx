@@ -493,7 +493,6 @@ export function LiveClassroomView({
       activeSegmentId,
       activeActivityId,
       middleTab,
-      isClassLocked,
       liveClassIsActive,
       students,
       lang,
