@@ -522,4 +522,23 @@ describe('StudentXueanView', () => {
     expect(coursewareHostProps.mock.calls[0]?.[0]?.overlay).toBeTruthy();
     expect(surfaceHostProps).not.toHaveBeenCalled();
   });
+
+  it('学案顶栏层级低于应用头部，不与头像菜单抢 z（IL18D4）', async () => {
+    getXuean.mockResolvedValue({
+      ok: true,
+      data: {
+        lessonId: 'lesson-1',
+        blocks: [],
+        activities: [],
+        progressByActivity: {},
+      },
+    });
+
+    render(<StudentXueanView lessonId="lesson-1" />);
+
+    const topbar = await screen.findByTestId('student-xuean-topbar');
+    // AppHeader 是 relative z-20；学案顶栏若也用 z-20 会因 DOM 更靠后压住头像菜单
+    expect(topbar.className).not.toMatch(/\bz-20\b/);
+    expect(topbar.className).toContain('z-10');
+  });
 });
