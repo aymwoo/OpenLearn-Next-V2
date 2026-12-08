@@ -10,7 +10,6 @@ export function useLiveClassroomSyncBroadcast(options: {
   /** 学案活动指针（IL153V）；可选，缺省时仅同步环节。 */
   activeActivityId?: string | null;
   middleTab: TeacherMiddleTab;
-  isClassLocked: boolean;
   liveClassIsActive: boolean;
   students: { id: string; name?: string }[];
   lang: string;
@@ -25,7 +24,6 @@ export function useLiveClassroomSyncBroadcast(options: {
     activeSegmentId,
     activeActivityId = null,
     middleTab,
-    isClassLocked,
     liveClassIsActive,
     students,
     lang,
@@ -51,7 +49,6 @@ export function useLiveClassroomSyncBroadcast(options: {
     selectedLesson,
     activeSegmentId,
     middleTab,
-    isClassLocked,
     liveClassSelectedClassId,
     liveClassIsActive,
     students,
@@ -61,7 +58,6 @@ export function useLiveClassroomSyncBroadcast(options: {
     selectedLesson,
     activeSegmentId,
     middleTab,
-    isClassLocked,
     liveClassSelectedClassId,
     liveClassIsActive,
     students,
@@ -248,9 +244,10 @@ export function useLiveClassroomSyncBroadcast(options: {
     syncChannelRef.current?.broadcastChangeTab(mapTeacherMiddleTabToStudentTab(middleTab));
   }, [middleTab]);
 
-  useEffect(() => {
-    syncChannelRef.current?.broadcastLockClass(isClassLocked);
-  }, [isClassLocked]);
+  // IL186Z：不再根据 isClassLocked 自动向全班广播锁定。
+  // 教师显式锁定/解锁走 POST /api/classes/:classId/lock_lesson（unlock_lesson），
+  // 服务端通过 classroom.lock_changed 事件广播，学生端即时生效。
+  // 自动广播会让教师仅选择班级/课程时，残留的 locked_lesson_id 误锁学生。
 
   const handleSyncShowcaseDiffToClass = useCallback(
     (data: { selectedIds: string[]; layout: DiffScreenLayout; works?: DiffStudentWork[]; anonymous?: boolean }) => {
