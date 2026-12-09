@@ -588,6 +588,24 @@ export const SOCKET_ROUTES: readonly SocketRoute[] = [
     description: '兑换成功 → 兑换者本人 + 教师房间',
   },
   {
+    eventType: 'reward.fulfilled',
+    socketEvent: 'classroom:reward_fulfilled',
+    rooms: (event) => {
+      const studentId = (event.payload as { studentId?: string } | null)?.studentId;
+      return studentId ? [userRoom(String(studentId)), PRESENCE_STAFF_ROOM] : [PRESENCE_STAFF_ROOM];
+    },
+    description: '履约交付成功 → 兑换者本人 + 教师房间',
+  },
+  {
+    eventType: 'reward.refunded',
+    socketEvent: 'classroom:reward_refunded',
+    rooms: (event) => {
+      const studentId = (event.payload as { studentId?: string } | null)?.studentId;
+      return studentId ? [userRoom(String(studentId)), PRESENCE_STAFF_ROOM] : [PRESENCE_STAFF_ROOM];
+    },
+    description: '兑换退款 → 兑换者本人 + 教师房间',
+  },
+  {
     // 通讯协议 Tier B：可靠消息经 ClassroomMessageService 落库后 publish，
     // 由本路由投递到课节/班级房间或指定用户房间。_meta.correlationId = messageId，
     // 前端据 messageId 去重（Q5），重连未确认消息由 /messages 拉取补投（Q13=C）。

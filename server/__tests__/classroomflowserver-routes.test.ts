@@ -23,12 +23,15 @@ function makeMockApp(): { app: Express; routes: RegisteredRoute[] } {
     post: vi.fn((path: string, ...handlers: unknown[]) => {
       routes.push({ method: 'POST', path, handlerCount: handlers.length });
     }),
+    patch: vi.fn((path: string, ...handlers: unknown[]) => {
+      routes.push({ method: 'PATCH', path, handlerCount: handlers.length });
+    }),
   } as unknown as Express;
   return { app, routes };
 }
 
 describe('ClassroomFlowServer 路由注册契约', () => {
-  it('注册全部 13 个端点，且每个都带 ≥2 个中间件（认证/范围 + handler）', () => {
+  it('注册全部 15 个端点，且每个都带 ≥2 个中间件（认证/范围 + handler）', () => {
     const { app, routes } = makeMockApp();
     registerClassroomFlowServerRoutes(app);
 
@@ -37,8 +40,10 @@ describe('ClassroomFlowServer 路由注册契约', () => {
       'GET /api/classroomflowserver/rewards',
       'GET /api/classroomflowserver/rewards/:id',
       'POST /api/classroomflowserver/rewards',
+      'PATCH /api/classroomflowserver/rewards/:id',
       'POST /api/classroomflowserver/rewards/:id/status',
       'POST /api/classroomflowserver/redeem',
+      'POST /api/classroomflowserver/redemptions/:id/refund',
       'GET /api/classroomflowserver/redemptions',
       'GET /api/classroomflowserver/credits/summary',
       'GET /api/classroomflowserver/messages',

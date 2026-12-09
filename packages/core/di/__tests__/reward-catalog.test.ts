@@ -32,7 +32,9 @@ describe('RewardCatalogService + 目录驱动兑换', () => {
         icon TEXT, color TEXT, cost_points REAL NOT NULL, stock INTEGER,
         redeemed_count INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'active',
         eligibility_json TEXT, available_from INTEGER, available_until INTEGER,
-        sort_order INTEGER NOT NULL DEFAULT 100, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+        sort_order INTEGER NOT NULL DEFAULT 100, type TEXT NOT NULL DEFAULT 'generic',
+        fulfillment_kind TEXT NOT NULL DEFAULT 'none', source_plugin_id TEXT, per_user_limit INTEGER,
+        created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
       );
       CREATE INDEX IF NOT EXISTS idx_reward_catalog_listing ON reward_catalog(status, sort_order, created_at);
     `);

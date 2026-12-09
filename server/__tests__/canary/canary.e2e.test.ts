@@ -65,6 +65,9 @@ import {
   IFileStorageExtensionRegistryToken,
   ICreditAwardServiceToken,
   IRewardCatalogServiceToken,
+  IRewardCatalogAdminServiceToken,
+  IRewardFulfillmentRegistryToken,
+  IRewardFulfillmentServiceToken,
   ICreditRedemptionServiceToken,
   IClassroomMessageServiceToken,
   IAssignmentSubmissionServiceToken,
@@ -88,6 +91,8 @@ import { PointsLedgerService } from '../../../packages/core/di/points-ledger-ser
 import { RewardCatalogService } from '../../../packages/core/di/reward-catalog-service.js';
 import { CreditRedemptionService } from '../../../packages/core/di/credit-redemption-service.js';
 import { CreditAwardService } from '../../../packages/core/di/credit-award-service.js';
+import { RewardCatalogAdminService } from '../../../packages/core/di/reward-catalog-admin-service.js';
+import { RewardFulfillmentRegistry, RewardFulfillmentService } from '../../../packages/core/di/reward-fulfillment.js';
 import { ClassroomMessageService } from '../../../packages/core/di/classroom-message-service.js';
 import { AssignmentSubmissionService } from '../../../packages/core/di/assignment-submission-service.js';
 import { XueanActivityProgressService } from '../../../packages/core/di/xuean-activity-progress-service.js';
@@ -387,6 +392,12 @@ describe('金丝雀插件双模式全链路测试（步骤 3）', () => {
         ),
       ],
       [ICreditAwardServiceToken, new CreditAwardService(db as never, new PointsLedgerService(db as never))],
+      [IRewardCatalogAdminServiceToken, new RewardCatalogAdminService(new RewardCatalogService(db as never))],
+      [IRewardFulfillmentRegistryToken, new RewardFulfillmentRegistry()],
+      [
+        IRewardFulfillmentServiceToken,
+        new RewardFulfillmentService(db as never, { registry: new RewardFulfillmentRegistry() }),
+      ],
       [IClassroomMessageServiceToken, new ClassroomMessageService(db as never)],
       // P0 只读 / 受限扩展服务（金丝雀 token 探针逐项 resolve）
       [IAssignmentSubmissionServiceToken, new AssignmentSubmissionService(db as never)],

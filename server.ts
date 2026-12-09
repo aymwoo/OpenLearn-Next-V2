@@ -34,6 +34,7 @@ import {
 } from './packages/core/di/interfaces.js';
 import { IClassroomMessageServiceToken, type IClassroomMessageService } from './packages/core/di/interfaces.js';
 import { startSideEffectWorker } from './packages/core/di/side-effect-worker.js';
+import { startRewardFulfillmentWorker } from './packages/core/di/reward-fulfillment.js';
 import { ClassroomRuntimeService } from './server/services/classroom-runtime-service.js';
 import { ClassroomFeedService, attachClassroomFeedService } from './server/services/classroom-feed-service.js';
 import { bindAIContextRegistry } from './server/ai-context-registry.js';
@@ -583,6 +584,10 @@ async function startServer() {
   });
 
   startSideEffectWorker(kernelContainer.db as unknown as import('better-sqlite3').Database, kernelContainer.eventBus);
+  // 履约重试 worker（M2）：按 attempts 退避重试 pending 交付，与事件重投解耦。
+  if (kernelContainer.rewardFulfillmentService) {
+    startRewardFulfillmentWorker(kernelContainer.rewardFulfillmentService);
+  }
 
   // ── 健康检查与指标端点 (存活 / 就绪 / Prometheus) ───────────────────
   const startTime = Date.now();

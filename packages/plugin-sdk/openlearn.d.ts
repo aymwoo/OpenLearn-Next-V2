@@ -1731,6 +1731,8 @@ interface ICreditRedemptionService {
     role?: string | null;
     reason?: string | null;
     dimensionId?: string;
+    /** 来源归因（B8）：默认 classroomflowserver；插件发起为 plugin:<id> */
+    source?: string | null;
   }): {
     ok: boolean;
     code?: string;
@@ -1743,12 +1745,68 @@ interface ICreditRedemptionService {
     idempotentHit?: boolean;
   };
   getBalance(studentId: string, classId: string, dimensionId?: string): number;
+  getRedemptions(studentId: string, classId: string, limit?: number): unknown[];
+  /** 退款（G4） */
+  refund(input: { redemptionId: string; reason?: string | null; actorId?: string | null }): {
+    ok: boolean;
+    code?: string;
+    message?: string;
+    refundedPoints?: number;
+    balanceAfter?: number;
+    idempotentHit?: boolean;
+  };
 }
 
 /** 奖励目录读取端口 */
 interface IRewardCatalogReader {
   getById(id: string): unknown;
   listAvailable(now?: number): unknown[];
+}
+
+/** 受管奖励目录写端口（owner 由宿主注入，插件不可自报） */
+interface IRewardCatalogAdminService {
+  create(input: Record<string, unknown>, owner?: string | null): unknown;
+  update(id: string, patch: Record<string, unknown>, owner?: string | null): unknown;
+  setStatus(id: string, status: 'active' | 'inactive', owner?: string | null): boolean;
+}
+
+/** 履约器（内容插件注册，宿主按 kind 分发）；owner 由宿主注入 */
+interface RewardFulfiller {
+  readonly kind: string;
+  fulfill(input: {
+    redemptionId: string;
+    rewardId: string;
+    studentId: string;
+    classId: string;
+    payload: unknown;
+  }): Promise<{ ok: true; ref?: string; payload?: unknown } | { ok: false; retryable: boolean; message: string }>;
+  refund?(input: { redemptionId: string; rewardId: string; studentId: string }): Promise<void>;
+}
+
+/** 履约注册表端口 */
+interface IRewardFulfillmentRegistry {
+  register(fulfiller: RewardFulfiller, owner: string): { dispose(): void };
+  get(kind: string): { kind: string; owner: string; fulfiller: RewardFulfiller } | undefined;
+  list(): Array<{ kind: string; owner: string }>;
+  unregisterByOwner(owner: string): number;
+}
+
+/** 履约服务端口 */
+interface IRewardFulfillmentService {
+  start(input: {
+    redemptionId: string;
+    rewardId: string;
+    studentId: string;
+    classId: string;
+    kind: string;
+    sourcePluginId?: string | null;
+    payload?: unknown;
+  }): unknown;
+  dispatch(id: string): Promise<unknown>;
+  retryDue(now?: number, limit?: number): Promise<number>;
+  refund(redemptionId: string): Promise<boolean>;
+  getByRedemptionId(redemptionId: string): unknown;
+  listByStudent(studentId: string, limit?: number): unknown[];
 }
 
 // ── Token Constants ──────────────────────────────────────────────────────
@@ -1825,6 +1883,9 @@ declare const IClassroomMessageServiceToken: Token<IClassroomMessageService>;
 declare const ICreditAwardServiceToken: Token<ICreditAwardService>;
 declare const IRewardCatalogServiceToken: Token<IRewardCatalogReader>;
 declare const ICreditRedemptionServiceToken: Token<ICreditRedemptionService>;
+declare const IRewardCatalogAdminServiceToken: Token<IRewardCatalogAdminService>;
+declare const IRewardFulfillmentRegistryToken: Token<IRewardFulfillmentRegistry>;
+declare const IRewardFulfillmentServiceToken: Token<IRewardFulfillmentService>;
 
 /** 提交适配器（第三方教学模式的成绩采集扩展点） */
 interface NormalizedSubmission {
@@ -2343,6 +2404,9 @@ export {
   IClassroomMessageServiceToken,
   ICreditAwardServiceToken,
   IRewardCatalogServiceToken,
+  IRewardCatalogAdminServiceToken,
+  IRewardFulfillmentRegistryToken,
+  IRewardFulfillmentServiceToken,
   ICreditRedemptionServiceToken,
   ISubmissionRegistryToken,
   ISubmissionAggregatorToken,

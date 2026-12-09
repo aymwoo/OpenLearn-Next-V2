@@ -756,6 +756,8 @@ export interface RedeemInput {
   role?: string | null;
   reason?: string | null;
   dimensionId?: string;
+  /** 来源归因（B8）：默认 classroomflowserver；插件发起为 plugin:<id> */
+  source?: string | null;
 }
 export interface RedeemResultView {
   ok: boolean;
@@ -787,9 +789,68 @@ export interface ICreditRedemptionService {
   getBalance(studentId: string, classId: string, dimensionId?: string): number;
   /** 我的兑换：按班级倒序列出本人兑换记录；studentId 必须由服务端从会话派生 */
   getRedemptions(studentId: string, classId: string, limit?: number): RedemptionView[];
+  /** 退款（G4）：返还积分 + 回补库存 + 回收履约 */
+  refund(input: RefundRedemptionInput): RefundRedemptionResultView;
 }
 export const ICreditRedemptionServiceToken = new Token<ICreditRedemptionService>(
   '@openlearn/core:ICreditRedemptionService',
+);
+
+/** 退款输入/结果（G4：误兑补偿） */
+export interface RefundRedemptionInput {
+  redemptionId: string;
+  /** 仅审计用 */
+  reason?: string | null;
+  actorId?: string | null;
+}
+export interface RefundRedemptionResultView {
+  ok: boolean;
+  code?: string;
+  message?: string;
+  refundedPoints?: number;
+  balanceAfter?: number;
+  /** 命中幂等键、返回既有退款时为 true */
+  idempotentHit?: boolean;
+}
+
+/** 受管奖励目录写端口（插件只能操作自己 source_plugin_id 的商品；owner 由宿主注入） */
+export interface IRewardCatalogAdminService {
+  create(input: import('./reward-catalog-service.js').CreateRewardInput, owner?: string | null): unknown;
+  update(
+    id: string,
+    patch: Partial<import('./reward-catalog-service.js').CreateRewardInput>,
+    owner?: string | null,
+  ): unknown;
+  setStatus(id: string, status: 'active' | 'inactive', owner?: string | null): boolean;
+}
+export const IRewardCatalogAdminServiceToken = new Token<IRewardCatalogAdminService>(
+  '@openlearn/core:IRewardCatalogAdminService',
+);
+
+/** 履约注册表端口（owner 由宿主注入，插件不可自报） */
+export interface IRewardFulfillmentRegistry {
+  register(fulfiller: import('./reward-fulfillment.js').RewardFulfiller, owner: string): { dispose(): void };
+  get(
+    kind: string,
+  ): { kind: string; owner: string; fulfiller: import('./reward-fulfillment.js').RewardFulfiller } | undefined;
+  list(): Array<{ kind: string; owner: string }>;
+  unregisterByOwner(owner: string): number;
+}
+export const IRewardFulfillmentRegistryToken = new Token<IRewardFulfillmentRegistry>(
+  '@openlearn/core:IRewardFulfillmentRegistry',
+);
+
+/** 履约服务端口 */
+export interface IRewardFulfillmentService {
+  start(input: import('./reward-fulfillment.js').StartFulfillmentInput): unknown;
+  dispatch(id: string): Promise<unknown>;
+  retryDue(now?: number, limit?: number): Promise<number>;
+  refund(redemptionId: string): Promise<boolean>;
+  getByRedemptionId(redemptionId: string): unknown;
+  listByStudent(studentId: string, limit?: number): unknown[];
+}
+export const IRewardFulfillmentServiceToken = new Token<IRewardFulfillmentService>(
+  '@openlearn/core:IRewardFulfillmentService',
 );
 
 /** 通讯协议可靠投递服务（ClassroomMessageService 的结构端口） */
