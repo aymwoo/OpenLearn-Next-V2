@@ -102,6 +102,50 @@ bash scripts/build-docs.sh && bash audit-tools/run.sh && python3 scripts/check-d
 
 若将来要自动化，前置条件是：① 单独的机器人账号 + 最小权限 token（只用 `pull_requests` 写）；② 流水线必须跑完与本地同口径的门禁（含 `pnpm test`）；③ 置位日志与 PR 评论双写留痕；④ 仍保留人类对 `main` 的最终合并动作。
 
+## 附：链式（stacked）PR 合并顺序 —— Issue IL1B7P（M1 → M2 → M3）
+
+当一期功能拆成多个**相互依赖**的 PR 时（后一个的 base 是前一个的分支），必须**串行**按依赖顺序合并，且**不要用 squash**：squash 会让主干丢掉前一期的提交，使下一个 PR 的 merge-base 退回改动前，diff 重复上一期内容。这类链式 PR 改用 **merge commit**，并在每步合并后把下一个 PR 的 base 指回 `main`（`gitee pr edit` 不支持改 base，需在 Gitee 网页 PR 顶部改「目标分支」）。
+
+IL1B7P 积分商城的三条 PR：
+
+| 顺序 | PR   | 内容                | 分支（head → base）                                                                              |
+| ---- | ---- | ------------------- | ------------------------------------------------------------------------------------------------ |
+| 1    | !173 | M1 积分闭环收口     | `codebuddy/IL1B7P-points-mall` → `main`                                                          |
+| 2    | !175 | M2 履约底座         | `codebuddy/IL1B7P-points-mall-m2` → `codebuddy/IL1B7P-points-mall`（合并前改 base 为 `main`）    |
+| 3    | !177 | M3 插件可达性与门禁 | `codebuddy/IL1B7P-points-mall-m3` → `codebuddy/IL1B7P-points-mall-m2`（合并前改 base 为 `main`） |
+
+严格顺序：`!173 → !175 → !177`，不可倒序或并行（M2 用到 M1 的接口，M3 用到 M2 的新端口）。
+
+每步模板（以第 N 条为例）：
+
+```bash
+# a) 若 main 已前进，先把最新主干并入该 PR 分支再重跑门禁
+git fetch origin --prune
+git switch <head-branch>
+git merge origin/main           # 有冲突则解决后再跑门禁
+
+# b) 双闸（review 必带 --no-tui；test 必须 force=true）
+gitee pr review <n> --no-tui -R aymwoo/openlearn-next -b "LGTM: 本地门禁全绿"
+gitee api /repos/aymwoo/openlearn-next/pulls/<n>/test -X POST -f force=true
+
+# c) 改 base 为 main（仅第 2、3 条；在 Gitee 网页 PR 顶部改目标分支）
+gitee pr view <n> --no-tui        # 确认 base 已是 main、diff 只剩本期
+gitee pr diff <n> --no-tui | head -60
+
+# d) 合并：用 merge commit（不要 squash）
+gitee pr merge <n> -R aymwoo/openlearn-next --method merge
+gitee pr view <n> --no-tui --json   # 以 state=merged 为准（CLI 可能把 200 误报成失败）
+
+# e) 手动清理 + 对齐（--delete-branch 不可靠）
+git push origin --delete <head-branch>
+git fetch --prune origin
+git switch main && git pull --ff-only
+```
+
+> 若维护者坚持 squash 线性历史：每次合并后必须把下一分支 `git rebase --onto origin/main <上一期 tip>` 再 `--force-with-lease` 推送，然后改 base，否则 diff 会重复上一期改动。链式 PR 默认不采用。
+
+> 授权规则不变：AI Agent 不自动合并，需人类逐条明确指令（如「合并 !173」）。
+
 ## 相关文档
 
 - [`AGENTS.md`](https://gitee.com/aymwoo/openlearn-next/blob/main/AGENTS.md) 第 3 节（本地质量门禁）、第 4 节（人类授权合并）
