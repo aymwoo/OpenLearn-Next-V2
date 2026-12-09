@@ -65,6 +65,13 @@ export const CLASSROOM_EVENTS = {
    * 因此不会把留言内容塞进 WebSocket 帧。
    */
   DISCUSSION_CHANGED: 'lesson.discussion_changed',
+  /**
+   * 课堂活动运行实例有新提交（Issue IL1C2T）。
+   *
+   * 只带定位字段（lessonId / classId / runId / activityId），不带学生身份与
+   * 作答内容：大屏与教师端据此立即回拉只读聚合，避免把个体答案塞进 WebSocket 帧。
+   */
+  ACTIVITY_RUN_CHANGED: 'classroom.activity_run_changed',
 } as const;
 
 export type ClassroomEventType = (typeof CLASSROOM_EVENTS)[keyof typeof CLASSROOM_EVENTS];

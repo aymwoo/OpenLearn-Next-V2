@@ -29,7 +29,13 @@ import { EMPTY_STAGE_DATA, type StageDisplayData, type FeedHealth } from './useS
 import { stageLabel } from './stage-notices';
 import { ConnectionBadge } from './StageNoticeStack';
 import { useViewportFullscreen } from './useViewportFullscreen';
-import { StageAttendanceCard, StageCoursewareCard, StageExitTicketProgress, StageFeedCard } from './StageRealDataCards';
+import {
+  StageActivityRunCard,
+  StageAttendanceCard,
+  StageCoursewareCard,
+  StageExitTicketProgress,
+  StageFeedCard,
+} from './StageRealDataCards';
 
 export interface StageDisplayPanelProps {
   lessonId: string;
@@ -282,6 +288,9 @@ export function StageDisplayPanel({
             </div>
           )}
 
+          {/* 课堂活动运行聚合卡片（Issue IL1C2T）：学案问卷搬到讲台大屏 */}
+          {data.activeActivityRun && <StageActivityRunCard run={data.activeActivityRun} zh={lang === 'zh'} />}
+
           {/* 抢答器热点卡片 */}
           {data.activeBuzzer && (
             <div className="bg-slate-900/90 rounded-3xl border border-slate-800 p-8 shadow-xl flex flex-col items-center text-center justify-center">
@@ -338,6 +347,7 @@ export function StageDisplayPanel({
           {/* 无任何互动进行中：明确说明「在等什么」，而不是留一大片空白让投影看起来像坏了 */}
           {!data.activePoll &&
             !data.activeBuzzer &&
+            !data.activeActivityRun &&
             data.stage !== 'PRE_CLASS_READY' &&
             data.stage !== 'WRAP_UP_EXIT_TICKET' && (
               <div className="flex-1 min-h-[220px] bg-gradient-to-br from-slate-900 to-slate-800 rounded-3xl border border-slate-800 p-10 flex flex-col justify-center items-center text-center">
@@ -349,8 +359,8 @@ export function StageDisplayPanel({
                 </h3>
                 <p className="text-slate-400 text-base max-w-lg">
                   {lang === 'zh'
-                    ? '当前没有进行中的投票或抢答。教师发起互动后，这里会立刻展示实时结果；右侧的出勤、课件参与与课堂动态为实时数据。'
-                    : 'No poll or buzz-in is running. Real-time results will appear here; attendance and activity metrics are live on the right.'}
+                    ? '当前没有进行中的投票、抢答或课堂活动。教师发起互动后，这里会立刻展示实时结果；右侧的出勤、课件参与与课堂动态为实时数据。'
+                    : 'No poll, buzz-in or classroom activity is running. Real-time results will appear here; attendance and activity metrics are live on the right.'}
                 </p>
               </div>
             )}

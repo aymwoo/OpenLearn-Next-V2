@@ -7,8 +7,8 @@
  *  - 不用「典型值」「示例」填充 —— 投影给全班看，编造的数字会误导所有人。
  */
 import React from 'react';
-import { Users, UserCheck, Activity, MousePointerClick, FileCheck2, Radio } from 'lucide-react';
-import type { StageAttendance, StageCoursewareStats, StageFeedItem } from './useStageDisplayFeed';
+import { Users, UserCheck, Activity, MousePointerClick, FileCheck2, Radio, ClipboardList } from 'lucide-react';
+import type { StageActivityRun, StageAttendance, StageCoursewareStats, StageFeedItem } from './useStageDisplayFeed';
 
 /** 计数类：0 是有意义的真实值，只有「字段缺失」才显示 — */
 function count(value: number | undefined | null): string {
@@ -228,6 +228,105 @@ export function StageExitTicketProgress({
         {count(done)}
         {total > 0 ? ` / ${count(total)}` : ''}
       </span>
+    </div>
+  );
+}
+
+/**
+ * 课堂活动运行卡（Issue IL1C2T 阶段 1 · 学案 survey）。
+ *
+ * 只展示运行窗口内的匿名聚合：
+ * - 选择题 → 选项分布；
+ * - 文本题 → 仅「已作答 N 份」，原文需教师精选上屏（阶段 2），不在这里出现。
+ */
+export function StageActivityRunCard({ run, zh = true }: { run: StageActivityRun; zh?: boolean }) {
+  const total = run.participants;
+  const roster = run.totalStudents;
+
+  return (
+    <div
+      data-testid="stage-activity-run-card"
+      className="bg-slate-900/90 rounded-3xl border border-indigo-800/50 p-8 shadow-xl flex flex-col gap-6"
+    >
+      <div className="flex items-center justify-between border-b border-slate-800/80 pb-4">
+        <div className="flex items-center gap-3">
+          <span className="p-2.5 bg-indigo-500/10 text-indigo-300 rounded-xl border border-indigo-500/20">
+            <ClipboardList size={24} />
+          </span>
+          <div>
+            <span className="text-xs font-bold text-indigo-300 uppercase tracking-wide">
+              {run.expired
+                ? zh
+                  ? '课堂活动 · 已结束'
+                  : 'Classroom Activity · Ended'
+                : zh
+                  ? '课堂活动进行中'
+                  : 'Classroom Activity'}
+            </span>
+            <h3 className="text-xl font-bold text-white">{run.activityTitle || run.activityId}</h3>
+          </div>
+        </div>
+        <div className="text-right">
+          <span className="text-3xl font-black text-indigo-300 font-mono">{count(total)}</span>
+          <span className="text-xs text-slate-400 block">
+            {roster ? `${zh ? '人已作答 / 应到 ' : 'responded / roster '}${roster}` : zh ? '人已作答' : 'responded'}
+          </span>
+        </div>
+      </div>
+
+      {run.questions.length === 0 ? (
+        <p className="text-sm text-slate-400">{zh ? '该活动没有可展示的题目。' : 'No questions to display.'}</p>
+      ) : (
+        <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+          {run.questions.map((question, index) => (
+            <div
+              key={question.id}
+              className="p-5 bg-slate-800/50 rounded-2xl border border-slate-700/50 flex flex-col gap-3"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <span className="font-semibold text-slate-200 text-base leading-snug">
+                  {index + 1}. {question.title || question.id}
+                </span>
+                {question.type === 'text' ? (
+                  <span className="shrink-0 font-mono font-bold text-indigo-300">
+                    {count(question.answered)}
+                    <span className="text-[11px] text-slate-400 ml-1">{zh ? '份' : 'answers'}</span>
+                  </span>
+                ) : null}
+              </div>
+
+              {question.type === 'text' ? (
+                <p className="text-[11px] text-slate-400">
+                  {zh ? '文本题仅展示作答份数，内容需教师精选后上屏。' : 'Text answers are counted only.'}
+                </p>
+              ) : (
+                <div className="flex flex-col gap-2">
+                  {(question.options || []).map((option) => {
+                    const value = question.distribution?.[option] ?? 0;
+                    const share = total > 0 ? Math.round((value / total) * 100) : 0;
+                    return (
+                      <div key={option} className="flex flex-col gap-1">
+                        <div className="flex items-center justify-between text-xs text-slate-300">
+                          <span className="truncate">{option}</span>
+                          <span className="font-mono font-bold text-indigo-300 shrink-0">
+                            {share}% ({value})
+                          </span>
+                        </div>
+                        <div className="h-3 w-full bg-slate-700/40 rounded-full overflow-hidden">
+                          <div
+                            className="h-full bg-gradient-to-r from-indigo-500 to-blue-500 transition-all duration-500 rounded-full"
+                            style={{ width: `${share}%` }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

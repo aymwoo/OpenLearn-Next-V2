@@ -10,6 +10,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Features
+
+- **课堂活动运行层：把学案问卷搬上大屏课堂互动（Issue IL1C2T 阶段 1）**：教师此前只能在学案里异步布置问卷，大屏与课堂互动（投票/抢答/签到）是两套互不相通的体系。
+  - 新增 `POST /api/classroom/sessions/:lessonId/activity-runs` 与 `.../activity-runs/:runId/finish`：教师从 Cockpit 选择本课已发布的 `survey` 活动一键发起，运行实例复用 `activity_runs`（`activity_id = xuean:<id>`，`provider_id = classroom-interaction`），支持可选 30–3600 秒限时；同一课节只保留一个活跃运行，重复发起会结束旧实例。
+  - 学生端浮层监听 `classroom:activity_run_started` 与会话轮询的 `activeActivityRun`，在课堂内直接复用 `SurveyActivityCard` 作答；提交仍走既有 `POST /api/lesson-activities/:id/progress`，仅新增可选 `runId` 做运行窗口与班级归属校验（不带 `runId` 的异步学案路径行为不变）。
+  - 大屏展台新增活动聚合卡：按运行窗口（`last_activity_at >= started_at`）统计参与人数/完成数，选择题出选项分布，文本题只出作答份数；学生会话快照不下发聚合明细，`classroom.activity_run_changed` 事件只广播运行定位字段，不含学生身份与答案。
+  - Cockpit 新增「发起活动」入口与课堂工具开关 `activity_run`；结束后发布 `activity.completed`（source `classroom-interaction`），接入既有完成度观测。
+
 ### Fixes
 
 - **修复课件成绩浮层「两端数据对不上 / 教师端不分课节 / 看不到学生选项」三个口径问题（Issue IL1BKS）**：同一道演示题，教师端显示 `4 人已提交 · 均分 67.5`，学生端却是 `1 人已提交 · 均分 0.0 · 全班第 1/1 名`，且两端都只显示名次与分数，看不到每个学生选了哪个选项。

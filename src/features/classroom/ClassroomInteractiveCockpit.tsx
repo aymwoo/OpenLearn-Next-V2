@@ -23,6 +23,7 @@ import {
   BookOpen,
   ArrowDownToLine,
   X,
+  ClipboardList,
 } from 'lucide-react';
 import { ExtensionPointRenderer } from '../../plugin-host/extension-point-renderer';
 import { ClassroomSkillLauncher } from './ClassroomSkillLauncher';
@@ -34,6 +35,19 @@ import { ClassroomAttributionModal } from './ClassroomAttributionModal';
 import { ClassroomLeaderboardModal } from './ClassroomLeaderboardModal';
 import { getOptionalSocket } from '../../services/socket-service';
 import { useClassroomToolbarVisibility } from './classroomToolbarVisibility';
+
+/** 课堂活动运行实例在 Cockpit 的精简视图（Issue IL1C2T）。 */
+interface ActiveActivityRunSummary {
+  runId: string;
+  activityId: string;
+  activityTitle: string;
+  participants?: number;
+}
+
+interface ActivityRunStartResponse {
+  run?: ActiveActivityRunSummary | null;
+  error?: string;
+}
 
 export interface ClassroomInteractiveCockpitProps {
   lessonId: string | null;
@@ -158,6 +172,13 @@ export function ClassroomInteractiveCockpit({
   const [isLoadingPresets, setIsLoadingPresets] = useState(false);
   const [activePoll, setActivePoll] = useState<any>(null);
   const [activeBuzzer, setActiveBuzzer] = useState<any>(null);
+  /** 课堂活动运行实例（Issue IL1C2T）：教师发起后学生端弹出、大屏聚合展示。 */
+  const [activeActivityRun, setActiveActivityRun] = useState<ActiveActivityRunSummary | null>(null);
+  const [isActivityDialogOpen, setIsActivityDialogOpen] = useState(false);
+  const [activityOptions, setActivityOptions] = useState<Array<{ id: string; title: string }>>([]);
+  const [isLoadingActivityOptions, setIsLoadingActivityOptions] = useState(false);
+  const [activityDurationSeconds, setActivityDurationSeconds] = useState<number | null>(300);
+  const [activityRunBusy, setActivityRunBusy] = useState(false);
   const [pacingSignals, setPacingSignals] = useState({ TOO_FAST: 0, SLOW: 0, CONFUSED: 0, CLEAR: 0 });
   const [activeSegmentId, setActiveSegmentId] = useState<string | null>(null);
   const [segmentTitles, setSegmentTitles] = useState<Record<string, string>>({});
@@ -204,6 +225,7 @@ export function ClassroomInteractiveCockpit({
           }
           setActivePoll(json.activePoll || null);
           setActiveBuzzer(json.activeBuzzer || null);
+          setActiveActivityRun(json.activeActivityRun || null);
         }
 
         const stageRes = await fetch(`/api/classroom/stage/${lessonId}/data`);
@@ -308,6 +330,31 @@ export function ClassroomInteractiveCockpit({
       fetchPresetPolls();
     }
   }, [isPollDialogOpen, fetchPresetPolls]);
+
+  // 打开活动弹窗时拉取本课活动（Issue IL1C2T）
+  const fetchActivityOptions = useCallback(async () => {
+    if (!lessonId) return;
+    setIsLoadingActivityOptions(true);
+    try {
+      const res = await fetch(`/api/lessons/${lessonId}/activities`);
+      if (res.ok) {
+        const rows = (await res.json()) as Array<{ id: string; title: string; type?: string; visible?: number }>;
+        setActivityOptions(
+          (Array.isArray(rows) ? rows : [])
+            .filter((row) => row?.type === 'survey' && Number(row.visible ?? 1) === 1)
+            .map((row) => ({ id: row.id, title: row.title })),
+        );
+      }
+    } catch {
+      // 静默失败：弹窗内展示空态，不阻断上课
+    } finally {
+      setIsLoadingActivityOptions(false);
+    }
+  }, [lessonId]);
+
+  useEffect(() => {
+    if (isActivityDialogOpen) void fetchActivityOptions();
+  }, [isActivityDialogOpen, fetchActivityOptions]);
 
   if (!lessonId) return null;
 
@@ -487,6 +534,60 @@ export function ClassroomInteractiveCockpit({
     }
   };
 
+  // ── 课堂活动运行（Issue IL1C2T）：把已有学案活动搬上大屏 ────────────────
+  const handleStartActivityRun = async (activityId: string) => {
+    if (!lessonId || activityRunBusy) return;
+    setActivityRunBusy(true);
+    try {
+      const res = await fetch(`/api/classroom/sessions/${lessonId}/activity-runs`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ activityId, durationSeconds: activityDurationSeconds }),
+      });
+      const json = (await res.json().catch(() => ({}))) as ActivityRunStartResponse;
+      if (!res.ok) {
+        addToast(lang === 'zh' ? '发起失败' : 'Failed to start', json?.error || `HTTP ${res.status}`, 'error');
+        return;
+      }
+      setActiveActivityRun(json.run ?? null);
+      setIsActivityDialogOpen(false);
+      addToast(
+        lang === 'zh' ? '课堂活动已发起' : 'Activity Launched',
+        lang === 'zh' ? '学生端已弹出作答卡，大屏展台同步聚合' : 'Students can answer now; the stage updates live',
+        'success',
+      );
+    } catch (e: unknown) {
+      addToast('Error', e instanceof Error ? e.message : String(e), 'error');
+    } finally {
+      setActivityRunBusy(false);
+    }
+  };
+
+  const handleFinishActivityRun = async () => {
+    if (!lessonId || !activeActivityRun || activityRunBusy) return;
+    setActivityRunBusy(true);
+    try {
+      const res = await fetch(`/api/classroom/sessions/${lessonId}/activity-runs/${activeActivityRun.runId}/finish`, {
+        method: 'POST',
+      });
+      if (!res.ok) {
+        const json = (await res.json().catch(() => ({}))) as { error?: string };
+        addToast(lang === 'zh' ? '结束失败' : 'Failed to finish', json?.error || `HTTP ${res.status}`, 'error');
+        return;
+      }
+      setActiveActivityRun(null);
+      addToast(
+        lang === 'zh' ? '活动已结束' : 'Activity Ended',
+        lang === 'zh' ? '已汇总本次课堂作答' : 'Results aggregated',
+        'info',
+      );
+    } catch (e: unknown) {
+      addToast('Error', e instanceof Error ? e.message : String(e), 'error');
+    } finally {
+      setActivityRunBusy(false);
+    }
+  };
+
   // 发起毫秒抢答
   const handleStartBuzzer = async () => {
     try {
@@ -620,6 +721,37 @@ export function ClassroomInteractiveCockpit({
                 >
                   <Sparkles size={13} className="text-amber-700 dark:text-amber-400" />
                   <span>{lang === 'zh' ? '极速投票' : 'Quick Poll'}</span>
+                </button>
+              ))}
+
+            {/* 课堂活动运行：把学案问卷/活动一键搬上讲台大屏（Issue IL1C2T） */}
+            {isEnabled('activity_run') &&
+              (activeActivityRun ? (
+                compact ? null : (
+                  <button
+                    onClick={handleFinishActivityRun}
+                    disabled={activityRunBusy}
+                    className="px-3 py-1.5 bg-indigo-700 text-white font-bold rounded-lg hover:bg-indigo-800 transition-colors flex items-center gap-1.5 shadow-3xs cursor-pointer disabled:opacity-60"
+                    title={lang === 'zh' ? '结束当前课堂活动' : 'Finish the running activity'}
+                  >
+                    <ClipboardList size={13} />
+                    <span>
+                      {lang === 'zh'
+                        ? `结束活动 (${activeActivityRun.participants || 0}人)`
+                        : `Finish Activity (${activeActivityRun.participants || 0})`}
+                    </span>
+                  </button>
+                )
+              ) : (
+                <button
+                  onClick={() => setIsActivityDialogOpen(true)}
+                  className="px-3 py-1.5 bg-surface-secondary hover:bg-surface border border-border/80 text-foreground font-semibold rounded-lg transition-colors flex items-center gap-1.5 shadow-3xs cursor-pointer"
+                  title={
+                    lang === 'zh' ? '从本课学案中选择活动，搬上大屏实时聚合' : 'Launch a lesson activity on the stage'
+                  }
+                >
+                  <ClipboardList size={13} className="text-indigo-600 dark:text-indigo-400" />
+                  <span>{lang === 'zh' ? '发起活动' : 'Lesson Activity'}</span>
                 </button>
               ))}
 
@@ -872,6 +1004,83 @@ export function ClassroomInteractiveCockpit({
             setIsAttributionModalOpen(true);
           }}
         />
+
+        {/* 课堂活动发起对话框（Issue IL1C2T）：只列本课已发布的 survey 活动 */}
+        {isActivityDialogOpen && (
+          <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+            <div
+              data-testid="classroom-activity-run-dialog"
+              className="bg-surface rounded-2xl border border-border p-6 w-full max-w-lg shadow-xl flex flex-col gap-4 max-h-[85vh] overflow-y-auto"
+            >
+              <div className="flex items-center justify-between">
+                <h3 className="font-bold text-base text-foreground flex items-center gap-2">
+                  <ClipboardList size={18} className="text-indigo-600 dark:text-indigo-400" />
+                  <span>{lang === 'zh' ? '发起课堂活动' : 'Launch Classroom Activity'}</span>
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setIsActivityDialogOpen(false)}
+                  className="p-1.5 rounded-lg hover:bg-surface-secondary text-muted hover:text-foreground transition-colors cursor-pointer"
+                  aria-label={lang === 'zh' ? '关闭' : 'Close'}
+                >
+                  <X size={16} />
+                </button>
+              </div>
+
+              <p className="text-xs text-muted leading-relaxed">
+                {lang === 'zh'
+                  ? '从本课学案中选择一份问卷（调查）。学生端会即时弹出作答卡，大屏展台按本次运行实时聚合；文本题只统计份数，不展示原文。'
+                  : 'Pick a survey from this lesson. Students answer in-class; the stage aggregates live. Text answers are counted only.'}
+              </p>
+
+              <div className="flex flex-col gap-1.5">
+                <label className="font-semibold text-muted text-xs" htmlFor="activity-run-duration">
+                  {lang === 'zh' ? '作答时限' : 'Time limit'}
+                </label>
+                <select
+                  id="activity-run-duration"
+                  value={activityDurationSeconds ?? ''}
+                  onChange={(e) => setActivityDurationSeconds(e.target.value === '' ? null : Number(e.target.value))}
+                  className="w-full px-3 py-2 bg-surface-secondary border border-border rounded-lg text-foreground text-sm cursor-pointer"
+                >
+                  <option value="">{lang === 'zh' ? '不限时（手动结束）' : 'No limit (finish manually)'}</option>
+                  <option value={120}>{lang === 'zh' ? '2 分钟' : '2 minutes'}</option>
+                  <option value={300}>{lang === 'zh' ? '5 分钟' : '5 minutes'}</option>
+                  <option value={600}>{lang === 'zh' ? '10 分钟' : '10 minutes'}</option>
+                </select>
+              </div>
+
+              <div className="flex flex-col gap-2">
+                {isLoadingActivityOptions ? (
+                  <div className="text-xs text-muted text-center py-4">
+                    {lang === 'zh' ? '正在读取本课活动…' : 'Loading activities…'}
+                  </div>
+                ) : activityOptions.length === 0 ? (
+                  <div className="text-xs text-muted text-center py-4">
+                    {lang === 'zh'
+                      ? '本课还没有已发布的问卷活动，请先在学案编辑器中添加「调查」活动。'
+                      : 'No published survey activities in this lesson yet.'}
+                  </div>
+                ) : (
+                  activityOptions.map((activity) => (
+                    <button
+                      key={activity.id}
+                      type="button"
+                      disabled={activityRunBusy}
+                      onClick={() => void handleStartActivityRun(activity.id)}
+                      className="w-full text-left px-3 py-2.5 rounded-lg border border-border/70 bg-surface-secondary/50 hover:bg-primary-theme/10 hover:border-primary-theme transition-colors cursor-pointer disabled:opacity-60"
+                    >
+                      <div className="text-sm font-semibold text-foreground truncate">{activity.title}</div>
+                      <div className="text-[11px] text-muted mt-0.5">
+                        {lang === 'zh' ? '点击立即发起并同步大屏' : 'Click to launch and sync the stage'}
+                      </div>
+                    </button>
+                  ))
+                )}
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* 极速出题配置对话框（含预设题库 + 灵活编辑器） */}
         {isPollDialogOpen && (

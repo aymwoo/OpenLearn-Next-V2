@@ -81,3 +81,36 @@ providers 已实现统一生命周期 `ActivityLifecycle`；其余体系按需�
 - 事件：完成事实经 `packages/core/events/` 的 `publishActivityCompleted()` 统一出口发出，
   详见 [CommandBus & EventBus](command-event-bus.md)。
 - 目录：`IExtensionCatalog`（只读）聚合 slot、活动定义、hooks 与弃用元数据。
+
+## 6. 课堂活动运行桥接（Issue IL1C2T · 阶段 1）
+
+学案活动是课节内异步、自定进度的；大屏互动是教师即时发起、秒级广播的。二者原先没有
+运行态桥接。阶段 1 只为 `survey` 打通一条最小链路，**不新建统一作答表**：
+
+```
+教师 Cockpit ──POST /api/classroom/sessions/:lessonId/activity-runs──> ActivityRunService
+                                                                        │ 写 activity_runs
+学生浮层 <── classroom:activity_run_started ── emitClassroomEvent ──────┘
+   │ POST /api/lesson-activities/:id/progress（附 runId，仍写 activity_progress）
+   └──> activity.completed? 否 —— 只发 classroom.activity_run_changed（不带学生身份）
+大屏 <── GET /api/classroom/stage/:lessonId/data（activeActivityRun 聚合）+ socket 事件回拉
+```
+
+口径与约束：
+
+- **运行实例**：`ActivityRunService.startForActivity()` 复用 `activity_runs`，`activity_id` 为
+  `xuean:<lessonActivityId>`，`provider_id` 记 `classroom-interaction`；不调用 provider registry。
+  同一课节只保留一次运行，重复发起会先结束旧实例（事件 `activity.completed` 的 raw 标注
+  `reason: superseded`）。
+- **限时**：`payload_json.durationSeconds`（30–3600 秒，可为空 = 手动结束）。过期在服务端
+  读取与提交校验时判定，不引入后台定时器。
+- **提交校验**：只有显式带 `runId` 的提交才校验运行窗口；不带 `runId` 的异步学案路径行为不变。
+  运行中 → 校验活动归属、班级成员与是否过期；结束后提交返回 409。
+- **聚合**：只统计 `last_activity_at >= run.started_at` 的提交（运行前的历史提交不计入）。
+  选择题输出选项分布，文本题只输出作答份数 —— 原文需教师精选上屏（阶段 2），不进入大屏。
+- **脱敏**：学生会话快照只含运行定位信息（`runId` / `activityId` / 标题 / 截止时间），
+  聚合明细仅教师端与大屏公开接口返回；`classroom.activity_run_changed` 事件不带学生身份与答案。
+- **接口**：`POST /api/classroom/sessions/:lessonId/activity-runs`、
+  `POST /api/classroom/sessions/:lessonId/activity-runs/:runId/finish`；大屏与教师端通过
+  `activeActivityRun` 字段读取聚合视图。阶段 2 起再把发起/参与/聚合协议抽成统一互动协议并
+  向插件槽位开放。

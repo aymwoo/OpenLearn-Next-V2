@@ -43,11 +43,37 @@ export interface StageCoursewareStats {
   avgCompletion: number;
 }
 
+export interface StageSurveyQuestionAggregate {
+  id: string;
+  title: string;
+  type: 'single' | 'multiple' | 'text';
+  options: string[];
+  distribution?: Record<string, number>;
+  answered?: number;
+}
+
+/** 课堂活动运行实例的聚合视图（Issue IL1C2T）。 */
+export interface StageActivityRun {
+  runId: string;
+  activityId: string;
+  activityTitle: string;
+  activityType: string;
+  startedAt: number;
+  endsAt: number | null;
+  expired: boolean;
+  active: boolean;
+  participants: number;
+  completed: number;
+  totalStudents: number | null;
+  questions: StageSurveyQuestionAggregate[];
+}
+
 export interface StageDisplayData {
   stage: string;
   checkinCode: string | null;
   activePoll: any;
   activeBuzzer: any;
+  activeActivityRun?: StageActivityRun | null;
   pacing: { TOO_FAST: number; CONFUSED: number; CLEAR: number };
   classId?: string | null;
   sessionId?: string | null;
@@ -109,6 +135,10 @@ const LIVE_EVENTS = [
   // Issue #245：学生扫码签到即时刷新「实到」——此前该事件零消费，
   // 出勤展示只能等低频对账轮询
   'classroom:checkin_submitted',
+  // Issue IL1C2T：课堂活动运行实例开始 / 有新提交 / 结束
+  'classroom:activity_run_started',
+  'classroom:activity_run_updated',
+  'classroom:activity_run_finished',
 ] as const;
 
 /** 对账轮询间隔：Socket 漏事件时的兜底，同时让倒计时/时钟类数据不会长时间不更新 */

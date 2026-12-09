@@ -51,6 +51,7 @@ import {
 import { publishActivityCompleted } from '../../packages/core/events/activity-events.js';
 import { CLASSROOM_EVENTS, publishClassroomEventDetached } from '../classroom-events.js';
 import { loadLessonClassId } from '../services/classroom-class-lock.js';
+import { validateRunSubmission } from '../services/classroom-activity-runs.js';
 import {
   EMPTY_OPEN_STATE,
   effectiveOpenState,
@@ -1380,6 +1381,27 @@ export function registerLessonActivitiesRoutes(ctx: ServerContext) {
         return res.status(400).json({ success: false, error: 'studentId required' });
       }
 
+      // 课堂活动运行窗口校验（Issue IL1C2T）：显式带 runId 的提交必须落在
+      // 进行中的运行实例内；不带 runId 的异步学案路径行为完全不变。
+      let runId: string | null = null;
+      const rawRunId: unknown = req.body?.runId;
+      if (rawRunId != null) {
+        if (typeof rawRunId !== 'string' || !rawRunId.trim()) {
+          return res.status(400).json({ success: false, error: 'runId must be a non-empty string' });
+        }
+        const trimmedRunId = rawRunId.trim();
+        runId = trimmedRunId;
+        const runValidation = validateRunSubmission(db, {
+          runId: trimmedRunId,
+          activityId,
+          studentId: finalStudentId,
+          enforceMembership: !privileged,
+        });
+        if (!runValidation.ok) {
+          return res.status(runValidation.status).json({ success: false, error: runValidation.error });
+        }
+      }
+
       // 状态白名单按角色收窄：学生只能推进到「已提交」，`graded` 只能由
       // 教师批阅端点写入，否则教师进度面板的完成数会被学生自报虚抬。
       const allowedStatuses = privileged ? VALID_PROGRESS_STATUS : STUDENT_PROGRESS_STATUS;
@@ -1481,6 +1503,21 @@ export function registerLessonActivitiesRoutes(ctx: ServerContext) {
         occurredAt: ts,
         revision: progressRevision,
       });
+      if (runId) {
+        // 只广播「这个运行有新提交」，不带学生身份与作答内容：
+        // 大屏与教师端据此立即回拉聚合，而非等下一次轮询。
+        publishClassroomEventDetached(
+          CLASSROOM_EVENTS.ACTIVITY_RUN_CHANGED,
+          {
+            lessonId: activity.lesson_id,
+            classId: loadLessonClassId(readDb, activity.lesson_id),
+            runId,
+            activityId: `xuean:${activityId}`,
+            occurredAt: ts,
+          },
+          { source: 'server.lesson-activity', correlationId: activity.lesson_id },
+        );
+      }
       res.json(row);
     } catch (err: unknown) {
       sendSafeError(res, err);

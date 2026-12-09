@@ -13,6 +13,7 @@ import {
   Play,
 } from 'lucide-react';
 import { StudentCountdownBanner } from './StudentCountdownBanner';
+import { SurveyActivityCard } from './xuean/activities/SurveyActivityCard';
 import { ExtensionPointRenderer } from '../../plugin-host/extension-point-renderer';
 import { AdaptiveExitTicketModal } from '../classroom/exit-ticket/AdaptiveExitTicketModal';
 import { getOptionalSocket } from '../../services/socket-service';
@@ -23,6 +24,27 @@ import {
 } from '../../services/classroom-sync-channel';
 import { assessmentApi, type StudentAttemptPayload, type StudentResultPayload } from '../assessment/api';
 import { AssessmentRunner, ResultView } from '../assessment/student/StudentAssessmentsView';
+
+/** 课堂活动运行实例的学生视角定位信息（Issue IL1C2T）。 */
+interface ActiveActivityRunState {
+  runId: string;
+  activityId: string;
+  activityTitle: string;
+  endsAt?: number | null;
+  expired?: boolean;
+  participants?: number;
+}
+
+interface RunActivityPayload {
+  id: string;
+  title: string;
+  config_json?: string | null;
+}
+
+interface RunProgressPayload {
+  status: string;
+  submission_json?: string | null;
+}
 
 export interface StudentInteractiveOverlayProps {
   lessonId: string | null;
@@ -52,6 +74,10 @@ export function StudentInteractiveOverlay({
   const [activePoll, setActivePoll] = useState<any>(null);
   const [activeBuzzer, setActiveBuzzer] = useState<any>(null);
   const [stage, setStage] = useState<string>('IN_CLASS_TEACHING');
+  /** 课堂活动运行实例（Issue IL1C2T）：教师从 Cockpit 发起后学生端即时弹出作答卡。 */
+  const [activeActivityRun, setActiveActivityRun] = useState<ActiveActivityRunState | null>(null);
+  const [runActivity, setRunActivity] = useState<RunActivityPayload | null>(null);
+  const [runProgress, setRunProgress] = useState<RunProgressPayload | null>(null);
 
   // 教学环节与分环节节奏晴雨表状态
   const [activeSegmentId, setActiveSegmentId] = useState<string | null>(null);
@@ -124,6 +150,7 @@ export function StudentInteractiveOverlay({
    */
   const activePollRef = useRef<any>(null);
   const activeBuzzerRef = useRef<any>(null);
+  const activeRunRef = useRef<ActiveActivityRunState | null>(null);
   const exitTicketSubmittedRef = useRef(false);
   const lastPacingClickRef = useRef<number>(0);
 
@@ -132,6 +159,23 @@ export function StudentInteractiveOverlay({
     if (!lessonId) return;
 
     let mounted = true;
+    const loadRunActivity = async (activityId: string) => {
+      const localId = activityId.startsWith('xuean:') ? activityId.slice('xuean:'.length) : activityId;
+      try {
+        const res = await fetch(`/api/lessons/${encodeURIComponent(lessonId!)}/xuean`);
+        if (!res.ok || !mounted) return;
+        const json = (await res.json()) as {
+          activities?: RunActivityPayload[];
+          progressByActivity?: Record<string, RunProgressPayload>;
+        };
+        const activity = (json.activities || []).find((item) => item?.id === localId) ?? null;
+        if (!mounted) return;
+        setRunActivity(activity);
+        setRunProgress(activity ? (json.progressByActivity?.[localId] ?? null) : null);
+      } catch {
+        // 静默失败：下一轮轮询会重试
+      }
+    };
     const pollClassroomState = async () => {
       // 本次请求的序号（响应到达时据此判断快照是否诞生于抢答之前）
       const mySeq = ++pollSeqRef.current;
@@ -225,6 +269,27 @@ export function StudentInteractiveOverlay({
               setBuzzStatus('IDLE');
               buzzOutcomeRef.current = null;
             }
+          }
+
+          // 同步课堂活动运行实例（Issue IL1C2T）。
+          // 只在 runId 或过期状态真正变化时写 state，避免 2.5s 轮询造成无意义重渲染。
+          const run = json.activeActivityRun ?? null;
+          const prevRun = activeRunRef.current;
+          if (run) {
+            const isNewRun = !prevRun || prevRun.runId !== run.runId;
+            if (isNewRun) {
+              activeRunRef.current = run;
+              setActiveActivityRun(run);
+              void loadRunActivity(run.activityId);
+            } else if (Boolean(prevRun.expired) !== Boolean(run.expired)) {
+              activeRunRef.current = run;
+              setActiveActivityRun(run);
+            }
+          } else if (prevRun) {
+            activeRunRef.current = null;
+            setActiveActivityRun(null);
+            setRunActivity(null);
+            setRunProgress(null);
           }
         }
       } catch (e) {
@@ -708,6 +773,51 @@ export function StudentInteractiveOverlay({
           </button>
         </div>
       </aside>
+
+      {/* 课堂活动运行卡（Issue IL1C2T）：教师发起的学案问卷，限时内即时作答。
+          提交仍走既有 /api/lesson-activities/:id/progress（附 runId），不新建作答通道。 */}
+      {activeActivityRun && (
+        <div
+          data-testid="student-activity-run-card"
+          className="fixed bottom-20 left-1/2 -translate-x-1/2 z-50 w-[min(28rem,calc(100vw-2rem))] bg-surface rounded-2xl border border-indigo-500/40 p-5 shadow-2xl flex flex-col gap-3 animate-slide-up"
+        >
+          <div className="flex items-center justify-between border-b border-border/60 pb-2">
+            <span className="text-xs font-extrabold text-indigo-600 dark:text-indigo-300 flex items-center gap-1.5">
+              <ClipboardList size={14} />
+              {lang === 'zh' ? '课堂活动进行中' : 'Classroom Activity'}
+            </span>
+            <span className="text-[11px] font-bold text-muted flex items-center gap-1">
+              <Clock size={12} />
+              {activeActivityRun.expired
+                ? lang === 'zh'
+                  ? '已结束'
+                  : 'Ended'
+                : typeof activeActivityRun.endsAt === 'number'
+                  ? `${lang === 'zh' ? '截至' : 'Until'} ${new Date(activeActivityRun.endsAt).toLocaleTimeString([], {
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })}`
+                  : lang === 'zh'
+                    ? '不限时'
+                    : 'No limit'}
+            </span>
+          </div>
+          <p className="font-bold text-sm text-foreground">{activeActivityRun.activityTitle}</p>
+          {runActivity ? (
+            <div className="max-h-[45vh] overflow-y-auto pr-1">
+              <SurveyActivityCard
+                activity={runActivity}
+                progress={runProgress ?? undefined}
+                lang={lang}
+                runId={activeActivityRun.runId}
+                readOnly={Boolean(activeActivityRun.expired)}
+              />
+            </div>
+          ) : (
+            <p className="text-xs text-muted">{lang === 'zh' ? '正在加载活动内容…' : 'Loading activity content…'}</p>
+          )}
+        </div>
+      )}
 
       {/* 极速单选作答弹窗 */}
       {activePoll && activePoll.status === 'ACTIVE' && (

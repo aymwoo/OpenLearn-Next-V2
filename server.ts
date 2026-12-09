@@ -498,7 +498,7 @@ async function startServer() {
   // 落库 classroom_feed 并向课节房间广播 classroom:feed。
   const classroomFeedService = new ClassroomFeedService(kernelContainer.db, io);
   attachClassroomFeedService(classroomFeedService, kernelContainer.eventBus);
-  registerClassroomRoutes(ctx, classroomRuntimeService, classroomFeedService);
+  registerClassroomRoutes(ctx, classroomRuntimeService, classroomFeedService, activityRunService);
   registerClassroomExtrasRoutes(ctx.app);
   registerClassroomPeerReviewRoutes(ctx.app);
 
