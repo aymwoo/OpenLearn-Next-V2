@@ -29,6 +29,22 @@ function isStudentLiveTab(): boolean {
   );
 }
 
+/**
+ * 大屏展台是「只读展示窗」（Issue IL1BFS）：它只是为了投射到副屏/投影，
+ * 不承载授课操作，因此**绝不能**把本地环节指针写回全班。
+ *
+ * 此前它同样跑 `useClassroomSocket`，教师身份 + 本地默认指针会在挂载时
+ * 广播 `teacher-broadcast-segment`，把全班指针改成自己的默认环节；服务端
+ * 原样回播后又触发下一次广播，形成「广播→回播→再广播」的回声风暴。
+ */
+function isStageDisplayWindow(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    (new URLSearchParams(window.location.search).get('mode') === 'stage_display' ||
+      window.location.hash.includes('stage_display'))
+  );
+}
+
 export interface UseClassroomSocketOptions {
   session: any;
   host: any;
@@ -115,6 +131,16 @@ export function useClassroomSocket(options: UseClassroomSocketOptions) {
   const addToastRef = useRef(addToast);
   const selectedLessonRef = useRef(selectedLesson);
   const activeSegmentIdRef = useRef(activeSegmentId);
+  /**
+   * Issue IL1BFS：区分「教师本地切换环节」与「服务端回播的指针」。
+   * 只有前者才允许再广播；把回播当成本地变化再广播，会与服务端形成
+   * 广播 → 回播 → 再广播 的无限回声（学生端因此整页闪动、请求暴涨）。
+   */
+  const serverAppliedSegmentRef = useRef<string | null>(null);
+  /** 上一次参与广播判定的环节指针：首次对齐（null → 第一个环节）不算教师操作。 */
+  const lastBroadcastPointerRef = useRef<string | null>(null);
+  /** 展示窗（大屏展台 / 学生演示 Tab）不写回课堂状态。 */
+  const readonlyClassroomShellRef = useRef(isStageDisplayWindow() || isStudentLiveTab());
   const selectedAssignmentRef = useRef<any>(null);
   const studentViewStatusRef = useRef(studentViewStatus);
   // 抽人事件去重：key = `${studentId}:${pickedTime}` → 首次收到的时间戳。
@@ -271,6 +297,7 @@ export function useClassroomSocket(options: UseClassroomSocketOptions) {
 
     socket.on('student-active-segment-changed', (data: any) => {
       const { activeSegmentId } = data;
+      if (typeof activeSegmentId === 'string') serverAppliedSegmentRef.current = activeSegmentId;
       setActiveSegmentId(activeSegmentId);
     });
 
@@ -282,6 +309,7 @@ export function useClassroomSocket(options: UseClassroomSocketOptions) {
       if (!lessonId) return;
       const targetSegmentId = typeof data?.activeSegmentId === 'string' ? data.activeSegmentId : null;
       if (targetSegmentId && targetSegmentId !== activeSegmentIdRef.current) {
+        serverAppliedSegmentRef.current = targetSegmentId;
         setActiveSegmentId(targetSegmentId);
       }
       if (typeof data?.activeActivityId === 'string' && data.activeActivityId) {
@@ -910,7 +938,14 @@ export function useClassroomSocket(options: UseClassroomSocketOptions) {
       whiteboardViewStore.getState().setRemoteFillElementId(null);
       // 教师端重连（或首次连上）时把本地当前环节重新广播一次：期间服务端可能
       // 保留着旧会话 / 上次演示的指针，学生会一直停在「请跟随课堂当前环节」。
-      if (activeRoleRef.current === 'teacher' && selectedLessonRef.current && activeSegmentIdRef.current) {
+      // Issue IL1BFS：展示窗（大屏展台 / 学生演示 Tab）没有授课权，不得回写全班指针。
+      if (
+        !readonlyClassroomShellRef.current &&
+        activeRoleRef.current === 'teacher' &&
+        selectedLessonRef.current &&
+        activeSegmentIdRef.current
+      ) {
+        lastBroadcastPointerRef.current = activeSegmentIdRef.current;
         socket.emit('teacher-broadcast-segment', {
           lessonId: selectedLessonRef.current,
           activeSegmentId: activeSegmentIdRef.current,
@@ -1034,13 +1069,31 @@ export function useClassroomSocket(options: UseClassroomSocketOptions) {
   }, [studentViewStatus, selectedLesson, activeRole, activeStudentId]);
 
   // Teacher broadcasts active segment
+  //
+  // Issue IL1BFS：只有**教师本地发起的切换**才允许广播。三条必须同时成立：
+  //   1. 不是展示窗（大屏展台 / 学生演示 Tab）——它们没有授课权；
+  //   2. 不是「首次对齐」（null → 第一个环节，来自 timeline / 会话恢复）；
+  //   3. 不是服务端回播造成的本地变化（否则 广播→回播→再广播 形成回声风暴）。
+  // 教师重连时的自动重播由 connect 分支单独负责（带 reconnect 标记，服务端只认主讲教师）。
   useEffect(() => {
-    if (activeRole === 'teacher' && selectedLesson && activeSegmentId && socketRef.current) {
-      socketRef.current.emit('teacher-broadcast-segment', {
-        lessonId: selectedLesson,
-        activeSegmentId,
-      });
+    if (readonlyClassroomShellRef.current) return;
+    if (activeRole !== 'teacher') {
+      lastBroadcastPointerRef.current = null;
+      return;
     }
+    if (!selectedLesson || !activeSegmentId) {
+      lastBroadcastPointerRef.current = activeSegmentId ?? null;
+      return;
+    }
+    const previous = lastBroadcastPointerRef.current;
+    lastBroadcastPointerRef.current = activeSegmentId;
+    if (previous == null || previous === activeSegmentId) return;
+    if (serverAppliedSegmentRef.current === activeSegmentId) return;
+    if (!socketRef.current) return;
+    socketRef.current.emit('teacher-broadcast-segment', {
+      lessonId: selectedLesson,
+      activeSegmentId,
+    });
   }, [activeSegmentId, selectedLesson, activeRole]);
 
   return {

@@ -377,6 +377,15 @@ export function StudentLessonView(props: StudentLessonViewProps) {
   }, [effectiveClassId, selectedLesson, activeStudentId]);
 
   // 迟到进入的学生收不到当时的广播。轮询课堂会话，把本地指针对齐到全班当前环节。
+  //
+  // Issue IL1BFS：轮询**不能**以 activeSegmentId 为依赖 —— 每次指针变化都会销毁重建定时器
+  // 并立刻补一次 pull；一旦服务端与会话指针短暂不一致，就变成「改指针 → 立即再拉 →
+  // 又改回来」的紧循环（学生端整页闪动、请求暴涨）。改用 ref 比对，保持 2.5s 稳定节拍。
+  const activeSegmentIdRef = useRef(activeSegmentId);
+  useEffect(() => {
+    activeSegmentIdRef.current = activeSegmentId;
+  }, [activeSegmentId]);
+
   useEffect(() => {
     if (!selectedLesson || typeof fetch !== 'function') return;
     let cancelled = false;
@@ -394,7 +403,8 @@ export function StudentLessonView(props: StudentLessonViewProps) {
         }
         const stage = json?.session?.stage;
         if (typeof stage === 'string' && stage) setSessionStage(stage);
-        if (typeof id === 'string' && id && id !== activeSegmentId) {
+        if (typeof id === 'string' && id && id !== activeSegmentIdRef.current) {
+          activeSegmentIdRef.current = id;
           setActiveSegmentId(id);
         }
       } catch {
@@ -409,7 +419,7 @@ export function StudentLessonView(props: StudentLessonViewProps) {
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [selectedLesson, activeSegmentId, setActiveSegmentId]);
+  }, [selectedLesson, setActiveSegmentId]);
 
   const segmentForWorkspace = activeSegment
     ? {

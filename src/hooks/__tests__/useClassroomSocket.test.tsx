@@ -780,3 +780,95 @@ describe('useClassroomSocket — 学生演示状态', () => {
     expect(dispatch).toHaveBeenCalledWith(expect.objectContaining({ type: 'openlearn:segment-gate-changed' }));
   });
 });
+
+/**
+ * Issue IL1BFS：教师身份打开「大屏展台」曾把本地默认环节回广播给全班，
+ * 服务端原样回播后又触发下一次广播，形成回声风暴，学生端整页闪动。
+ */
+describe('useClassroomSocket — 环节广播不回写展示窗（IL1BFS）', () => {
+  const TEACHER_SESSION = { role: 'teacher', userId: 't1' } as never;
+  const originalUrl = window.location.href;
+
+  beforeEach(() => {
+    socketHandlers.clear();
+    fakeSocket.emit.mockClear();
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => [] }));
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    fakeSocket.emit.mockClear();
+    window.history.replaceState({}, '', originalUrl);
+  });
+
+  const renderTeacher = (initial: Partial<UseClassroomSocketOptions>) => {
+    const options = makeOptions({
+      activeRole: 'teacher',
+      session: TEACHER_SESSION,
+      selectedLesson: 'l1',
+      activeSegmentId: 'seg-1',
+      ...initial,
+    });
+    return renderHook((props: { options: UseClassroomSocketOptions }) => useClassroomSocket(props.options), {
+      initialProps: { options },
+    });
+  };
+
+  it('首次对齐（挂载时本地默认环节）不回广播', () => {
+    renderTeacher({});
+    expect(fakeSocket.emit).not.toHaveBeenCalledWith('teacher-broadcast-segment', expect.anything());
+  });
+
+  it('教师本地切换环节仍然广播', () => {
+    const { rerender } = renderTeacher({});
+    rerender({
+      options: makeOptions({
+        activeRole: 'teacher',
+        session: TEACHER_SESSION,
+        selectedLesson: 'l1',
+        activeSegmentId: 'seg-2',
+      }),
+    });
+    expect(fakeSocket.emit).toHaveBeenCalledWith('teacher-broadcast-segment', {
+      lessonId: 'l1',
+      activeSegmentId: 'seg-2',
+    });
+  });
+
+  it('服务端回播造成的本地指针变化不再回广播（避免回声风暴）', () => {
+    const { rerender } = renderTeacher({});
+    expect(fakeSocket.emit).not.toHaveBeenCalledWith('teacher-broadcast-segment', expect.anything());
+
+    trigger('student-active-segment-changed', { activeSegmentId: 'seg-2' });
+    rerender({
+      options: makeOptions({
+        activeRole: 'teacher',
+        session: TEACHER_SESSION,
+        selectedLesson: 'l1',
+        activeSegmentId: 'seg-2',
+      }),
+    });
+
+    expect(fakeSocket.emit).not.toHaveBeenCalledWith('teacher-broadcast-segment', expect.anything());
+  });
+
+  it('大屏展台窗口不写回全班指针，也不在连上时重播', () => {
+    window.history.replaceState({}, '', '/?mode=stage_display&lessonId=l1#/stage_display');
+    const { rerender } = renderTeacher({});
+    fakeSocket.emit.mockClear();
+
+    rerender({
+      options: makeOptions({
+        activeRole: 'teacher',
+        session: TEACHER_SESSION,
+        selectedLesson: 'l1',
+        activeSegmentId: 'seg-2',
+      }),
+    });
+    trigger('connect');
+
+    expect(fakeSocket.emit).not.toHaveBeenCalledWith('teacher-broadcast-segment', expect.anything());
+  });
+});

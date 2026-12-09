@@ -35,6 +35,12 @@ describe('Raffle & Vote Plugin Integration Test', () => {
     kernel = new Kernel({ pluginsDir });
     await kernel.ready;
 
+    // classroom-activities 现为系统内置插件（kernel 启动即激活），它合法占用全局
+    // 命令 vote.create / vote.cast / vote.export / raffle.draw。本用例验证的是独立
+    // raffle-vote 插件自身的投票/抽奖逻辑，故先停用该内置插件，隔离命令命名空间，
+    // 避免两个插件对同名全局命令重复注册（CommandBus 会抛 already registered）。
+    await kernel.pluginHost.deactivatePlugin('@openlearn/plugin-classroom-activities').catch(() => {});
+
     const pluginId = '@openlearn/plugin-raffle-vote';
     const RaffleVotePlugin = {
       manifest: {

@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { contentEqual } from '../../utils/contentEqual';
 import { frontendEventBus } from '../../services/event-bus.js';
 
 export interface SegmentGateProgressView {
@@ -57,12 +58,29 @@ function lockedFallback(segmentId: string | null, reason: string): SegmentAccess
  */
 export function useSegmentAccess(lessonId: string | null, targetSegmentId: string | null): SegmentAccessState {
   const [state, setState] = useState<SegmentAccessState>(IDLE);
+  // Issue IL1BFS：门禁广播 / 5s 重试 / 提交后回刷可能在同一时刻叠加。
+  // 并发请求既浪费课堂带宽，又会让先发后到的响应用旧判定覆盖新判定。
+  const inflightKeyRef = useRef<string | null>(null);
+  const pendingKeyRef = useRef<string | null>(null);
+  const requestSeqRef = useRef(0);
+
+  const apply = useCallback((next: SegmentAccessState) => {
+    // 判定结果没变化就保留原对象，避免整页（含学案 iframe）跟着重渲染。
+    setState((prev) => (contentEqual(prev, next) ? prev : next));
+  }, []);
 
   const refresh = useCallback(async () => {
     if (!lessonId || !targetSegmentId) {
-      setState(IDLE);
+      apply(IDLE);
       return;
     }
+    const key = `${lessonId}::${targetSegmentId}`;
+    if (inflightKeyRef.current === key) {
+      pendingKeyRef.current = key;
+      return;
+    }
+    inflightKeyRef.current = key;
+    const seq = ++requestSeqRef.current;
     setState((prev) =>
       prev.segmentId === targetSegmentId && (prev.status === 'open' || prev.status === 'locked')
         ? prev
@@ -76,9 +94,10 @@ export function useSegmentAccess(lessonId: string | null, targetSegmentId: strin
         body: JSON.stringify({ targetSegmentId }),
       });
       const body = await res.json().catch(() => null);
+      if (seq !== requestSeqRef.current) return;
       if (typeof body?.allowed === 'boolean') {
         const gates = Array.isArray(body.gates) ? (body.gates as SegmentGateView[]) : [];
-        setState({
+        apply({
           status: body.allowed ? 'open' : 'locked',
           allowed: body.allowed,
           reason: typeof body.reason === 'string' ? body.reason : undefined,
@@ -92,16 +111,22 @@ export function useSegmentAccess(lessonId: string | null, targetSegmentId: strin
         });
         return;
       }
-      setState(
+      apply(
         lockedFallback(
           targetSegmentId,
           res.ok ? '进入条件返回了无法识别的结果' : `进入条件暂时无法核对（HTTP ${res.status}）`,
         ),
       );
     } catch {
-      setState(lockedFallback(targetSegmentId, '进入条件服务不可达，已暂时锁定'));
+      if (seq === requestSeqRef.current) apply(lockedFallback(targetSegmentId, '进入条件服务不可达，已暂时锁定'));
+    } finally {
+      if (inflightKeyRef.current === key) inflightKeyRef.current = null;
+      if (pendingKeyRef.current === key) {
+        pendingKeyRef.current = null;
+        void refresh();
+      }
     }
-  }, [lessonId, targetSegmentId]);
+  }, [lessonId, targetSegmentId, apply]);
 
   useEffect(() => {
     void refresh();
