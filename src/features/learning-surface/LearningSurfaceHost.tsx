@@ -30,6 +30,8 @@ export type { LearningContentRef, LearningSurfaceRow } from './types';
 export interface LearningSurfaceHostProps {
   surfaceId: string;
   lessonId: string;
+  /** 当前课节所属班级；教师端课件成绩浮层按班授权时需要。 */
+  classId?: string | null;
   /** 事件与 iframe 的归属 id；白板传元素 id，学案传活动 id。 */
   hostId?: string;
   title?: string;
@@ -82,6 +84,7 @@ export function surfaceFallbackTitle(ref: LearningContentRef): string {
 export function LearningSurfaceHost({
   surfaceId,
   lessonId,
+  classId,
   hostId,
   title,
   className,
@@ -183,6 +186,7 @@ export function LearningSurfaceHost({
         surface={state.surface}
         contentRef={state.contentRef}
         lessonId={lessonId}
+        classId={classId}
         hostId={hostId}
         title={title}
         preview={preview}
@@ -196,6 +200,7 @@ function SurfaceBody({
   surface,
   contentRef,
   lessonId,
+  classId,
   hostId,
   title,
   preview,
@@ -204,6 +209,7 @@ function SurfaceBody({
   surface: LearningSurfaceRow;
   contentRef: LearningContentRef;
   lessonId: string;
+  classId?: string | null;
   hostId?: string;
   title?: string;
   preview: boolean;
@@ -246,6 +252,7 @@ function SurfaceBody({
       surface={surface}
       contentRef={contentRef}
       lessonId={lessonId}
+      classId={classId}
       hostId={hostId}
       preview={preview}
       lazy={lazy}
@@ -258,6 +265,7 @@ function RendererMount({
   surface,
   contentRef,
   lessonId,
+  classId,
   hostId,
   preview,
   lazy,
@@ -266,6 +274,7 @@ function RendererMount({
   surface: LearningSurfaceRow;
   contentRef: LearningContentRef;
   lessonId: string;
+  classId?: string | null;
   hostId?: string;
   preview: boolean;
   lazy: boolean;
@@ -281,6 +290,7 @@ function RendererMount({
     surfaceId: surface.id,
     contentRef,
     lessonId,
+    classId: classId ?? null,
     hostId: hostId ?? surface.id,
     preview,
     capabilities: renderer.capabilities,

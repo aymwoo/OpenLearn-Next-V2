@@ -9,6 +9,11 @@ import {
 import { setSocketInstance } from '../../../services/socket-service';
 import { appStore } from '../../../store/appStore';
 
+// 逐题明细面板里的题级扩展槽需要插件宿主；成绩浮层的用例只关心选项与判定。
+vi.mock('../../plugin-host/extension-point-renderer', () => ({
+  ExtensionPointRenderer: () => null,
+}));
+
 const socketHandlers: Record<string, Set<(...args: any[]) => void>> = {};
 const mockSocket = {
   on: vi.fn((event: string, handler: any) => {
@@ -53,6 +58,7 @@ const row = (overrides: Partial<CoursewareScoreRow> = {}): CoursewareScoreRow =>
   studentId: 's-x',
   studentName: '某同学',
   lessonId: 'lesson-1',
+  attemptId: 'att-x',
   score: 60 as number | null,
   completion: 1 as number | null,
   maxScore: 100,
@@ -194,9 +200,9 @@ describe('CoursewareScoresOverlay 全班成绩榜（学生可见）', () => {
     appStore.setState({ session: null });
   });
 
-  it('学生视角：给出名次、我的成绩与「（我）」标记，并按名次排序', async () => {
+  it('学生视角：只给自己那一行，不写名次也不写「全班第 X/N 名」，行尾是完成度', async () => {
     appStore.setState({
-      session: { role: 'student', userId: 'u-2', studentId: 's-2', name: '小红' } as any,
+      session: { role: 'student', userId: 'u-2', studentId: 's-2', name: '小红' },
     });
     fetchMock.mockResolvedValue({ ok: true, json: async () => ({ success: true, data: twoRows() }) });
     render(<CoursewareScoresOverlay coursewareUuid="abc-123" myStudentId="s-2" />);
@@ -204,20 +210,24 @@ describe('CoursewareScoresOverlay 全班成绩榜（学生可见）', () => {
     fireEvent.click(await screen.findByTestId('courseware-scores-toggle'));
     const panel = await screen.findByTestId('courseware-scores-panel');
 
-    expect(screen.getByTestId('courseware-my-score').textContent).toBe('我的成绩 45 · 全班第 2/2 名');
+    // 学生端没有班级口径的数据（服务端强制 studentId=自己），名次与「全班第 1/1」都是假象
+    const myScore = screen.getByTestId('courseware-my-score').textContent ?? '';
+    expect(myScore).toBe('我的成绩 45 分 · 完成度 60%');
+    expect(myScore).not.toContain('全班第');
     const selfRow = screen.getByTestId('courseware-attempt-row-s-2').textContent ?? '';
     expect(selfRow).toContain('（我）');
-    expect(selfRow[0]).toBe('2');
+    expect(selfRow).toContain('完成度 60%');
+    // 学生端隐藏名次列：行首不再有名次数字
+    expect(selfRow.startsWith('小红')).toBe(true);
     const otherRow = screen.getByTestId('courseware-attempt-row-s-1').textContent ?? '';
     expect(otherRow).not.toContain('（我）');
-    expect(otherRow[0]).toBe('1');
     const text = panel.textContent ?? '';
     expect(text.indexOf('小明')).toBeLessThan(text.indexOf('小红'));
   });
 
   it('学生尚未提交时给出提示', async () => {
     appStore.setState({
-      session: { role: 'student', userId: 'u-9', studentId: 's-9', name: '小刚' } as any,
+      session: { role: 'student', userId: 'u-9', studentId: 's-9', name: '小刚' },
     });
     fetchMock.mockResolvedValue({ ok: true, json: async () => ({ success: true, data: twoRows() }) });
     render(<CoursewareScoresOverlay coursewareUuid="abc-123" myStudentId="s-9" />);
@@ -226,15 +236,107 @@ describe('CoursewareScoresOverlay 全班成绩榜（学生可见）', () => {
     expect((await screen.findByTestId('courseware-my-score')).textContent).toBe('我还没有提交');
   });
 
-  it('教师视角不显示「我的成绩」，也不高亮任何行', async () => {
-    appStore.setState({ session: { role: 'teacher', userId: 'u-t', name: '王老师' } as any });
+  it('教师视角不显示「我的成绩」，名次列与行尾「完成度」都在', async () => {
+    appStore.setState({ session: { role: 'teacher', userId: 'u-t', name: '王老师' } });
     fetchMock.mockResolvedValue({ ok: true, json: async () => ({ success: true, data: twoRows() }) });
     render(<CoursewareScoresOverlay coursewareUuid="abc-123" />);
 
     fireEvent.click(await screen.findByTestId('courseware-scores-toggle'));
-    await screen.findByTestId('courseware-scores-panel');
+    const panel = await screen.findByTestId('courseware-scores-panel');
     expect(screen.queryByTestId('courseware-my-score')).toBeNull();
-    expect(screen.getByTestId('courseware-attempt-row-s-1').textContent).not.toContain('（我）');
+    const firstRow = screen.getByTestId('courseware-attempt-row-s-1').textContent ?? '';
+    expect(firstRow).not.toContain('（我）');
+    // 88 分排第 1；行尾 100% 是完成度，不是正确率
+    expect(firstRow.startsWith('1')).toBe(true);
+    expect(firstRow).toContain('完成度 100%');
+    expect(panel.textContent).toContain('名次 · 学生');
+    expect(panel.textContent).toContain('分数 · 完成度');
+  });
+
+  it('带上 lessonId / classId 时请求按课节与班级过滤（Issue IL1BKS）', async () => {
+    fetchMock.mockResolvedValue({ ok: true, json: async () => ({ success: true, data: twoRows() }) });
+    render(<CoursewareScoresOverlay coursewareUuid="abc-123" lessonId="lesson-9" classId="class-9" />);
+
+    await waitFor(() => {
+      expect(scoreViewCalls()).toHaveLength(1);
+    });
+    expect(String(scoreViewCalls()[0][0])).toBe(
+      '/api/courseware/scores/view?coursewareUuid=abc-123&pageSize=all&lessonId=lesson-9&classId=class-9',
+    );
+  });
+
+  it('展开学生行后按 attemptId 读取逐题作答明细，展示所选选项与对错（Issue IL1BKS）', async () => {
+    appStore.setState({ session: { role: 'teacher', userId: 'u-t', name: '王老师' } });
+    fetchMock.mockImplementation((url: unknown) => {
+      const target = String(url);
+      if (target.includes('/answers')) {
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({
+            attemptId: 'att-1',
+            questions: [
+              {
+                qid: 'q1',
+                kind: 'choice',
+                stem: '二进制数 1011 对应的十进制数是多少？',
+                response: '11',
+                label: 'B',
+                isCorrect: true,
+                score: 100,
+                maxScore: 100,
+                elapsedMs: 8000,
+                changes: 0,
+                source: 'answer_detail',
+              },
+            ],
+            total: 1,
+            judged: 1,
+            correct: 1,
+            unknown: 0,
+            answered: 1,
+          }),
+        });
+      }
+      return Promise.resolve({
+        ok: true,
+        json: async () => ({
+          success: true,
+          data: [row({ studentId: 's-1', studentName: '小明', score: 100, attemptId: 'att-1' })],
+        }),
+      });
+    });
+
+    render(<CoursewareScoresOverlay coursewareUuid="abc-123" lessonId="lesson-9" classId="class-9" />);
+    fireEvent.click(await screen.findByTestId('courseware-scores-toggle'));
+
+    fireEvent.click(await screen.findByTestId('courseware-attempt-answers-toggle-s-1'));
+
+    const answersBlock = await screen.findByTestId('courseware-attempt-answers-s-1');
+    await waitFor(() => {
+      expect(answersBlock.textContent).toContain('二进制数 1011 对应的十进制数是多少？');
+    });
+    expect(answersBlock.textContent).toContain('11（B）');
+    expect(answersBlock.textContent).toContain('正确');
+    expect(fetchMock.mock.calls.some(([url]) => String(url) === '/api/courseware/attempts/att-1/answers')).toBe(true);
+
+    // 再次点击收起，不再占用浮层高度
+    fireEvent.click(screen.getByTestId('courseware-attempt-answers-toggle-s-1'));
+    await waitFor(() => {
+      expect(screen.queryByTestId('courseware-attempt-answers-s-1')).toBeNull();
+    });
+  });
+
+  it('没有 attemptId 的行不提供作答明细入口（旧链路未关联 085）', async () => {
+    appStore.setState({ session: { role: 'teacher', userId: 'u-t', name: '王老师' } });
+    fetchMock.mockResolvedValue({
+      ok: true,
+      json: async () => ({ success: true, data: [row({ studentId: 's-1', studentName: '小明', attemptId: null })] }),
+    });
+    render(<CoursewareScoresOverlay coursewareUuid="abc-123" />);
+
+    fireEvent.click(await screen.findByTestId('courseware-scores-toggle'));
+    await screen.findByTestId('courseware-attempt-row-s-1');
+    expect(screen.queryByTestId('courseware-attempt-answers-toggle-s-1')).toBeNull();
   });
 
   it('访客 / 教师预览的占位 attempt 不计入榜单', async () => {

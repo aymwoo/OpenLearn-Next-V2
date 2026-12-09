@@ -810,7 +810,11 @@ function BlockCard({ block, preview = false }: { block: Block; preview?: boolean
               lessonId={block.lesson_id}
               elementId={block.id}
               title={title}
-              overlay={coursewareUuid ? <CoursewareScoresOverlay coursewareUuid={coursewareUuid} /> : undefined}
+              overlay={
+                coursewareUuid ? (
+                  <CoursewareScoresOverlay coursewareUuid={coursewareUuid} lessonId={block.lesson_id} />
+                ) : undefined
+              }
               className="w-full h-full"
             />
           </div>

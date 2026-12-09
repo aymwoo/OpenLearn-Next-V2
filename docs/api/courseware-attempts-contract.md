@@ -427,12 +427,17 @@ LIMIT ? OFFSET ?;   -- pageSize='all' 时 LIMIT 传 -1
 
 **Query**：`coursewareUuid?` / `lessonId?` / `classId?` / `studentId?` / `page?` / `pageSize?`（`pageSize=all` 返回全量）。
 
+`lessonId` 只统计**当前课节**的提交：Surface 链路按 `learning_surface_attempts.lesson_id` 过滤；旧链路 `courseware_attempt` 自迁移 **098** 起自带 `lesson_id`，因此条件为 `a.lesson_id = :lessonId OR 085 关联`（085 的 `learning_surface_attempts.courseware_attempt_id` 仍作兼容，老数据不必等回填）。迁移 098 之前的存量行若既没有 `lesson_id` 也没被 085 关联过，带 `lessonId` 查询时一律不返回（无法证明它属于这一节课，宁可少显示也不要把别节课的历史混进来）；这类行用 `node scripts/backfill-courseware-attempt-lesson.mjs`（默认 dry-run，`--apply` 写库）按「学生所在班级 × `classroom_sessions` 时间窗」回填，唯一命中一节课才写，多候选记 `ambiguous` 留 NULL。学生分支例外：服务端强制 `studentId=自己`，带 `lessonId` 时仍保留 `lesson_id IS NULL` 的旧链路提交，否则未回填的旧课件刚交完卷的学生会看到「我还没有提交」。不带 `lessonId` 时行为不变（返回该课件的全部历史，管理员排查时仍可用）。
+
 **响应**：`{ success: true, data: UnifiedCoursewareScoreRow[], total, page, pageSize }`。每行以 `(coursewareUuid, studentId)` 合并 `courseware_attempt` 与 `learning_surface_attempts`：
 
 - `source: 'learning-surface' | 'courseware-attempt'` 表示当前采用的主数据源；
 - Surface 有分时以 Surface 为准；Surface 无分时保留旧链路分数；
 - `hasSurfaceAttempt` 显式暴露双写是否同时存在，便于前端提示漂移；
-- `completion` 统一为 0~1。
+- `completion` 统一为 0~1（界面上的行尾百分比是**完成度**，不是正确率）；
+- `attemptId` 是该行成绩对应的 `courseware_attempt.id`（可能来自 Surface 行的 085 关联）。教师端展开「每个学生选了哪个选项」时用它读 `GET /api/courseware/attempts/:attemptId/answers`；为空表示没有可关联的旧链路 attempt，前端不提供展开入口。
+
+成绩浮层（`CoursewareScoresOverlay`）的口径与本文一致：学生端只拿得到自己那一行，因此**不显示名次、也不写「全班第 X/N 名」**（那只是 1/1 的假象）；教师端必须同时带 `classId` 与 `lessonId`，前者过 `authorizeClass`，后者限定当前课节。
 
 该端点只读，不改变任何写入路径。
 
@@ -713,13 +718,15 @@ HTTP 409
 | 无主（`guest`/`teacher`/`teacher_preview`/`''`） | 直接改 `student_id`，保留已产生的原始流水  | `{ attemptId, adopted: true, reused: true }`                                                                           |
 | 已被其他真实学生占用                             | 为当前学生复用/新建自己的 `active` attempt | `{ attemptId, adopted: false, reused: true, reason: 'attempt-owned-by-another-student' }`（`attemptId` 是**新的** id） |
 
+**Body**：`{ lessonId?: string }`（迁移 098 起）。认领时把课节写进 `courseware_attempt.lesson_id`，让旧课件的提交也能按课节统计；已归属的行只补 NULL（`COALESCE(lesson_id, ?)`），不会被后续认领改记到别的课节；「已被其他学生占用」分支新建的 attempt 同样带 `lessonId`。父页面 `src/services/lms-bridge.ts` 从 `lastCoursewareContext` 取当前课节自动透传。
+
 **错误**：`401 Authentication required to adopt an attempt`、`404 Attempt not found`、`400 Session has no student identity`。认领成功会发 `courseware-attempt-updated`（`type: 'adopt'`）。
 
 ### 11.6 `GET /api/courseware/:id/access-token` + `GET /api/courseware/:id`
 
 两段式鉴权。沙箱 iframe 不带会话 cookie，无法 `requireAuth()`：
 
-1. 已认证的**父页面**调 `/api/courseware/:id/access-token?lessonId=...` → `{ token, attemptId, coursewareId, coursewareUuid }`（v2 `mintCoursewareToken` 绑定 `coursewareId + attemptId + userId + lessonId + exp`；若该生尚无 active attempt，会先创建/复用本人 attempt）
+1. 已认证的**父页面**调 `/api/courseware/:id/access-token?lessonId=...` → `{ token, attemptId, coursewareId, coursewareUuid }`（v2 `mintCoursewareToken` 绑定 `coursewareId + attemptId + userId + lessonId + exp`；若该生尚无 active attempt，会先创建/复用本人 attempt，并把 `lessonId` 写进 `courseware_attempt.lesson_id`（迁移 098，复用已有 attempt 时只补 NULL）
 2. 父页面把 token 拼进 iframe src：`/api/courseware/<id>?ct=<token>` 或 `/runtime/<uuid>/?ct=<token>`
 3. `GET /api/courseware/:id` / `GET /runtime/:uuid/*` 用 `verifyCoursewareTokenClaims` 校验；未带/无效一律 `401 Courseware access token missing or invalid`
 4. 验签通过后，`injectLmsSdk` 直接使用 token 声明的 attempt/user 注入 `__LMS_STUDENT__`，不再创建 `guest` 共享 attempt（历史 legacy token 仍兼容，仅绑定课件）

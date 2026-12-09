@@ -225,7 +225,10 @@ export function registerCoursewareRoutes(ctx: ServerContext) {
       const token = getCookieToken(req);
       const session = (req as any).session || (token ? getValidSession(token) : null);
 
-      const adoptResult = await coursewareService.adoptAttempt(attemptId, session);
+      const adoptResult = await coursewareService.adoptAttempt(attemptId, session, {
+        // 桥接端会把当前课节随认领请求带上（Issue IL1BKS），用于给 attempt 补课节归属。
+        lessonId: typeof req.body?.lessonId === 'string' ? req.body.lessonId : null,
+      });
       res.json(adoptResult);
     } catch (e: any) {
       if (e.status) return res.status(e.status).json({ error: e.message, ...(e.code ? { code: e.code } : {}) });
@@ -442,7 +445,14 @@ export function registerCoursewareRoutes(ctx: ServerContext) {
       if (!isAdministrator(session) && !isTeacher(session)) {
         const selfId = session?.studentId || session?.userId || '';
         if (!selfId) return res.status(403).json({ success: false, error: 'Forbidden' });
-        all = buildCoursewareScoreView(kernelContainer.db, { coursewareUuid, lessonId, studentId: selfId });
+        // 学生自读：带上 lessonId 时仍允许「无法归属课节」的旧链路提交（旧课件走不了 085
+        // 关联），否则刚交完卷的学生在旧课件上会看到「我还没有提交」。
+        all = buildCoursewareScoreView(kernelContainer.db, {
+          coursewareUuid,
+          lessonId,
+          studentId: selfId,
+          legacyLessonScope: 'include-unattributed',
+        });
       } else {
         const classId = typeof req.query.classId === 'string' ? req.query.classId : '';
         if (classId) {
@@ -675,14 +685,17 @@ export function registerCoursewareRoutes(ctx: ServerContext) {
         // 查库失败时沿用 URL 标识
       }
 
-      let attemptId: string | undefined;
-      if (session) {
-        attemptId = resolveOrCreateCoursewareAttempt(kernelContainer.db, coursewareId, session).attemptId;
-      }
-
       // token 绑定 coursewareId + attemptId + userId + lessonId + exp（v2）。
       // 这里用 URL 标识签名，保证与 `/runtime/:uuid` 的验签键一致（内联课件 id === uuid）。
+      // lessonId 同时落到 attempt 上（Issue IL1BKS）：成绩视图按课节过滤时，旧链路
+      // `courseware_attempt` 不必再靠迁移 085 的 Surface 关联间接推断。
       const lessonId = typeof req.query.lessonId === 'string' ? req.query.lessonId : undefined;
+
+      let attemptId: string | undefined;
+      if (session) {
+        attemptId = resolveOrCreateCoursewareAttempt(kernelContainer.db, coursewareId, session, { lessonId }).attemptId;
+      }
+
       const token = mintCoursewareToken(idOrUuid, {
         attemptId,
         userId: session?.userId || session?.studentId,

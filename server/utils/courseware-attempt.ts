@@ -37,12 +37,36 @@ function pickActiveAttempt(db: Database.Database, coursewareId: string, studentI
     .get(coursewareId, studentId, 'active') as { id: string } | undefined;
 }
 
-function createAttempt(db: Database.Database, coursewareId: string, studentId: string, prefix: string): string {
+function createAttempt(
+  db: Database.Database,
+  coursewareId: string,
+  studentId: string,
+  prefix: string,
+  lessonId?: string | null,
+): string {
   const attemptId = `${prefix}_${crypto.randomBytes(8).toString('hex')}`;
   db.prepare(
-    'INSERT INTO courseware_attempt (id, courseware_id, student_id, started_at, status) VALUES (?, ?, ?, ?, ?)',
-  ).run(attemptId, coursewareId, studentId, Date.now(), 'active');
+    'INSERT INTO courseware_attempt (id, courseware_id, student_id, started_at, status, lesson_id) VALUES (?, ?, ?, ?, ?, ?)',
+  ).run(attemptId, coursewareId, studentId, Date.now(), 'active', lessonId || null);
   return attemptId;
+}
+
+/**
+ * 把课节归属补到已有 attempt 上（Issue IL1BKS）。
+ *
+ * 只填 `lesson_id IS NULL` 的行：迁移 098 之前创建的 attempt 没有课节，学生再次在同一
+ * 课件上作答时能顺手补上；已经归属到别节课的行保持原值，避免把旧提交改记到新课节。
+ */
+function fillAttemptLesson(db: Database.Database, attemptId: string, lessonId?: string | null): void {
+  if (!lessonId) return;
+  try {
+    db.prepare('UPDATE courseware_attempt SET lesson_id = ? WHERE id = ? AND lesson_id IS NULL').run(
+      lessonId,
+      attemptId,
+    );
+  } catch {
+    // lesson_id 列尚未迁移（升级过程）时忽略，成绩视图仍可按 085 关联兜底
+  }
 }
 
 /**
@@ -56,12 +80,15 @@ export function resolveOrCreateCoursewareAttempt(
   db: Database.Database,
   coursewareId: string,
   session?: CoursewareAttemptSession | null,
+  options: { lessonId?: string | null } = {},
 ): ResolvedCoursewareAttempt {
+  const lessonId = options.lessonId || null;
   if (session?.role === 'student') {
     const studentId = session.studentId || session.userId || '';
     if (studentId) {
       const existing = pickActiveAttempt(db, coursewareId, studentId);
-      const attemptId = existing?.id || createAttempt(db, coursewareId, studentId, 'att');
+      const attemptId = existing?.id || createAttempt(db, coursewareId, studentId, 'att', lessonId);
+      if (existing?.id) fillAttemptLesson(db, existing.id, lessonId);
       let classId: string;
       try {
         const row = db.prepare('SELECT class_id FROM class_students WHERE student_id = ? LIMIT 1').get(studentId) as

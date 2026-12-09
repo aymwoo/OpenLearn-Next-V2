@@ -21,6 +21,15 @@ export interface UnifiedCoursewareScoreRow {
   studentId: string;
   studentName: string;
   lessonId: string | null;
+  /**
+   * 该行成绩对应的 `courseware_attempt.id`（可能来自 Surface 行的 085 显式关联）。
+   *
+   * 逐题作答明细 `courseware_answer_details` 以 `(attempt_id, qid)` 为主键，
+   * 因此教师端要在成绩浮层展开「选了哪个选项」时，必须先拿到这个 id 再读
+   * `GET /api/courseware/attempts/:attemptId/answers`；为空表示该行没有可关联的
+   * 旧链路 attempt（例如只有 Surface 自动分、且提交时没带 `coursewareAttemptId`）。
+   */
+  attemptId: string | null;
   score: number | null;
   completion: number | null;
   maxScore: number | null;
@@ -37,6 +46,15 @@ export interface UnifiedScoreViewOptions {
   lessonId?: string;
   classId?: string;
   studentId?: string;
+  /**
+   * 旧链路（`courseware_attempt`，无 `lesson_id` 列）在带 `lessonId` 查询时的口径：
+   * - `linked-only`（默认）：只计入被**同课节** Surface 作答显式关联（迁移 085）的 attempt。
+   *   教师 / 管理员视图用这个口径，避免把别节课的历史成绩混进当前课节；
+   * - `include-unattributed`：无法归属课节的 attempt 也计入。学生自读视图（服务端强制
+   *   `studentId=自己`）用这个口径 —— 旧课件走不了 085 关联，宁可显示本人上一次提交，
+   *   也不要让刚交完卷的学生看到「我还没有提交」。
+   */
+  legacyLessonScope?: 'linked-only' | 'include-unattributed';
   /** 返回条数上限，默认 2000 */
   limit?: number;
 }
@@ -47,6 +65,8 @@ type AttemptRow = {
   courseware_name: string;
   student_id: string;
   student_name: string | null;
+  /** 迁移 098 起由 access-token / adopt 写入；迁移前的老行可能为 NULL */
+  lesson_id: string | null;
   score: number | null;
   completion: number | null;
   status: string;
@@ -101,6 +121,14 @@ function classStudentIds(db: Database.Database, classId: string): Set<string> {
   }
 }
 
+function hasTable(db: Database.Database, name: string): boolean {
+  try {
+    return !!db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?").get(name);
+  } catch {
+    return false;
+  }
+}
+
 function loadCoursewareAttempts(
   db: Database.Database,
   options: UnifiedScoreViewOptions,
@@ -116,12 +144,38 @@ function loadCoursewareAttempts(
     where.push('a.student_id = ?');
     args.push(options.studentId);
   }
+  if (options.lessonId) {
+    // 课节归属有两个来源，按「谁更确定」排序：
+    // 1. `courseware_attempt.lesson_id`（迁移 098 起由 access-token / adopt 直接写入，
+    //    是作答时的真实课节）；
+    // 2. 迁移 085 的 Surface 关联（`learning_surface_attempts.courseware_attempt_id`）
+    //    —— 迁移 098 之前创建、还没被回填的旧行只能靠它。
+    // 归属到**别的**课节的 attempt 一律不返回；两个来源都给不出课节的旧提交：
+    // 教师端排除（避免把别节课成绩混进来），学生自读用 `include-unattributed` 保留
+    // （否则旧课件上刚交完卷会显示「我还没有提交」）。
+    const hasLinkTable = hasTable(db, 'learning_surface_attempts');
+    const clauses = ['a.lesson_id = ?'];
+    const clauseArgs: unknown[] = [options.lessonId];
+    if (hasLinkTable) {
+      clauses.push(
+        `a.id IN (SELECT sa_link.courseware_attempt_id
+                    FROM learning_surface_attempts sa_link
+                   WHERE sa_link.courseware_attempt_id IS NOT NULL
+                     AND sa_link.lesson_id = ?
+                     AND sa_link.is_preview = 0)`,
+      );
+      clauseArgs.push(options.lessonId);
+    }
+    if (options.legacyLessonScope === 'include-unattributed') clauses.push('a.lesson_id IS NULL');
+    where.push(`(${clauses.join(' OR ')})`);
+    args.push(...clauseArgs);
+  }
   const whereSql = where.length ? ` WHERE ${where.join(' AND ')}` : '';
   try {
     const rows = db
       .prepare(
         `SELECT cw.uuid AS courseware_uuid, cw.name AS courseware_name,
-                a.id AS attempt_id, a.student_id, a.status, a.started_at,
+                a.id AS attempt_id, a.student_id, a.status, a.started_at, a.lesson_id,
                 s.name AS student_name,
                 r.score, r.completion
            FROM courseware_attempt a
@@ -200,7 +254,8 @@ export function buildCoursewareScoreView(
       coursewareName: row.courseware_name,
       studentId: row.student_id,
       studentName: row.student_name || row.student_id,
-      lessonId: null,
+      lessonId: row.lesson_id || null,
+      attemptId: row.attempt_id,
       score: row.score === null ? null : Number(row.score),
       completion: row.completion === null ? null : normalizeCompletionForDisplay(row.completion),
       maxScore: null,
@@ -272,6 +327,7 @@ export function buildCoursewareScoreView(
         studentId: row.student_id,
         studentName: row.student_id,
         lessonId: row.lesson_id || null,
+        attemptId: row.courseware_attempt_id || null,
         score: surfaceScore,
         completion: surfaceCompletion,
         maxScore: row.max_score === null ? null : Number(row.max_score),
@@ -286,6 +342,12 @@ export function buildCoursewareScoreView(
     merged.set(key, {
       ...existing,
       lessonId: row.lesson_id || existing.lessonId,
+      // 明细跟着成绩走：Surface 兜底到旧分时展示旧 attempt 的明细，
+      // Surface 有分时展示它显式关联的那次 attempt 的明细。
+      attemptId:
+        surfaceScore !== null
+          ? row.courseware_attempt_id || existing.attemptId
+          : existing.attemptId || row.courseware_attempt_id,
       // Surface 是新模型：教师覆盖分优先、否则自动分；两者都无时保留旧链路分数
       score: surfaceScore !== null ? surfaceScore : existing.score,
       completion: surfaceCompletion !== null ? surfaceCompletion : existing.completion,
