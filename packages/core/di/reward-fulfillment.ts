@@ -103,11 +103,11 @@ export class RewardFulfillmentRegistry {
    * - 同一 kind 已被其他 owner 占用 → 抛错，避免插件间抢分发目标；
    * - 同一 owner 重新注册同一 kind → 覆盖（插件重载场景）。
    */
-  register(fulfiller: RewardFulfiller, owner: string): FulfillmentRegistration {
+  register(fulfiller: RewardFulfiller, owner?: string): FulfillmentRegistration {
     if (!fulfiller || typeof fulfiller.kind !== 'string' || !fulfiller.kind) {
       throw new Error('履约器必须提供非空 kind');
     }
-    if (!owner) throw new Error('履约器 owner 必须由宿主注入');
+    if (!owner) throw new Error('履约器 owner 必须由宿主注入（插件不可自报）');
     const existing = this.byKind.get(fulfiller.kind);
     if (existing && existing.owner !== owner) {
       throw new Error(`履约 kind "${fulfiller.kind}" 已被插件 "${existing.owner}" 占用`);

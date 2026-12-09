@@ -272,7 +272,15 @@ parentPort.on('message', async function(msg) {
         '@openlearn/core:IProcessService': 'processManager',
         '@openlearn/core:IStorageService': 'storage',
         '@openlearn/core:IAIService': 'ai',
-        '@openlearn/core:ILessonOutlineService': 'lessonOutline'
+        '@openlearn/core:ILessonOutlineService': 'lessonOutline',
+        // M3（Issue IL1B7P）：积分 / 商城领域短名 —— 仅当 Token 已在白名单内时才落到 ctx.services.*。
+        '@openlearn/core:IPointsDimensionRegistry': 'pointsDimension',
+        '@openlearn/core:IPointsLedgerService': 'pointsLedger',
+        '@openlearn/core:ICreditAwardService': 'creditAward',
+        '@openlearn/core:IRewardCatalogService': 'rewardCatalog',
+        '@openlearn/core:ICreditRedemptionService': 'creditRedemption',
+        '@openlearn/core:IRewardCatalogAdminService': 'rewardCatalogAdmin',
+        '@openlearn/core:IRewardFulfillmentRegistry': 'rewardFulfillmentRegistry'
       };
 
       eventBusProxy = createEventBusProxy(parentPort);

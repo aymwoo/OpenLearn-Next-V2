@@ -504,6 +504,16 @@ interface PluginContext {
     pointsDimension: IPointsDimensionRegistry | null;
     /** 积分流水服务（Worker 模式插件恒为 null） */
     pointsLedger: IPointsLedgerService | null;
+    /** 统一学分发放（M3）。需 student-data:write；来源由宿主注入为 plugin:<id>。 */
+    creditAward: ICreditAwardService | null | undefined;
+    /** 奖励目录读取（M3）。需 student-data:read。 */
+    rewardCatalog: IRewardCatalogReader | null | undefined;
+    /** 学分兑换（M3）。兑换/退款需 student-data:write + 班级归属；读余额需 student-data:read。 */
+    creditRedemption: ICreditRedemptionService | null | undefined;
+    /** 受管奖励目录写端口（M3）。需 reward:manage；只能操作自有 source_plugin_id 商品。 */
+    rewardCatalogAdmin: IRewardCatalogAdminService | null | undefined;
+    /** 履约注册表（M3）。需 reward:manage；注册 owner 由宿主注入。 */
+    rewardFulfillmentRegistry: IRewardFulfillmentRegistry | null | undefined;
     /**
      * 受管名册读取（Issue #366）。需在 manifest 声明 `management:read`；
      * 这是插件读取班级 / 学生信息的唯一受支持通道（直查核心表会被 sql-guard 拒绝）。

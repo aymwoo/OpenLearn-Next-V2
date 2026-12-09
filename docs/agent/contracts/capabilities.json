@@ -28,6 +28,7 @@
     "process:read",
     "process:write",
     "progress:read",
+    "reward:manage",
     "segment:gate_eval",
     "skill:script",
     "student-data:read",
@@ -74,7 +75,8 @@
     "CAP_STUDENT_DATA_READ": "student-data:read",
     "CAP_ASSESSMENT_READ": "assessment:read",
     "CAP_PROGRESS_READ": "progress:read",
-    "CAP_STUDENT_DATA_WRITE": "student-data:write"
+    "CAP_STUDENT_DATA_WRITE": "student-data:write",
+    "CAP_REWARD_MANAGE": "reward:manage"
   },
   "runtime_permission": [
     "ai:invoke",

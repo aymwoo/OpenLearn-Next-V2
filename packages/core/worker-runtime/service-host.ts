@@ -81,6 +81,7 @@ import {
 import { assertPluginSqlAllowed } from '../plugin-host/sql-guard.js';
 import { recordSecurityAudit } from '../observability/audit-log.js';
 import { CAP_STUDENT_DATA_READ, CAP_STUDENT_DATA_WRITE, hasCapability } from '../plugin-host/method-policy.js';
+import { CAP_REWARD_MANAGE } from '../capability/catalog.js';
 import {
   closeLessonInvocation,
   currentLessonViewer,
@@ -1356,6 +1357,104 @@ export class ServiceHost {
               return;
             }
           }
+        }
+      }
+
+      // ── M3（Issue IL1B7P）：积分 / 商城领域服务 —— 能力闸门 + 审计 + owner 注入 ──
+      const scopedPluginId = this.pluginId || this.pluginActorId.replace(/^plugin:/, '');
+      const requireRewardCap = (cap: string, method: string, operation: 'read' | 'write', studentId?: string) => {
+        const has = hasCapability(this.effectiveCapabilities, cap);
+        recordSecurityAudit('plugin.student_data_access', {
+          pluginId: scopedPluginId,
+          studentId: studentId ?? '',
+          method,
+          operation,
+          hasCapability: has,
+          ...(has ? {} : { denied: true }),
+        });
+        if (!has) {
+          throw new WorkerCapabilityError(
+            this.pluginActorId,
+            msg.token,
+            'Capability denied for actor ' + this.pluginActorId + ': ' + operation + " 需要 '" + cap + "' 能力",
+          );
+        }
+      };
+
+      if (msg.token === '@openlearn/core:ICreditAwardService') {
+        const args = effectiveArgs as unknown[];
+        const input = (args[0] ?? {}) as Record<string, unknown>;
+        requireRewardCap(
+          CAP_STUDENT_DATA_WRITE,
+          'award',
+          'write',
+          typeof input.studentId === 'string' ? input.studentId : '',
+        );
+        // 来源由宿主注入，插件不可自报（防伪造归因）。
+        input.source = 'plugin:' + scopedPluginId;
+        args[0] = input;
+      }
+
+      if (msg.token === '@openlearn/core:IRewardCatalogService') {
+        requireRewardCap(CAP_STUDENT_DATA_READ, String(msg.method), 'read');
+      }
+
+      if (msg.token === '@openlearn/core:ICreditRedemptionService') {
+        const args = effectiveArgs as unknown[];
+        if (msg.method === 'redeem') {
+          const input = (args[0] ?? {}) as Record<string, unknown>;
+          const studentId = typeof input.studentId === 'string' ? input.studentId : '';
+          const classId = typeof input.classId === 'string' ? input.classId : '';
+          requireRewardCap(CAP_STUDENT_DATA_WRITE, 'redeem', 'write', studentId);
+          // B7：插件兑换必须校验学生确实在目标班级，防止跨班刷。
+          const db = (await this.resolveService('@openlearn/core:IDatabase')) as {
+            prepare(sql: string): { get(...a: unknown[]): unknown };
+          };
+          const enrolled =
+            studentId && classId
+              ? db
+                  .prepare('SELECT 1 FROM class_students WHERE class_id = ? AND student_id = ? LIMIT 1')
+                  .get(classId, studentId)
+              : undefined;
+          if (!enrolled) {
+            throw new WorkerCapabilityError(this.pluginActorId, msg.token, '学生不在该班级，拒绝兑换');
+          }
+          if (typeof input.source !== 'string' || !input.source) {
+            input.source = 'plugin:' + scopedPluginId;
+          }
+          args[0] = input;
+        } else if (msg.method === 'refund') {
+          requireRewardCap(CAP_STUDENT_DATA_WRITE, 'refund', 'write');
+        } else {
+          const studentId = typeof args[0] === 'string' ? (args[0] as string) : '';
+          requireRewardCap(CAP_STUDENT_DATA_READ, String(msg.method), 'read', studentId);
+        }
+      }
+
+      if (msg.token === '@openlearn/core:IRewardCatalogAdminService') {
+        requireRewardCap(CAP_REWARD_MANAGE, String(msg.method), 'write');
+        // owner 由宿主**强制覆盖**（不是 append）：create(input, owner) / update(id,patch,owner)
+        // / setStatus(id,status,owner)。插件即使自己传 owner 也会被覆盖，杜绝伪造归属。
+        const args = effectiveArgs as unknown[];
+        if (msg.method === 'create') {
+          args[1] = scopedPluginId;
+          args.length = 2;
+        } else {
+          args[2] = scopedPluginId;
+          args.length = 3;
+        }
+      }
+
+      if (msg.token === '@openlearn/core:IRewardFulfillmentRegistry') {
+        const args = effectiveArgs as unknown[];
+        if (msg.method === 'register') {
+          requireRewardCap(CAP_REWARD_MANAGE, 'register', 'write');
+          args[1] = scopedPluginId;
+          args.length = 2;
+        } else if (msg.method === 'unregisterByOwner') {
+          requireRewardCap(CAP_REWARD_MANAGE, 'unregisterByOwner', 'write');
+          args[0] = scopedPluginId;
+          args.length = 1;
         }
       }
 

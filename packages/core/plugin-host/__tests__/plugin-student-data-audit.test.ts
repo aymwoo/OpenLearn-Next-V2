@@ -14,6 +14,10 @@ import {
   IPointsLedgerServiceToken,
   IPointsDimensionRegistryToken,
   ICreditAwardServiceToken,
+  IRewardCatalogServiceToken,
+  ICreditRedemptionServiceToken,
+  IRewardCatalogAdminServiceToken,
+  IRewardFulfillmentRegistryToken,
   type IPointsLedgerService,
 } from '../../di/interfaces.js';
 import { PointsLedgerService } from '../../di/points-ledger-service.js';
@@ -386,6 +390,148 @@ describe('Plugin Student Data Privacy & Audit (Issue #145)', () => {
       );
       expect(audit?.operation).toBe('write');
       expect(audit?.hasCapability).toBe(true);
+    });
+  });
+
+  describe('M3：Inline 奖励服务包装层（能力 + 审计 + owner 注入）', () => {
+    let awardInput: Record<string, unknown> | undefined;
+    let redeemInput: Record<string, unknown> | undefined;
+    let adminArgs: unknown[] | undefined;
+    let registryArgs: unknown[] | undefined;
+
+    beforeEach(async () => {
+      awardInput = undefined;
+      redeemInput = undefined;
+      adminArgs = undefined;
+      registryArgs = undefined;
+      await serviceRegistry.register(IRewardCatalogServiceToken, {
+        getById: () => ({ id: 'r1' }),
+        listAvailable: () => [{ id: 'r1' }],
+      } as never);
+      await serviceRegistry.register(ICreditAwardServiceToken, {
+        award: (input: Record<string, unknown>) => {
+          awardInput = input;
+          return { ok: true };
+        },
+      } as never);
+      await serviceRegistry.register(ICreditRedemptionServiceToken, {
+        redeem: (input: Record<string, unknown>) => {
+          redeemInput = input;
+          return { ok: true, redemptionId: 'red-1' };
+        },
+        getBalance: () => 5,
+        getRedemptions: () => [],
+        refund: () => ({ ok: true }),
+      } as never);
+      await serviceRegistry.register(IRewardCatalogAdminServiceToken, {
+        create: (...args: unknown[]) => {
+          adminArgs = args;
+          return { id: 'n' };
+        },
+        update: () => null,
+        setStatus: () => true,
+      } as never);
+      await serviceRegistry.register(IRewardFulfillmentRegistryToken, {
+        register: (...args: unknown[]) => {
+          registryArgs = args;
+          return { dispose() {} };
+        },
+        get: () => undefined,
+        list: () => [],
+        unregisterByOwner: () => 1,
+      } as never);
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS class_students (
+          class_id TEXT NOT NULL, student_id TEXT NOT NULL, joined_at INTEGER NOT NULL,
+          PRIMARY KEY (class_id, student_id)
+        )
+      `);
+      db.prepare('DELETE FROM class_students WHERE class_id = ?').run('cls-1');
+      db.prepare('INSERT INTO class_students (class_id, student_id, joined_at) VALUES (?, ?, ?)').run(
+        'cls-1',
+        'enrolled-stu',
+        0,
+      );
+    });
+
+    const ctxFor = (capabilitiesProposed: string[]) =>
+      buildContext(
+        serviceRegistry,
+        tracker,
+        'ext-mall',
+        { id: 'ext-mall', name: 'Mall', version: '1.0.0', main: 'index.js', capabilitiesProposed } as never,
+        db,
+      );
+
+    it('无写能力：creditAward.award 被拒且留审计', async () => {
+      const ctx = await ctxFor(['student-data:read']);
+      expect(() =>
+        ctx.services.creditAward!.award({
+          studentId: 's1',
+          classId: 'cls-1',
+          dimensionId: 'reward_credit',
+          deltaPoints: 1,
+          source: 'manual',
+          idempotencyKey: 'k',
+          reason: 'r',
+        }),
+      ).toThrow();
+      expect(awardInput).toBeUndefined();
+      const a = auditLogs.find((r) => r.method === 'award');
+      expect(a?.denied).toBe(true);
+    });
+
+    it('有写能力：award 放行且 source 注入 plugin:<id>', async () => {
+      const ctx = await ctxFor(['student-data:write']);
+      await ctx.services.creditAward!.award({
+        studentId: 's1',
+        classId: 'cls-1',
+        dimensionId: 'reward_credit',
+        deltaPoints: 1,
+        source: 'manual',
+        idempotencyKey: 'k',
+        reason: 'r',
+      });
+      expect(awardInput?.source).toBe('plugin:ext-mall');
+    });
+
+    it('兑换 B7：学生不在班级时拒绝', async () => {
+      const ctx = await ctxFor(['student-data:write']);
+      expect(() =>
+        ctx.services.creditRedemption!.redeem({
+          studentId: 'ghost-stu',
+          classId: 'cls-1',
+          rewardId: 'r1',
+          idempotencyKey: 'k',
+        }),
+      ).toThrow('不在该班级');
+      expect(redeemInput).toBeUndefined();
+    });
+
+    it('目录写端口：缺 reward:manage 被拒；具备时 owner 注入', async () => {
+      const denied = await ctxFor([]);
+      expect(() => denied.services.rewardCatalogAdmin!.create({ id: 'x', name: 'x', costPoints: 1 })).toThrow();
+
+      const ok = await ctxFor(['reward:manage']);
+      ok.services.rewardCatalogAdmin!.create({ id: 'x', name: 'x', costPoints: 1 });
+      expect(adminArgs?.[1]).toBe('ext-mall');
+    });
+
+    it('履约注册表：register owner 注入为插件身份', async () => {
+      const ctx = await ctxFor(['reward:manage']);
+      ctx.services.rewardFulfillmentRegistry!.register({
+        kind: 'pet-food',
+        fulfill: async () => ({ ok: true }),
+      } as never);
+      expect(registryArgs?.[1]).toBe('ext-mall');
+    });
+
+    it('积分事件订阅：缺 student-data:read 或 subscribes 时被拒', async () => {
+      const noCap = await ctxFor(['student-data:write']);
+      await expect(noCap.services.eventBus!.subscribe('points.awarded', () => {})).rejects.toBeTruthy();
+
+      const noDecl = await ctxFor(['student-data:read']);
+      await expect(noDecl.services.eventBus!.subscribe('points.awarded', () => {})).rejects.toBeTruthy();
     });
   });
 });

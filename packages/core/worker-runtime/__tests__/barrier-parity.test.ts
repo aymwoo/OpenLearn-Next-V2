@@ -23,19 +23,39 @@ function manifest(fields: { requires?: string[]; optional?: string[]; capabiliti
 }
 
 describe('B-2：积分服务白名单必须精确匹配', () => {
-  it('显式声明依赖时授予积分服务', () => {
-    const tokens = computeAllowedWorkerTokens(manifest({ requires: [`${POINTS_LEDGER}@^1.0.0`] }));
+  it('声明依赖 + 相关能力时授予（按能力条件、逐 Token 判定）', () => {
+    const tokens = computeAllowedWorkerTokens(
+      manifest({ requires: [`${POINTS_LEDGER}@^1.0.0`], capabilitiesProposed: ['student-data:write'] }),
+    );
     expect(tokens).toContain(POINTS_LEDGER);
-    expect(tokens).toContain(POINTS_DIM);
+    // 逐 Token：只声明了 ledger，不再连带授予维度注册表（M3 起更精确）
+    expect(tokens).not.toContain(POINTS_DIM);
+
+    const withDim = computeAllowedWorkerTokens(
+      manifest({
+        requires: [POINTS_LEDGER, POINTS_DIM],
+        capabilitiesProposed: ['student-data:write', 'student-data:read'],
+      }),
+    );
+    expect(withDim).toContain(POINTS_DIM);
+  });
+
+  it('只声明依赖、未声明任何相关能力时不授予句柄', () => {
+    const tokens = computeAllowedWorkerTokens(manifest({ requires: [POINTS_LEDGER] }));
+    expect(tokens).not.toContain(POINTS_LEDGER);
   });
 
   it('省略版本范围时同样授予（manifest 允许裸写法）', () => {
-    const tokens = computeAllowedWorkerTokens(manifest({ requires: [POINTS_LEDGER] }));
+    const tokens = computeAllowedWorkerTokens(
+      manifest({ requires: [POINTS_LEDGER], capabilitiesProposed: ['student-data:read'] }),
+    );
     expect(tokens).toContain(POINTS_LEDGER);
   });
 
-  it('在 optional 中声明也授予', () => {
-    const tokens = computeAllowedWorkerTokens(manifest({ optional: [POINTS_LEDGER] }));
+  it('在 optional 中声明也授予（带相关能力）', () => {
+    const tokens = computeAllowedWorkerTokens(
+      manifest({ optional: [POINTS_LEDGER], capabilitiesProposed: ['student-data:write'] }),
+    );
     expect(tokens).toContain(POINTS_LEDGER);
   });
 
@@ -59,9 +79,47 @@ describe('B-2：积分服务白名单必须精确匹配', () => {
     expect(exact).not.toContain(POINTS_LEDGER);
   });
 
-  it('capabilitiesProposed 声明 points 能力时授予（不依赖 requires）', () => {
-    const tokens = computeAllowedWorkerTokens(manifest({ capabilitiesProposed: ['points:write'] }));
-    expect(tokens).toContain(POINTS_LEDGER);
+  it('未声明依赖时，仅有能力也不授予（必须显式声明 Token）', () => {
+    const tokens = computeAllowedWorkerTokens(manifest({ capabilitiesProposed: ['student-data:write'] }));
+    expect(tokens).not.toContain(POINTS_LEDGER);
+  });
+
+  it('M3：目录读 + student-data:read 授予 IRewardCatalogService', () => {
+    const catalog = '@openlearn/core:IRewardCatalogService';
+    expect(
+      computeAllowedWorkerTokens(manifest({ requires: [catalog], capabilitiesProposed: ['student-data:read'] })),
+    ).toContain(catalog);
+    // 仅有 student-data:write 不足以读目录
+    expect(
+      computeAllowedWorkerTokens(manifest({ requires: [catalog], capabilitiesProposed: ['student-data:write'] })),
+    ).not.toContain(catalog);
+  });
+
+  it('M3：目录写端口 / 履约注册表要求 reward:manage', () => {
+    const admin = '@openlearn/core:IRewardCatalogAdminService';
+    const registry = '@openlearn/core:IRewardFulfillmentRegistry';
+    const granted = computeAllowedWorkerTokens(
+      manifest({ requires: [admin, registry], capabilitiesProposed: ['reward:manage'] }),
+    );
+    expect(granted).toContain(admin);
+    expect(granted).toContain(registry);
+
+    const denied = computeAllowedWorkerTokens(
+      manifest({ requires: [admin, registry], capabilitiesProposed: ['student-data:read'] }),
+    );
+    expect(denied).not.toContain(admin);
+    expect(denied).not.toContain(registry);
+  });
+
+  it('M3：统一发放 / 兑换要求 student-data:write', () => {
+    const award = '@openlearn/core:ICreditAwardService';
+    const redeem = '@openlearn/core:ICreditRedemptionService';
+    expect(
+      computeAllowedWorkerTokens(manifest({ requires: [award, redeem], capabilitiesProposed: ['student-data:write'] })),
+    ).toEqual(expect.arrayContaining([award, redeem]));
+    expect(
+      computeAllowedWorkerTokens(manifest({ requires: [award, redeem], capabilitiesProposed: ['student-data:read'] })),
+    ).not.toContain(award);
   });
 });
 
