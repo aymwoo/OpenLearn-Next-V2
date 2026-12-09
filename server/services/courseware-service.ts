@@ -165,6 +165,18 @@ export class CoursewareService {
 
   // ── 1. 跨域沙箱 Attempt 归属认领 ──────────────────────────────────────────
 
+  /** 把课节归属补到尚未归属的 attempt（Issue IL1BKS）：只填 `lesson_id IS NULL` 的行。 */
+  private fillAttemptLesson(attemptId: string, lessonId: string | null): void {
+    if (!lessonId) return;
+    try {
+      this.db
+        .prepare('UPDATE courseware_attempt SET lesson_id = ? WHERE id = ? AND lesson_id IS NULL')
+        .run(lessonId, attemptId);
+    } catch {
+      // lesson_id 尚未迁移（升级过程中）时忽略：成绩视图仍可按 085 关联兜底
+    }
+  }
+
   /**
    * 归属认领状态机。
    *
@@ -174,8 +186,17 @@ export class CoursewareService {
    * - 已是本人 attempt：直接幂等放行；
    * - 哨兵无主 attempt（guest/teacher）：原子转移至该学生名下；
    * - 已被其他学生占用：为当前学生复用或新建独立的 active attempt，彻底杜绝串号。
+   *
+   * `options.lessonId`（Issue IL1BKS）：认领 / 新建时把课节写到 `courseware_attempt.lesson_id`。
+   * 只填 NULL 的行 —— 已有归属的 attempt 不改记到别的课节；拿不到课节时保持 NULL，
+   * 成绩视图仍按迁移 085 的 Surface 关联兜底。
    */
-  public async adoptAttempt(attemptId: string, session?: CoursewareSessionInfo | null): Promise<AdoptAttemptResult> {
+  public async adoptAttempt(
+    attemptId: string,
+    session?: CoursewareSessionInfo | null,
+    options: { lessonId?: string | null } = {},
+  ): Promise<AdoptAttemptResult> {
+    const lessonId = options.lessonId || null;
     if (!session) {
       const err: any = new Error('Authentication required to adopt an attempt');
       err.status = 401;
@@ -204,8 +225,9 @@ export class CoursewareService {
       throw err;
     }
 
-    // 已归属当前学生 → 幂等返回
+    // 已归属当前学生 → 幂等返回（顺手补 null 课节，迁移前创建的 attempt 也能归位）
     if (attemptRow.student_id === studentId) {
+      this.fillAttemptLesson(attemptId, lessonId);
       return { attemptId, adopted: false, reused: true };
     }
 
@@ -214,9 +236,11 @@ export class CoursewareService {
     if (UNOWNED_OWNERS.includes(attemptRow.student_id)) {
       const info = this.db
         .prepare(
-          "UPDATE courseware_attempt SET student_id = ? WHERE id = ? AND student_id IN ('guest','teacher','teacher_preview','')",
+          `UPDATE courseware_attempt
+              SET student_id = ?, lesson_id = COALESCE(lesson_id, ?)
+            WHERE id = ? AND student_id IN ('guest','teacher','teacher_preview','')`,
         )
-        .run(studentId, attemptId);
+        .run(studentId, lessonId, attemptId);
 
       if (info.changes > 0) {
         await this.publishAttemptUpdated(attemptId, 'adopt');
@@ -233,10 +257,12 @@ export class CoursewareService {
       const newId = 'att_' + crypto.randomBytes(8).toString('hex');
       this.db
         .prepare(
-          'INSERT INTO courseware_attempt (id, courseware_id, student_id, started_at, status) VALUES (?, ?, ?, ?, ?)',
+          'INSERT INTO courseware_attempt (id, courseware_id, student_id, started_at, status, lesson_id) VALUES (?, ?, ?, ?, ?, ?)',
         )
-        .run(newId, attemptRow.courseware_id, studentId, Date.now(), 'active');
+        .run(newId, attemptRow.courseware_id, studentId, Date.now(), 'active', lessonId);
       own = { id: newId };
+    } else {
+      this.fillAttemptLesson(own.id, lessonId);
     }
 
     await this.publishAttemptUpdated(own.id, 'adopt');

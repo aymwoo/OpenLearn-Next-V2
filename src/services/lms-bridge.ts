@@ -48,10 +48,14 @@ async function adoptAttempt(attemptId: string): Promise<string> {
 
   const promise = (async () => {
     try {
+      // 带上课节上下文：服务端把它写到 attempt 上，成绩视图才能按课节过滤（Issue IL1BKS）。
+      const body = lastCoursewareContext?.lessonId
+        ? JSON.stringify({ lessonId: lastCoursewareContext.lessonId })
+        : '{}';
       const res = await fetch(`/api/courseware/attempts/${encodeURIComponent(attemptId)}/adopt`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: '{}',
+        body,
       });
       if (!res.ok) {
         if (res.status !== 401) {

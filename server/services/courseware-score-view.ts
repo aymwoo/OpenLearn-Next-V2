@@ -65,6 +65,8 @@ type AttemptRow = {
   courseware_name: string;
   student_id: string;
   student_name: string | null;
+  /** 迁移 098 起由 access-token / adopt 写入；迁移前的老行可能为 NULL */
+  lesson_id: string | null;
   score: number | null;
   completion: number | null;
   status: string;
@@ -143,29 +145,37 @@ function loadCoursewareAttempts(
     args.push(options.studentId);
   }
   if (options.lessonId) {
-    // 旧链路 `courseware_attempt` 没有 lesson_id 列（迁移 000 的原始 schema），
-    // 唯一能判断「这次提交属于哪一节课」的依据是迁移 085 的显式关联：
-    // `learning_surface_attempts.courseware_attempt_id`。
-    // 默认只保留在同课节 Surface 作答里被显式关联过的 attempt；
-    // 没被关联的旧提交无法归属课节，直接排除，避免把别节课的历史成绩混进来。
-    // `include-unattributed` 仅用于学生自读（只返回本人），避免旧课件出现「我还没有提交」。
-    if (options.legacyLessonScope !== 'include-unattributed') {
-      if (!hasTable(db, 'learning_surface_attempts')) return [];
-      where.push(
-        `a.id IN (SELECT sa_link.courseware_attempt_id FROM learning_surface_attempts sa_link
-                  WHERE sa_link.courseware_attempt_id IS NOT NULL
-                    AND sa_link.lesson_id = ?
-                    AND sa_link.is_preview = 0)`,
+    // 课节归属有两个来源，按「谁更确定」排序：
+    // 1. `courseware_attempt.lesson_id`（迁移 098 起由 access-token / adopt 直接写入，
+    //    是作答时的真实课节）；
+    // 2. 迁移 085 的 Surface 关联（`learning_surface_attempts.courseware_attempt_id`）
+    //    —— 迁移 098 之前创建、还没被回填的旧行只能靠它。
+    // 归属到**别的**课节的 attempt 一律不返回；两个来源都给不出课节的旧提交：
+    // 教师端排除（避免把别节课成绩混进来），学生自读用 `include-unattributed` 保留
+    // （否则旧课件上刚交完卷会显示「我还没有提交」）。
+    const hasLinkTable = hasTable(db, 'learning_surface_attempts');
+    const clauses = ['a.lesson_id = ?'];
+    const clauseArgs: unknown[] = [options.lessonId];
+    if (hasLinkTable) {
+      clauses.push(
+        `a.id IN (SELECT sa_link.courseware_attempt_id
+                    FROM learning_surface_attempts sa_link
+                   WHERE sa_link.courseware_attempt_id IS NOT NULL
+                     AND sa_link.lesson_id = ?
+                     AND sa_link.is_preview = 0)`,
       );
-      args.push(options.lessonId);
+      clauseArgs.push(options.lessonId);
     }
+    if (options.legacyLessonScope === 'include-unattributed') clauses.push('a.lesson_id IS NULL');
+    where.push(`(${clauses.join(' OR ')})`);
+    args.push(...clauseArgs);
   }
   const whereSql = where.length ? ` WHERE ${where.join(' AND ')}` : '';
   try {
     const rows = db
       .prepare(
         `SELECT cw.uuid AS courseware_uuid, cw.name AS courseware_name,
-                a.id AS attempt_id, a.student_id, a.status, a.started_at,
+                a.id AS attempt_id, a.student_id, a.status, a.started_at, a.lesson_id,
                 s.name AS student_name,
                 r.score, r.completion
            FROM courseware_attempt a
@@ -244,7 +254,7 @@ export function buildCoursewareScoreView(
       coursewareName: row.courseware_name,
       studentId: row.student_id,
       studentName: row.student_name || row.student_id,
-      lessonId: null,
+      lessonId: row.lesson_id || null,
       attemptId: row.attempt_id,
       score: row.score === null ? null : Number(row.score),
       completion: row.completion === null ? null : normalizeCompletionForDisplay(row.completion),

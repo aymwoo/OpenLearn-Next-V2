@@ -30,6 +30,11 @@ describe('unified courseware score view (Issue IKYP8P)', () => {
   const autoOnlyAttempt = `sa-auto-${branch}`;
   const bothScoreStudent = `stu-both-${branch}`;
   const bothScoreAttempt = `sa-both-${branch}`;
+  // 迁移 098：attempt 直接带 lesson_id（不靠 085 关联）的课节隔离用例
+  const scopedCoursewareId = `cw-scoped-${branch}`;
+  const scopedCoursewareUuid = `cw-scoped-uuid-${branch}`;
+  const scopedAttempt = `att-scoped-${branch}`;
+  const scopedLessonId = `lesson-scoped-${branch}`;
 
   beforeAll(() => {
     const db = kernelContainer.db;
@@ -231,6 +236,17 @@ describe('unified courseware score view (Issue IKYP8P)', () => {
       now,
       now + 30,
     );
+
+    // 迁移 098：attempt 自己带 lesson_id（access-token / adopt 写入），不依赖 085 关联
+    db.prepare(
+      'INSERT OR REPLACE INTO courseware (id, uuid, name, type, entry, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+    ).run(scopedCoursewareId, scopedCoursewareUuid, '课节归属课件', 'html', 'index.html', now);
+    db.prepare(
+      'INSERT OR REPLACE INTO courseware_attempt (id, courseware_id, student_id, started_at, status, lesson_id) VALUES (?, ?, ?, ?, ?, ?)',
+    ).run(scopedAttempt, scopedCoursewareId, stuA, now, 'completed', scopedLessonId);
+    db.prepare(
+      'INSERT OR REPLACE INTO submission_result (id, attempt_id, score, comment, completion, extra_json) VALUES (?, ?, ?, ?, ?, ?)',
+    ).run(`res-scoped-${branch}`, scopedAttempt, 75, '', 1, '{}');
   });
 
   afterAll(() => {
@@ -244,7 +260,13 @@ describe('unified courseware score view (Issue IKYP8P)', () => {
     );
     db.prepare('DELETE FROM learning_surfaces WHERE id IN (?, ?)').run(surfaceId, `surf-linked-${branch}`);
     db.prepare('DELETE FROM courseware_attempt WHERE id = ?').run(linkedAttempt);
-    db.prepare('DELETE FROM courseware WHERE id IN (?, ?)').run(coursewareId, linkedCoursewareId);
+    db.prepare('DELETE FROM submission_result WHERE attempt_id = ?').run(scopedAttempt);
+    db.prepare('DELETE FROM courseware_attempt WHERE id = ?').run(scopedAttempt);
+    db.prepare('DELETE FROM courseware WHERE id IN (?, ?, ?)').run(
+      coursewareId,
+      linkedCoursewareId,
+      scopedCoursewareId,
+    );
     db.prepare('DELETE FROM class_students WHERE class_id IN (?, ?)').run(classId, otherClassId);
     db.prepare('DELETE FROM students WHERE id IN (?, ?, ?, ?, ?)').run(
       stuA,
@@ -381,6 +403,31 @@ describe('unified courseware score view (Issue IKYP8P)', () => {
       lessonId: `lesson-other-${branch}`,
     });
     expect(otherLesson).toEqual([]);
+  });
+
+  it('IL1BKS：迁移 098 起 attempt 自带的 lesson_id 即可归属课节，不再要求 085 关联', () => {
+    const inLesson = buildCoursewareScoreView(kernelContainer.db, {
+      classId,
+      coursewareUuid: scopedCoursewareUuid,
+      lessonId: scopedLessonId,
+    });
+    expect(inLesson).toHaveLength(1);
+    expect(inLesson[0].score).toBe(75);
+    expect(inLesson[0].lessonId).toBe(scopedLessonId);
+    expect(inLesson[0].attemptId).toBe(scopedAttempt);
+
+    // 归属到别的课节的 attempt 在按课节查询时不再出现（旧链路「全部历史」问题）
+    const otherLesson = buildCoursewareScoreView(kernelContainer.db, {
+      classId,
+      coursewareUuid: scopedCoursewareUuid,
+      lessonId: `lesson-other-${branch}`,
+    });
+    expect(otherLesson).toEqual([]);
+
+    // 不带课节时仍能看到（管理员排查口径不变）
+    expect(
+      buildCoursewareScoreView(kernelContainer.db, { classId, coursewareUuid: scopedCoursewareUuid }),
+    ).toHaveLength(1);
   });
 
   it('IL1BKS：学生自读即使带课节，也保留无法归属课节的旧链路分数（旧课件不显示「我还没有提交」）', () => {
