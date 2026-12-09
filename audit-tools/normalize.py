@@ -117,6 +117,10 @@ CANONICAL_OVERRIDES = {
     "process": "process",
     "assignment-eval": "plugins",
     "builtin": "plugins",
+    # 内置活动创建 handler 插件（packages/plugins/classroom-activities.ts）：
+    # 为 official providers 的 6 个 create 命令补实现，由
+    # docs/reference/activity-ecosystem.md 统一描述，故归一到活动生态。
+    "classroom-activities": "activity-ecosystem",
     "management": "plugins",
     "vfs": "plugins",
 
