@@ -25,6 +25,8 @@ type ProgressPanelResponse = {
     id: string;
     students: TestRow[];
     summary: { total: number; done: number; pending: number; demoCount?: number };
+    /** Issue IL1BEQ：讨论活动留言数（主帖 + 回复）。 */
+    discussionCount?: number;
   }[];
 };
 
@@ -866,6 +868,122 @@ describe('学案式课时包路由 (IKVO15 · P0)', () => {
         expect(payload.activityId).toBe(`xuean:${activityId}`);
         expect(payload.studentId).toBe(studentId);
         expect(payload.nudgeCount).toBe(1);
+      } finally {
+        off();
+      }
+    });
+  });
+
+  describe('讨论留言事件 (IL1BEQ)', () => {
+    type DiscussionChangedEvent = {
+      lessonId: string;
+      activityId: string;
+      discussionId: string;
+      parentId: string | null;
+      authorId: string;
+      change: 'posted' | 'deleted';
+      removedCount?: number;
+    };
+
+    /** 事件是 detached 发布的，HTTP 响应可能先返回：轮询等到或超时。 */
+    const waitForEvents = async (events: unknown[], timeoutMs = 2000) => {
+      const deadline = Date.now() + timeoutMs;
+      while (events.length === 0 && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+      return events;
+    };
+
+    const createDiscussionActivity = async (): Promise<string> => {
+      const res = await fetchJson(`${baseUrl}/api/lessons/${lessonId}/activities`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...teacherCookie },
+        body: JSON.stringify({ type: 'discussion', title: '课堂讨论（事件测试）' }),
+      });
+      expect(res.status).toBe(201);
+      return String(res.body.id);
+    };
+
+    const panelDiscussionCount = async (activityId: string): Promise<number | undefined> => {
+      const res = await fetchJson<ProgressPanelResponse>(`${baseUrl}/api/lessons/${lessonId}/activity-progress`, {
+        headers: teacherCookie,
+      });
+      expect(res.status).toBe(200);
+      return res.body.activities.find((a) => a.id === activityId)?.discussionCount;
+    };
+
+    it('学生发帖后发布 lesson.discussion_changed，进度面板同步透出留言数', async () => {
+      const activityId = await createDiscussionActivity();
+      const events: DiscussionChangedEvent[] = [];
+      const off = kernelContainer.eventBus.subscribe(
+        'lesson.discussion_changed',
+        (event) => {
+          events.push(event.payload as unknown as DiscussionChangedEvent);
+        },
+        'test.discussion-events',
+      );
+      try {
+        const res = await fetchJson(`${baseUrl}/api/lesson-activities/${activityId}/discussions`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...studentCookie },
+          body: JSON.stringify({ content: '我觉得这个方案可行' }),
+        });
+        expect(res.status).toBe(200);
+
+        await waitForEvents(events);
+        expect(events).toHaveLength(1);
+        const payload = events[0];
+        expect(payload.lessonId).toBe(lessonId);
+        expect(payload.activityId).toBe(activityId);
+        expect(payload.discussionId).toBe(String(res.body.id));
+        expect(payload.change).toBe('posted');
+        expect(payload.authorId).toBe(studentId);
+        expect(payload.parentId).toBeNull();
+
+        expect(await panelDiscussionCount(activityId)).toBe(1);
+      } finally {
+        off();
+      }
+    });
+
+    it('作者删帖后发布 lesson.discussion_changed（deleted），带被移除的楼中楼条数', async () => {
+      const activityId = await createDiscussionActivity();
+      const created = await fetchJson(`${baseUrl}/api/lesson-activities/${activityId}/discussions`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...studentCookie },
+        body: JSON.stringify({ content: '主帖' }),
+      });
+      const reply = await fetchJson(`${baseUrl}/api/lesson-activities/${activityId}/discussions`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...teacherCookie },
+        body: JSON.stringify({ content: '教师回复', parentId: String(created.body.id) }),
+      });
+      expect(reply.status).toBe(200);
+      expect(await panelDiscussionCount(activityId)).toBe(2);
+
+      const events: DiscussionChangedEvent[] = [];
+      const off = kernelContainer.eventBus.subscribe(
+        'lesson.discussion_changed',
+        (event) => {
+          events.push(event.payload as unknown as DiscussionChangedEvent);
+        },
+        'test.discussion-delete-events',
+      );
+      try {
+        const res = await fetchJson(`${baseUrl}/api/discussions/${String(created.body.id)}`, {
+          method: 'DELETE',
+          headers: studentCookie,
+        });
+        expect(res.status).toBe(200);
+
+        await waitForEvents(events);
+        expect(events).toHaveLength(1);
+        expect(events[0].change).toBe('deleted');
+        expect(events[0].discussionId).toBe(String(created.body.id));
+        // 主帖 + 一条回复 = 2 条被一并移除
+        expect(events[0].removedCount).toBe(2);
+
+        expect(await panelDiscussionCount(activityId)).toBe(0);
       } finally {
         off();
       }

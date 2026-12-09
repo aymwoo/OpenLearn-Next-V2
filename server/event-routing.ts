@@ -523,6 +523,26 @@ export const SOCKET_ROUTES: readonly SocketRoute[] = [
     description: '教师催办学案活动 → 学生本人房间（学生端刷新并显示催办角标）',
   },
   {
+    eventType: 'lesson.discussion_changed',
+    socketEvent: 'lesson-discussion-changed',
+    // Issue IL1BEQ：讨论留言对全班可见（讨论区接口本就按班级成员放行），
+    // 所以既投课节房间（学生看到教师回复）也投课节教师房间与班主任房间
+    //（教师停留在任意视图都能看到学生新留言）。载荷不含正文，客户端回拉。
+    rooms: (event, deps) => {
+      const payload = event.payload as any;
+      const lessonId = payload?.lessonId;
+      if (typeof lessonId !== 'string' || !lessonId) return [];
+      const rooms = new Set<string>([lessonStaffRoom(lessonId)]);
+      if (isRealLessonRoom(lessonId)) rooms.add(lessonId);
+      const classId =
+        typeof payload?.classId === 'string' && payload.classId ? payload.classId : lessonClassId(event, deps);
+      const ownerRoom = classId ? classOwnerRoom(deps.db, classId) : null;
+      if (ownerRoom) rooms.add(ownerRoom);
+      return [...rooms];
+    },
+    description: '学案讨论留言新增/删除 → 课节房间 + 课节教师房间 + 班主任房间（客户端回拉正文）',
+  },
+  {
     eventType: 'courseware.attempt_updated',
     socketEvent: 'courseware-attempt-updated',
     // attempt 表没有 lesson_id，无法按课节定向；投 attempt 归属学生 + 教师房间，

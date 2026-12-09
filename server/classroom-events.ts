@@ -56,6 +56,15 @@ export const CLASSROOM_EVENTS = {
   SEGMENT_GATE_OVERRIDE_REVOKED: 'segment.gate_override_revoked',
   /** 教师切换环节 / 活动的开放状态（follow / open / closed），见 Issue IL160Z */
   OPEN_STATE_CHANGED: 'lesson.open_state_changed',
+  /**
+   * 学案讨论区留言新增 / 删除（Issue IL1BEQ）。
+   *
+   * 投「课节房间 + 课节教师房间 + 班主任房间」：课节教师房间里的教师端讨论视图
+   * 据此免轮询看到学生新留言；课节房间让同课节学生也能看到教师的回复。
+   * 载荷只带定位字段（lessonId / activityId / change），正文由客户端回拉，
+   * 因此不会把留言内容塞进 WebSocket 帧。
+   */
+  DISCUSSION_CHANGED: 'lesson.discussion_changed',
 } as const;
 
 export type ClassroomEventType = (typeof CLASSROOM_EVENTS)[keyof typeof CLASSROOM_EVENTS];

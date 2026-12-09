@@ -15,13 +15,9 @@ import { useOptionalAppData } from '../../../context/AppDataContext.js';
 import { ExtensionPointRenderer } from '../../../plugin-host/extension-point-renderer';
 import type { ActivityProgressSlotView } from '../../../plugin-host/types';
 import { onSocketInstance } from '../../../services/socket-service';
-import { Loader2, ChevronDown, ChevronRight, RefreshCw } from 'lucide-react';
-
-/** 学生上报活动进度后，服务端只投「课节教师房间 + 班主任房间」的刷新信号 */
-export const ACTIVITY_PROGRESS_EVENT = 'activity-progress-updated';
-
-/** 与服务端 `presence.lessonStaffRoom` 同口径的房间名（学生永不加入） */
-export const lessonStaffRoomName = (lessonId: string) => `lesson-staff-${lessonId}`;
+import { ACTIVITY_PROGRESS_EVENT, LESSON_DISCUSSION_EVENT, lessonStaffRoomName } from '../../xuean/live-events';
+import { DiscussionThread } from './DiscussionThread';
+import { Loader2, ChevronDown, ChevronRight, MessageSquare, RefreshCw } from 'lucide-react';
 
 type PanelActivity = {
   id: string;
@@ -29,8 +25,11 @@ type PanelActivity = {
   order_index: number;
   type: string;
   title: string;
+  config_json?: string | null;
   students: PanelStudent[];
   summary: { total: number; done: number; pending: number; demoCount?: number };
+  /** Issue IL1BEQ：讨论活动的留言总数（主帖 + 回复），列表行据此显示角标。 */
+  discussionCount?: number;
 };
 
 type PanelStudent = {
@@ -138,8 +137,9 @@ export function ProgressPanel({
     void refresh();
   }, [refresh]);
 
-  // 学生上报活动进度 → 服务端事件只投课节教师房间，这里 300ms 防抖后静默刷新。
-  // 15s 轮询对账（useLessonProgressReconciliation）负责兜底丢事件的情况。
+  // 学生上报活动进度 / 讨论区有新留言 → 服务端只投课节教师房间，这里 300ms 防抖后静默刷新。
+  // 15s 轮询对账（useLessonProgressReconciliation）负责兜底丢事件的情况；讨论留言的
+  // 实时正文由展开的 DiscussionThread 自己订阅同一事件回拉，这里只负责列表角标计数。
   useEffect(() => {
     if (!lessonId) return;
     const room = lessonStaffRoomName(lessonId);
@@ -147,7 +147,7 @@ export function ProgressPanel({
     let debounceTimer: ReturnType<typeof setTimeout> | null = null;
 
     const handler = (payload: { lessonId?: string } | undefined) => {
-      if (payload?.lessonId !== lessonId) return;
+      if (payload?.lessonId && payload.lessonId !== lessonId) return;
       if (debounceTimer) clearTimeout(debounceTimer);
       debounceTimer = setTimeout(() => {
         debounceTimer = null;
@@ -158,16 +158,19 @@ export function ProgressPanel({
     const bind = (socket: Socket) => {
       if (bound === socket) return;
       bound?.off(ACTIVITY_PROGRESS_EVENT, handler);
+      bound?.off(LESSON_DISCUSSION_EVENT, handler);
       bound = socket;
       // 面板可能在课节未开课时打开（房间由服务端在开课时补挂），这里显式订阅
       socket.emit('join-room', room);
       socket.on(ACTIVITY_PROGRESS_EVENT, handler);
+      socket.on(LESSON_DISCUSSION_EVENT, handler);
     };
 
     const offReady = onSocketInstance(bind);
     return () => {
       offReady();
       bound?.off(ACTIVITY_PROGRESS_EVENT, handler);
+      bound?.off(LESSON_DISCUSSION_EVENT, handler);
       if (debounceTimer) clearTimeout(debounceTimer);
     };
   }, [lessonId, refresh]);
@@ -178,8 +181,9 @@ export function ProgressPanel({
 
   // 课中「环节工作区」只呈现本环节对应的活动：学案环节与活动按类型一一对应
   // （预习 → 阅读、研读 → 作品提交、练习 → 测验），不传 activityType 时保持整节课全景（备课面）。
+  // 讨论是跨环节的课堂互动（Issue IL1BEQ）：任何环节都要能看到留言，所以不被环节过滤掉。
   const activities = activityType
-    ? (data?.activities ?? []).filter((a) => a.type === activityType)
+    ? (data?.activities ?? []).filter((a) => a.type === activityType || a.type === 'discussion')
     : (data?.activities ?? []);
 
   const overallRate =
@@ -382,6 +386,15 @@ export function ProgressPanel({
                         当前
                       </span>
                     )}
+                    {a.type === 'discussion' && (
+                      <span
+                        data-testid="discussion-count-badge"
+                        className="inline-flex items-center gap-1 rounded border border-theme/60 bg-surface-secondary/60 px-1 py-0.5 text-[10px] font-bold text-muted"
+                      >
+                        <MessageSquare size={11} aria-hidden="true" />
+                        {a.discussionCount ?? 0} 条留言
+                      </span>
+                    )}
                   </div>
                   <p className="text-sm font-semibold text-main truncate">{a.title}</p>
                 </div>
@@ -403,9 +416,16 @@ export function ProgressPanel({
                 </div>
               </button>
 
-              {/* 展开：插件活动实时视图 + 学生明细表格 */}
+              {/* 展开：讨论留言（Issue IL1BEQ）+ 插件活动实时视图 + 学生明细表格 */}
               {isOpen && (
                 <>
+                  {a.type === 'discussion' && (
+                    <DiscussionThread
+                      activityId={a.id}
+                      lessonId={a.lesson_id || lessonId}
+                      configJson={a.config_json ?? null}
+                    />
+                  )}
                   <div className="px-3 pt-2 empty:hidden">
                     <ExtensionPointRenderer
                       slot="xuean.activity.teacher"

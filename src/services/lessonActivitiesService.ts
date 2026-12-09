@@ -176,6 +176,33 @@ export async function nudgeActivity(activityId: string, studentId: string) {
   return { ok: true, data: await res.json() };
 }
 
+// ── 活动讨论区（Issue IL1BEQ）────────────────────────────────────────────
+export type LessonDiscussionPost = {
+  id: string;
+  activity_id: string;
+  author_id: string;
+  author_name?: string | null;
+  content: string;
+  parent_id: string | null;
+  created_at: number;
+};
+
+export async function getLessonDiscussions(activityId: string) {
+  const res = await fetch(`/api/lesson-activities/${encodeURIComponent(activityId)}/discussions`);
+  if (!res.ok) return { ok: false, error: await res.json().catch(() => ({})) };
+  return { ok: true, data: (await res.json()) as LessonDiscussionPost[] };
+}
+
+export async function postLessonDiscussion(activityId: string, payload: { content: string; parentId?: string | null }) {
+  const res = await fetch(`/api/lesson-activities/${encodeURIComponent(activityId)}/discussions`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ content: payload.content, parentId: payload.parentId ?? null }),
+  });
+  if (!res.ok) return { ok: false, error: await res.json().catch(() => ({})) };
+  return { ok: true, data: (await res.json()) as LessonDiscussionPost };
+}
+
 // ── 活动级进度面板（教师端）─────────────────────────────────────────────
 export async function getActivityProgressPanel(lessonId: string) {
   const res = await fetch(`/api/lessons/${lessonId}/activity-progress`);

@@ -2,8 +2,11 @@
  * 讨论活动：学生发帖 / 回复，帖子来自 lesson_discussions。
  */
 import { useCallback, useEffect, useState } from 'react';
+import type { Socket } from 'socket.io-client';
 import { parseActivityConfig, readBoolean, readString } from '../../../xuean/activity-config';
 import { readXueanFieldFormat } from '../../../../../packages/core/activity-contract/editor-fields';
+import { LESSON_DISCUSSION_EVENT } from '../../../xuean/live-events';
+import { onSocketInstance } from '../../../../services/socket-service';
 import { MarkdownOrPlain } from '../../../../components/MarkdownContent';
 import { isActivityDone, submitActivityModule, type StudentActivityModuleProps } from './module-shared';
 
@@ -63,6 +66,36 @@ export function DiscussionActivityCard({
   useEffect(() => {
     void load();
   }, [load]);
+
+  // 同活动的其他人（教师或同学）发言后服务端广播 `lesson.discussion_changed`：
+  // 课堂上学生已随课节加入课节房间，这里按活动过滤后静默回拉，不额外 join-room。
+  useEffect(() => {
+    let bound: Socket | null = null;
+    let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const handler = (payload?: { activityId?: string }) => {
+      if (payload?.activityId && payload.activityId !== activity.id) return;
+      if (debounceTimer) clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(() => {
+        debounceTimer = null;
+        void load();
+      }, 300);
+    };
+
+    const bind = (socket: Socket) => {
+      if (bound === socket) return;
+      bound?.off(LESSON_DISCUSSION_EVENT, handler);
+      bound = socket;
+      socket.on(LESSON_DISCUSSION_EVENT, handler);
+    };
+
+    const offReady = onSocketInstance(bind);
+    return () => {
+      offReady();
+      bound?.off(LESSON_DISCUSSION_EVENT, handler);
+      if (debounceTimer) clearTimeout(debounceTimer);
+    };
+  }, [activity.id, load]);
 
   const post = async () => {
     const trimmed = content.trim();
