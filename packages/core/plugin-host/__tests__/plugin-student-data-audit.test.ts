@@ -13,8 +13,11 @@ import {
   IAIServiceToken,
   IPointsLedgerServiceToken,
   IPointsDimensionRegistryToken,
+  ICreditAwardServiceToken,
   type IPointsLedgerService,
 } from '../../di/interfaces.js';
+import { PointsLedgerService } from '../../di/points-ledger-service.js';
+import { CreditAwardService } from '../../di/credit-award-service.js';
 import { CAP_STUDENT_DATA_READ, CAP_STUDENT_DATA_WRITE } from '../method-policy.js';
 import { setAuditSinkForTests, type AuditRecord } from '../../observability/audit-log.js';
 import { ServiceHost } from '../../worker-runtime/service-host.js';
@@ -304,6 +307,85 @@ describe('Plugin Student Data Privacy & Audit (Issue #145)', () => {
       expect(audit?.operation).toBe('write');
       expect(audit?.hasCapability).toBe(false);
       expect(audit?.denied).toBe(true);
+    });
+
+    it('Worker 插件带幂等键写积分收敛到统一发放服务，重复键不重复加分（W1）', async () => {
+      // 真实账本/发放服务 + 内存库，验证插件路径的幂等与审计归因。
+      db.exec(`
+        CREATE TABLE student_point_logs (
+          id TEXT PRIMARY KEY, student_id TEXT NOT NULL, class_id TEXT NOT NULL,
+          dimension_id TEXT NOT NULL, plugin_id TEXT, delta_points REAL NOT NULL,
+          reason TEXT NOT NULL, created_at INTEGER NOT NULL
+        );
+        CREATE TABLE credit_awards (
+          id TEXT PRIMARY KEY, student_id TEXT NOT NULL, class_id TEXT NOT NULL,
+          dimension_id TEXT NOT NULL, delta_points REAL NOT NULL, source TEXT NOT NULL,
+          reason TEXT NOT NULL, idempotency_key TEXT NOT NULL, point_log_id TEXT NOT NULL,
+          actor_id TEXT, created_at INTEGER NOT NULL
+        );
+        CREATE UNIQUE INDEX uq_credit_awards_idem ON credit_awards(student_id, idempotency_key);
+        CREATE TABLE class_students (
+          class_id TEXT NOT NULL, student_id TEXT NOT NULL, joined_at INTEGER NOT NULL,
+          PRIMARY KEY (class_id, student_id)
+        );
+        INSERT INTO class_students VALUES ('class-1', 'stu-worker-writer', 0);
+      `);
+      const awardDb = db as unknown as Database.Database;
+      await serviceRegistry.register(
+        ICreditAwardServiceToken,
+        new CreditAwardService(awardDb, new PointsLedgerService(awardDb)),
+      );
+
+      const postedMessages: unknown[] = [];
+      const mockTransport = {
+        postMessage: vi.fn((msg) => postedMessages.push(msg)),
+      } as unknown as IWorkerTransport;
+      const mockCapGuard = { check: vi.fn().mockReturnValue(true) } as unknown as ConstructorParameters<
+        typeof ServiceHost
+      >[1];
+      const serviceHost = new ServiceHost(
+        serviceRegistry,
+        mockCapGuard,
+        'plugin:ext-worker-writer',
+        [CAP_STUDENT_DATA_WRITE],
+        undefined,
+        undefined,
+        'ext-worker-writer',
+        undefined,
+        new Set(['@openlearn/core:IPointsLedgerService']),
+      );
+
+      const invoke = (invokeId: string): InvokeMessage => ({
+        type: 'invoke',
+        invokeId,
+        token: '@openlearn/core:IPointsLedgerService',
+        method: 'addPoints',
+        args: ['stu-worker-writer', 'class-1', 'reward_credit', 10, '课堂表现', undefined, 'idem-plugin-1'],
+      });
+
+      await serviceHost.handleInvoke(invoke('inv-w1'), mockTransport);
+      await serviceHost.handleInvoke(invoke('inv-w2'), mockTransport);
+
+      const results = postedMessages.filter(
+        (m): m is { type: string; value: { id: string } } => (m as { type?: string })?.type === 'result',
+      );
+      expect(results).toHaveLength(2);
+      expect(results[1].value.id).toBe(results[0].value.id);
+      expect((db.prepare('SELECT COUNT(*) AS n FROM credit_awards').get() as { n: number }).n).toBe(1);
+      expect(
+        (
+          db
+            .prepare('SELECT COALESCE(SUM(delta_points), 0) AS n FROM student_point_logs WHERE student_id = ?')
+            .get('stu-worker-writer') as { n: number }
+        ).n,
+      ).toBe(10);
+      // 审计来源为 plugin:<id>，而非裸账本写入。
+      expect(mockLedger.addPoints).not.toHaveBeenCalled();
+      const audit = auditLogs.find(
+        (r) => r.event === 'plugin.student_data_access' && r.studentId === 'stu-worker-writer',
+      );
+      expect(audit?.operation).toBe('write');
+      expect(audit?.hasCapability).toBe(true);
     });
   });
 });

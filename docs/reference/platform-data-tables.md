@@ -593,7 +593,7 @@ MFE 远端登记。MFE 执行边界已移除，表保留作历史数据兼容。
 
 <!-- AUTO-GENERATED:table-inventory BEGIN -->
 
-共 **115** 张表（迁移 88 个，金样生成于 2026-12-02T22:53:42.300Z）。列清单为列名（类型与约束见迁移 SQL）：
+共 **118** 张表（迁移 96 个，金样生成于 2026-12-08T07:44:19.615Z）。列清单为列名（类型与约束见迁移 SQL）：
 
 - `_academic_year_backfill`: backfilled_at, id
 - `_class_passcode_encryption`: id, note
@@ -639,7 +639,8 @@ MFE 远端登记。MFE 执行边界已移除，表保留作历史数据兼容。
 - `computer_labs`: cols, created_at, id, room_number, rows
 - `course_enrollments`: class_id, course_id, enrolled_at, student_id
 - `courses`: created_at, description, id, owner_user_id, term, thumbnail, title, updated_at, visibility
-- `courseware`: auto_submit_policy, created_at, entry, id, name, network_policy, type, uuid
+- `courseware`: auto_submit_policy, content_sha256, created_at, entry, id, mime, name, network_policy, original_name, size_bytes, type, uploader_id, uploader_name, uuid
+- `courseware_answer_details`: attempt_id, changes, elapsed_ms, first_at, id, is_correct, item_id, kind, label, last_at, max_score, qid, response_json, score, source, stem
 - `courseware_attempt`: courseware_id, finished_at, id, started_at, status, student_id
 - `courseware_bridge_events`: attempt_id, class_id, courseware_id, created_at, detail_json, error_code, event_type, id, lesson_id, student_id
 - `courseware_idempotency`: attempt_id, created_at, message_id, request_hash, response_json, response_status
@@ -656,13 +657,13 @@ MFE 远端登记。MFE 执行边界已移除，表保留作历史数据兼容。
 - `learning_surface_attempts`: attempt_no, auto_score, completion, courseware_attempt_id, created_at, graded_at, graded_by, id, is_preview, lesson_id, max_score, renderer_id, score, state_json, status, student_id, submitted_at, surface_id, updated_at
 - `learning_surface_events`: attempt_id, created_at, event_type, id, payload_json, seq
 - `learning_surfaces`: content_ref_json, created_at, deleted_at, id, kind, lesson_id, owner_id, updated_at
-- `lesson_activities`: config_json, created_at, descriptor_version, due_at, group_mode, id, lesson_id, order_index, peer_review, provider_id, release_at, required, rubric_json, submission_type, surface_id, title, type, updated_at, visible
+- `lesson_activities`: config_json, created_at, descriptor_version, due_at, group_mode, id, lesson_id, order_index, peer_review, provider_id, release_at, required, rubric_json, segment_id, submission_type, surface_id, title, type, updated_at, visible
 - `lesson_activity_blocks`: block_type, content_json, created_at, id, lesson_id, order_index, surface_id, updated_at
 - `lesson_checkins`: checked_in_at, lesson_id, student_id
 - `lesson_discussions`: activity_id, author_id, content, created_at, id, parent_id, updated_at
 - `lesson_preset_polls`: correct_option, created_at, id, lesson_id, options_json, question_type, sort_order, title, updated_at
 - `lesson_quiz_submissions`: answer, element_id, id, is_correct, lesson_id, score, student_id, student_name, submitted_at, time_spent_ms
-- `lessons`: content, course_id, created_at, creator_id, delivery_mode, id, mode_pack_id, progress_conditions, progress_mode, source_package_hash, source_package_id, source_package_key, timeline, title, updated_at
+- `lessons`: content, course_id, created_at, creator_id, default_lock_mode, delivery_mode, id, mode_pack_id, progress_conditions, progress_mode, source_package_hash, source_package_id, source_package_key, timeline, title, updated_at
 - `mfe_remotes`: created_at, entry, meta, name, updated_at
 - `pending_commands`: actor_id, command_type, created_at, id, payload
 - `pending_side_effects`: attempts, biz_key, correlation_id, created_at, id, last_error, max_attempts, next_retry_at, op, origin_actor_id, payload, resolved_at, source, status, updated_at
@@ -679,15 +680,17 @@ MFE 远端登记。MFE 执行边界已移除，表保留作历史数据兼容。
 - `plugin_storage`: key, plugin_id, updated_at, value
 - `plugin_submission_versions`: assignment_id, attempt_id, files_json, id, is_late, link_url, student_id, submission_id, submitted_at, text_content, version
 - `plugin_submissions`: assignment_id, attempt_id, created_at, file_path, id, lesson_id, student_id, updated_at, version
+- `plugin_user_scopes`: enabled, plugin_id, updated_at, user_id
 - `plugins`: created_at, execution_mode, file_path, id, loader_version, manifest, name, source_code, status, updated_at, version, zip_package
 - `processes`: created_at, id, logs, name, payload, plugin_id, state, status, task_type, updated_at
+- `question_asset_links`: assessment_id, asset_id, bank_item_id, created_at, id
 - `question_bank_items`: answer_key_json, config_json, created_at, difficulty, id, owner_id, stem, tags_json, type, updated_at, visibility
 - `reward_catalog`: available_from, available_until, color, cost_points, created_at, description, eligibility_json, icon, id, name, name_en, redeemed_count, sort_order, status, stock, updated_at
 - `reward_redemptions`: actor_id, balance_after, balance_before, class_id, cost_points, created_at, id, idempotency_key, point_log_id, reason, reward_id, reward_name, status, student_id
 - `schedules`: academic_year, class_id, created_at, id, lesson_id, notes, scheduled_date, status, time_slot
 - `segment_gate_overrides`: actor_id, created_at, lesson_id, reason, segment_id, student_id
 - `segment_visits`: entered_at, id, left_at, lesson_id, segment_id, student_id
-- `site_settings`: academic_start_month, allow_public_student_lookup, allow_teacher_registration, allow_unsigned_plugins, api_body_limit_mb, bridge_hook_telemetry, community_install_enabled, community_registry_url, current_academic_year, default_theme_id, file_storage_config, http_access_log_ignore, http_access_log_mode, http_slow_ms, id, logo_url, logout_clear_site_data, mode_pack_show_xuean_tab, mode_packs_enabled, site_name, slogan, upload_max_file_mb
+- `site_settings`: academic_start_month, allow_public_student_lookup, allow_teacher_registration, allow_unsigned_plugins, api_body_limit_mb, bridge_hook_telemetry, community_install_enabled, community_registry_url, current_academic_year, default_theme_id, file_storage_config, http_access_log_ignore, http_access_log_mode, http_slow_ms, id, logo_url, logout_clear_site_data, mode_pack_show_xuean_tab, mode_packs_enabled, question_import_max_file_mb, site_name, slogan, upload_max_file_mb
 - `skill_bindings`: enabled, id, roles_json, scope_id, scope_type, skill_id, surface, updated_at, updated_by
 - `skill_config_rollbacks`: applied_by, created_at, id, patch_json, previous_json, rolled_back_at, rolled_back_by, run_id
 - `skill_runs`: actor_id, artifact_kind, created_at, error, finished_at, id, scope_json, skill_id, status, surface

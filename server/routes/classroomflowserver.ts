@@ -245,6 +245,27 @@ export function registerClassroomFlowServerRoutes(app: Express): void {
     }
   });
 
+  // ── 我的兑换（G5，学生本人）───────────────────────────────────────────
+  app.get('/api/classroomflowserver/redemptions', requireScopedAuth('self'), async (req: Request, res) => {
+    try {
+      const svc =
+        await kernelContainer.serviceRegistry.resolve<ICreditRedemptionService>(ICreditRedemptionServiceToken);
+      const session = getSession(req);
+      const studentId = studentActorId(session);
+      if (!studentId) return res.status(401).json({ success: false, error: 'Not a student session' });
+
+      const classId = String(req.query.classId ?? '');
+      const classAuth = authorizeClass(kernelContainer.db, session, classId, 'member');
+      if (!classAuth.ok) return deny(res, classAuth.status, classAuth.error);
+
+      const limit = typeof req.query.limit === 'string' ? Number(req.query.limit) : 50;
+      const redemptions = svc.getRedemptions(studentId, classId, Number.isFinite(limit) ? limit : 50);
+      return res.json({ success: true, redemptions });
+    } catch (e) {
+      return sendSafeError(res, e, 500);
+    }
+  });
+
   // ── 学分余额查询（本人或班级教师/管理员）──────────────────────────────
   app.get('/api/classroomflowserver/credits/summary', requireScopedAuth('self'), async (req: Request, res) => {
     try {

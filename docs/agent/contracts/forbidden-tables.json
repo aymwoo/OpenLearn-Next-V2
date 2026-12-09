@@ -38,6 +38,9 @@
     "demo_data_registry",
     "whiteboard_elements",
     "student_point_logs",
+    "reward_catalog",
+    "reward_redemptions",
+    "credit_awards",
     "lianyun_research_activities",
     "lianyun_research_groups",
     "lianyun_research_submissions",
@@ -48,5 +51,5 @@
     "ai_personas",
     "ai_persona_governance"
   ],
-  "total": 45
+  "total": 48
 }

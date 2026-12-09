@@ -266,6 +266,58 @@ export class CreditRedemptionService {
     return result;
   }
 
+  /** 我的兑换（G5）：按班级倒序列出本人兑换记录。studentId 由调用方从会话派生。 */
+  getRedemptions(
+    studentId: string,
+    classId: string,
+    limit = 50,
+  ): Array<{
+    id: string;
+    studentId: string;
+    classId: string;
+    rewardId: string;
+    rewardName: string | null;
+    costPoints: number;
+    status: string;
+    balanceBefore: number;
+    balanceAfter: number;
+    createdAt: number;
+  }> {
+    const rows = this.db
+      .prepare(
+        `SELECT id, student_id, class_id, reward_id, reward_name, cost_points,
+                status, balance_before, balance_after, created_at
+           FROM reward_redemptions
+          WHERE student_id = ? AND class_id = ?
+          ORDER BY created_at DESC
+          LIMIT ?`,
+      )
+      .all(studentId, classId, Math.max(1, Math.min(200, limit))) as Array<{
+      id: string;
+      student_id: string;
+      class_id: string;
+      reward_id: string;
+      reward_name: string | null;
+      cost_points: number;
+      status: string;
+      balance_before: number;
+      balance_after: number;
+      created_at: number;
+    }>;
+    return rows.map((r) => ({
+      id: r.id,
+      studentId: r.student_id,
+      classId: r.class_id,
+      rewardId: r.reward_id,
+      rewardName: r.reward_name,
+      costPoints: r.cost_points,
+      status: r.status,
+      balanceBefore: r.balance_before,
+      balanceAfter: r.balance_after,
+      createdAt: r.created_at,
+    }));
+  }
+
   /** 查询某学生当前可用余额（供门面 credits/summary 复用） */
   getBalance(studentId: string, classId: string, dimensionId?: string): number {
     const dim = dimensionId || this.defaultDimension;

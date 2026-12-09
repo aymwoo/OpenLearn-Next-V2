@@ -36,6 +36,7 @@
 import type { Request, Response, NextFunction } from 'express';
 import type Database from 'better-sqlite3';
 import { kernelContainer } from '../../packages/core/kernel/index.js';
+import { ICreditAwardServiceToken } from '../../packages/core/di/interfaces.js';
 import {
   XUEAN_EDITOR_FIELDS,
   sanitizeXueanFieldFormat,
@@ -1501,7 +1502,7 @@ export function registerLessonActivitiesRoutes(ctx: ServerContext) {
   // ══════════════════════════════════════════════════════════════════════
 
   // 教师批阅/验证：写 verified + 可选 score + 状态置 graded/submitted
-  const verifyProgressHandler = (req: Request, res: Response) => {
+  const verifyProgressHandler = async (req: Request, res: Response) => {
     try {
       const activityId = req.params.id;
       const session = requestSession(req);
@@ -1543,17 +1544,25 @@ export function registerLessonActivitiesRoutes(ctx: ServerContext) {
         ).run(newStatus ?? null, scoreVal ?? null, ts, ts, progressRevision, activityId, studentId);
       }
 
-      // 积分闭环：批阅给分时写入 student_point_logs
+      // 积分闭环（W1）：批阅给分收敛到统一发放服务，补幂等键与统一的
+      // points.awarded payload。此前裸 INSERT 无幂等、无事件、无班级归属校验。
       if (scoreVal != null) {
         const classRow = readDb
           .prepare('SELECT class_id FROM schedules WHERE lesson_id = ? LIMIT 1')
           .get(activity.lesson_id) as { class_id: string } | undefined;
         if (classRow) {
-          const pointId = `pt_${randomId()}`;
-          db.prepare(
-            `INSERT INTO student_point_logs (id, student_id, class_id, dimension_id, delta_points, reason, created_at)
-             VALUES (?, ?, ?, 'xuean_activity', ?, ?, ?)`,
-          ).run(pointId, studentId, classRow.class_id, scoreVal, `学案活动批阅加分：${activity.title}`, ts);
+          const svc = await kernelContainer.serviceRegistry.resolve(ICreditAwardServiceToken);
+          svc.award({
+            studentId,
+            classId: classRow.class_id,
+            dimensionId: 'xuean_activity',
+            deltaPoints: scoreVal,
+            source: 'assignment',
+            // 同一 (活动, 学生, 分数) 只发一次；改分视为新的业务动作。
+            idempotencyKey: `xuean:${activityId}:${studentId}:${scoreVal}`,
+            reason: `学案活动批阅加分：${activity.title}`,
+            actorId: actorUserId(session),
+          });
         }
       }
 

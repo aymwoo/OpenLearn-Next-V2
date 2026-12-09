@@ -1291,6 +1291,72 @@ export class ServiceHost {
               `${isRead ? '读取' : '写入'}学生数据需要 '${requiredCap}' 能力`,
           );
         }
+
+        // 积分商城 M1（W1）：插件带幂等键（第 7 个参数）写积分时，收敛到
+        // 统一发放服务，复用其班级归属校验、来源白名单与幂等唯一索引；
+        // 插件发起的兑换/发放因此可被审计归因（source = plugin:<id>）。
+        // 旧调用（无幂等键）保持裸写兼容，避免破坏既有插件。
+        if (msg.method === 'addPoints') {
+          const args = effectiveArgs as unknown[];
+          const idempotencyKey = typeof args[6] === 'string' && args[6] ? (args[6] as string) : null;
+          if (idempotencyKey) {
+            const [studentId, classId, dimensionId, deltaPoints, reason, pluginIdArg] = args as [
+              string,
+              string,
+              string,
+              number,
+              string,
+              string | undefined,
+            ];
+            let awardSvc:
+              | {
+                  award(input: unknown): {
+                    ok: boolean;
+                    code?: string;
+                    message?: string;
+                    pointLogId?: string;
+                  };
+                }
+              | undefined;
+            try {
+              awardSvc = (await this.resolveService('@openlearn/core:ICreditAwardService')) as typeof awardSvc;
+            } catch {
+              awardSvc = undefined;
+            }
+            if (awardSvc) {
+              const owner = pluginIdArg || this.pluginId || this.pluginActorId.replace(/^plugin:/, '');
+              const result = awardSvc.award({
+                studentId,
+                classId,
+                dimensionId,
+                deltaPoints: Number(deltaPoints),
+                source: `plugin:${owner}`,
+                idempotencyKey,
+                reason,
+                actorId: this.pluginActorId,
+              });
+              if (!result.ok) {
+                throw new Error(`积分发放被拒：${result.code ?? 'UNKNOWN'} ${result.message ?? ''}`);
+              }
+              // 返回与 PointsLedgerService.addPoints 同形的 logItem，保持插件侧契约。
+              transport.postMessage({
+                type: 'result',
+                invokeId: msg.invokeId,
+                value: {
+                  id: result.pointLogId,
+                  studentId,
+                  classId,
+                  dimensionId,
+                  pluginId: owner,
+                  deltaPoints: Number(deltaPoints),
+                  reason,
+                  createdAt: Date.now(),
+                },
+              });
+              return;
+            }
+          }
+        }
       }
 
       // ── Get the method from the service instance ───────────────────

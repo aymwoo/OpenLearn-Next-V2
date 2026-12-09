@@ -310,11 +310,11 @@ export function StudentGrowthProfileModal({
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            delta,
-            dimension: 'attribution',
-            reason,
             classId,
-            lessonId,
+            dimensionId: 'attribution',
+            deltaPoints: delta,
+            reason,
+            idempotencyKey: crypto.randomUUID(),
           }),
         });
       }

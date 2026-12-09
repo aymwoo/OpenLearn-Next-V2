@@ -32,6 +32,7 @@ const ATTEMPT_A = 'attempt-scope-a';
 const WATCHED_EVENTS = [
   'assignment-graded-toast',
   'classroom:points_awarded',
+  'classroom:reward_redeemed',
   'whiteboard-quiz-answered',
   'whiteboard-quiz-answered-staff',
   'courseware-attempt-updated',
@@ -179,6 +180,23 @@ describe('Socket 事件投递范围（学生数据不得全局广播）', () => 
     expect(eventsOf(staff, 'classroom:points_awarded')).toHaveLength(1);
     expect(eventsOf(studentB, 'classroom:points_awarded')).toHaveLength(0);
     expect(eventsOf(classmateA, 'classroom:points_awarded')).toHaveLength(0);
+  });
+
+  it('reward.redeemed：投兑换者本人 + 教师房间，不投同班其他学生', async () => {
+    reset();
+    await publish('reward.redeemed', {
+      redemptionId: 'red-scope',
+      studentId: STUDENT_A,
+      classId: CLASS_A,
+      rewardId: 'reward-scope',
+      costPoints: 5,
+      balanceAfter: 95,
+    });
+
+    expect(eventsOf(studentA, 'classroom:reward_redeemed')).toHaveLength(1);
+    expect(eventsOf(staff, 'classroom:reward_redeemed')).toHaveLength(1);
+    expect(eventsOf(studentB, 'classroom:reward_redeemed')).toHaveLength(0);
+    expect(eventsOf(classmateA, 'classroom:reward_redeemed')).toHaveLength(0);
   });
 
   it('whiteboard.quiz_answered：课节 + 班级房间可达，跨班不可达，教师房间不重复', async () => {

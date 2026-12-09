@@ -577,6 +577,17 @@ export const SOCKET_ROUTES: readonly SocketRoute[] = [
     description: '积分/金币变更 → 获得者本人 + 教师房间',
   },
   {
+    eventType: 'reward.redeemed',
+    socketEvent: 'classroom:reward_redeemed',
+    // 兑换是账户级事实：只投兑换者本人与教师房间，不进班级房间。
+    // 否则同班同学会看到「谁用什么奖励兑了多少分」的流水。
+    rooms: (event) => {
+      const studentId = (event.payload as { studentId?: string } | null)?.studentId;
+      return studentId ? [userRoom(String(studentId)), PRESENCE_STAFF_ROOM] : [PRESENCE_STAFF_ROOM];
+    },
+    description: '兑换成功 → 兑换者本人 + 教师房间',
+  },
+  {
     // 通讯协议 Tier B：可靠消息经 ClassroomMessageService 落库后 publish，
     // 由本路由投递到课节/班级房间或指定用户房间。_meta.correlationId = messageId，
     // 前端据 messageId 去重（Q5），重连未确认消息由 /messages 拉取补投（Q13=C）。

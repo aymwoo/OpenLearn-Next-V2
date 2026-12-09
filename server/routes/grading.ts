@@ -4,6 +4,7 @@ import {
   ISemesterGradeServiceToken,
   IPointsDimensionRegistryToken,
   IPointsLedgerServiceToken,
+  ICreditAwardServiceToken,
 } from '../../packages/core/di/interfaces.js';
 import { getActorId, requireAuth } from '../middleware/auth.js';
 import { requireScopedAuth } from '../middleware/data-scope.js';
@@ -244,7 +245,7 @@ export function registerGradingRoutes(ctx: ServerContext) {
   app.post('/api/students/:studentId/points', requireAuth('teacher', 'administrator'), async (req, res) => {
     try {
       const { studentId } = req.params;
-      const { classId, dimensionId, deltaPoints, reason, pluginId } = req.body;
+      const { classId, dimensionId, deltaPoints, reason, idempotencyKey } = req.body;
 
       if (!classId || !dimensionId || deltaPoints === undefined || !reason) {
         return res
@@ -253,37 +254,27 @@ export function registerGradingRoutes(ctx: ServerContext) {
       }
       if (gate(req, res, classId, 'staff')) return;
 
-      const enrolled = kernelContainer.db
-        .prepare('SELECT 1 FROM class_students WHERE class_id = ? AND student_id = ? LIMIT 1')
-        .get(classId, studentId);
-      if (!enrolled) {
-        return res.status(404).json({ success: false, error: 'Student is not enrolled in this class' });
-      }
-
-      const ledgerService = await kernelContainer.serviceRegistry.resolve(IPointsLedgerServiceToken);
-      const logItem = await ledgerService.addPoints(
+      // 积分商城 M1（W1/W2）：收敛到统一发放服务，领取服务自带的
+      // 班级归属校验、来源白名单、幂等键与 points.awarded 统一 payload。
+      // HTTP 通道没有插件身份，客户端 pluginId 一律不接受为来源（防伪造刷分）。
+      const svc = await kernelContainer.serviceRegistry.resolve(ICreditAwardServiceToken);
+      const result = svc.award({
         studentId,
         classId,
         dimensionId,
-        Number(deltaPoints),
+        deltaPoints: Number(deltaPoints),
+        source: 'manual',
+        idempotencyKey: String(idempotencyKey ?? ''),
         reason,
-        pluginId,
-      );
-
-      // Publish to EventBus & Socket.IO
-      await kernelContainer.eventBus
-        .publish({
-          id: logItem.id,
-          type: 'points.awarded',
-          source: pluginId || 'points-ledger',
-          payload: logItem,
-          timestamp: Date.now(),
-        })
-        .catch((err) => {
-          console.error('[Grading] Failed to publish points.awarded event:', err);
-        });
-
-      res.json({ success: true, logItem });
+        actorId: getActorId(req),
+      });
+      if (!result.ok) {
+        const status = result.code === 'STUDENT_NOT_ENROLLED' ? 404 : 400;
+        return res.status(status).json({ success: false, code: result.code, error: result.message });
+      }
+      // 事件由 CreditAwardService 统一发布（payload 含 balanceAfter / source，
+      // 形状与 classroomflowserver/awardCredits 一致），本路由不再重复 publish。
+      return res.json({ success: true, ...result });
     } catch (e) {
       sendSafeError(res, e);
     }

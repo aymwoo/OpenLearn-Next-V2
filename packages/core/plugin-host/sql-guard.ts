@@ -47,6 +47,12 @@ export const FORBIDDEN_CORE_TABLES = Object.freeze([
   'demo_data_registry',
   'whiteboard_elements',
   'student_point_logs',
+  // 积分商城 M1（B6）：奖励目录/兑换/发放凭据三张表此前只靠插件表前缀
+  // 规则间接挡住，缺纵深防御。加入黑名单后，即使 SQL 以授权前缀别名伪装，
+  // 只要引用到宿主奖励表即被静态拦截。
+  'reward_catalog',
+  'reward_redemptions',
+  'credit_awards',
   'lianyun_research_activities',
   'lianyun_research_groups',
   'lianyun_research_submissions',

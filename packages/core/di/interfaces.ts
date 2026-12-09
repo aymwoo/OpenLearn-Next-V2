@@ -625,6 +625,12 @@ export interface IPointsLedgerService {
     deltaPoints: number,
     reason: string,
     pluginId?: string,
+    /**
+     * 幂等键（可选，仅插件 RPC 包装层生效）：传入后写积分收敛到统一发放
+     * 服务，重复键不重复加分，并以 source=plugin:<id> 审计归因。直接调用
+     * 本服务时该参数被忽略（幂等由上层 CreditAwardService 承担）。
+     */
+    idempotencyKey?: string,
   ): Promise<PointLogItem>;
   getLogs(studentId: string, classId?: string): Promise<PointLogItem[]>;
   getStudentTotalByDimension(studentId: string, classId: string, dimensionId: string): Promise<number>;
@@ -762,9 +768,25 @@ export interface RedeemResultView {
   costPoints?: number;
   idempotentHit?: boolean;
 }
+/** 我的兑换记录视图（G5：学生查看自己买了什么） */
+export interface RedemptionView {
+  id: string;
+  studentId: string;
+  classId: string;
+  rewardId: string;
+  rewardName: string | null;
+  costPoints: number;
+  status: string;
+  balanceBefore: number;
+  balanceAfter: number;
+  createdAt: number;
+}
+
 export interface ICreditRedemptionService {
   redeem(input: RedeemInput): RedeemResultView;
   getBalance(studentId: string, classId: string, dimensionId?: string): number;
+  /** 我的兑换：按班级倒序列出本人兑换记录；studentId 必须由服务端从会话派生 */
+  getRedemptions(studentId: string, classId: string, limit?: number): RedemptionView[];
 }
 export const ICreditRedemptionServiceToken = new Token<ICreditRedemptionService>(
   '@openlearn/core:ICreditRedemptionService',
