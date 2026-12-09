@@ -201,4 +201,24 @@ interface ActivityContext {
 
 内置官方活动（Quiz、Vote、Poll、Discussion、Grouping、Assignment、Competition、Check-in、Homework）定义于 `packages/activity-ecosystem/default-providers.ts`，是第三方插件的最佳范例——它们与插件走**完全相同的** `BaseActivityProvider` + `registerProvider` 路径。
 
-> 最后更新：2026-08-29
+### 内置创建 handler 插件
+
+`packages/plugins/classroom-activities.ts`（插件 ID `@openlearn/plugin-classroom-activities`）为 `default-providers.ts` 里只有 `commandType`、没有 handler 的 6 个官方活动补齐真实创建逻辑：
+
+| 命令                 | 写入                                                                                                            |
+| -------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `quiz.create`        | 新建：`assessments`（草稿）+ `assessment_items`；传 `assessmentId` 时改为在 `assessment_assignments` 发布到班级 |
+| `vote.create`        | `classroom_quick_polls`（固定 ABCD 四选项）                                                                     |
+| `poll.create`        | `classroom_quick_polls`（自定义选项）                                                                           |
+| `discussion.create`  | `lesson_activities`（type=discussion）+ 可选首帖 `lesson_discussions`                                           |
+| `grouping.create`    | `classroom_collab_whiteboards`（`grouping_strategy` + `groups_json`，按课节/班级 upsert）                       |
+| `competition.create` | `activity_runs`（暂无独立赛制表）                                                                               |
+
+设计约束：
+
+- **薄封装**：handler 只做「创建实例 → 写对应业务表 → 返回 id」，作答、判分、统计与实时广播继续走各自既有链路，不在此重复。
+- **不加命名空间前缀**：它是 kernel 插件，`wrapCommandBus` 对 kernel 插件不加前缀，命令名才能与 provider 派发的 `vote.create` 等完全一致。
+- **不重复注册 ActionDescriptor**：`registerOfficialActivities()` 已为这 6 个命令注册 `activity_ai_official_*`，再注册会触发 owner 冲突告警。
+- **表结构与 REST 端点保持一致**：与 `server/routes/classroom.ts` 及 `server/services/*` 对齐，后续再抽公共 service 消除双写。
+
+> 最后更新：2026-12-09
