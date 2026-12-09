@@ -91,4 +91,21 @@ describe('ClassRosterService', () => {
     service = new ClassRosterService(db);
     await expect(service.listClassStudents('c2')).resolves.toEqual([]);
   });
+
+  it('listStudentClasses 只返回该生已加入的班级（M4 商城解析 classId 用）', async () => {
+    service = new ClassRosterService(db);
+    // s1 只在 c1；c2 与 s1 无关，不能出现
+    await expect(service.listStudentClasses('s1')).resolves.toEqual([
+      { id: 'c1', name: '高一（1）班', studentCount: 2 },
+    ]);
+    // s2 也只在 c1
+    await expect(service.listStudentClasses('s2')).resolves.toEqual([
+      { id: 'c1', name: '高一（1）班', studentCount: 2 },
+    ]);
+    // 未知学生：空数组，不抛错
+    await expect(service.listStudentClasses('missing')).resolves.toEqual([]);
+    // 仍不含班级口令
+    const classes = await service.listStudentClasses('s1');
+    expect(JSON.stringify(classes)).not.toContain('secret-passcode');
+  });
 });

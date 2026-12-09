@@ -95,7 +95,7 @@ export const BASE_WORKER_SERVICE_TOKENS: readonly string[] = Object.freeze([
 ]);
 
 /**
- * 需要显式声明才授予的积分 / 奖励领域服务（与前端 `SENSITIVE_FRONTEND_SERVICE_TOKENS` 同构）。
+ * 需要显式声明才授予的积分 / 奖励 / 名册领域服务（与前端 `SENSITIVE_FRONTEND_SERVICE_TOKENS` 同构）。
  *
  * M3（Issue IL1B7P）：从 2 个扩展到 7 个，使第三方商城 / 内容插件能触达
  * 发放、目录、兑换与履约端口。句柄可解析 ≠ 可调用 —— 具体方法的能力闸门
@@ -109,6 +109,7 @@ export const POINTS_SERVICE_TOKENS = Object.freeze([
   '@openlearn/core:ICreditRedemptionService',
   '@openlearn/core:IRewardCatalogAdminService',
   '@openlearn/core:IRewardFulfillmentRegistry',
+  '@openlearn/core:IClassRosterService',
 ]);
 
 /** 每个积分 Token 要求声明的能力：命中任一即授予句柄（实际调用另有方法级闸门）。 */
@@ -120,6 +121,8 @@ const POINTS_TOKEN_CAP_REQUIREMENTS: Readonly<Record<string, readonly string[]>>
   '@openlearn/core:ICreditRedemptionService': ['student-data:read', 'student-data:write'],
   '@openlearn/core:IRewardCatalogAdminService': ['reward:manage'],
   '@openlearn/core:IRewardFulfillmentRegistry': ['reward:manage'],
+  // 名册：listStudentClasses 需要 student-data:read；listClasses/listClassStudents 仍需 management:read（方法级闸门）
+  '@openlearn/core:IClassRosterService': ['student-data:read', 'management:read'],
 });
 
 /**

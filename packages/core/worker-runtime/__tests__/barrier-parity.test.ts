@@ -111,6 +111,19 @@ describe('B-2：积分服务白名单必须精确匹配', () => {
     expect(denied).not.toContain(registry);
   });
 
+  it('M4：名册句柄需声明 Token + student-data:read 或 management:read', () => {
+    const roster = '@openlearn/core:IClassRosterService';
+    expect(
+      computeAllowedWorkerTokens(manifest({ requires: [roster], capabilitiesProposed: ['student-data:read'] })),
+    ).toContain(roster);
+    expect(
+      computeAllowedWorkerTokens(manifest({ requires: [roster], capabilitiesProposed: ['management:read'] })),
+    ).toContain(roster);
+    expect(
+      computeAllowedWorkerTokens(manifest({ requires: [roster], capabilitiesProposed: ['student-data:write'] })),
+    ).not.toContain(roster);
+  });
+
   it('M3：统一发放 / 兑换要求 student-data:write', () => {
     const award = '@openlearn/core:ICreditAwardService';
     const redeem = '@openlearn/core:ICreditRedemptionService';

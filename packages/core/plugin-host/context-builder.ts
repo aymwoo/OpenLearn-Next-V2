@@ -948,20 +948,24 @@ function wrapPluginRuntimeService<T>(
     return wrapClassroomSelfMessageService(raw as IClassroomSelfMessageService, pluginId, capabilities) as T;
   }
   // M3（Issue IL1B7P）：积分 / 商城领域 —— 能力闸门 + 审计 + owner 注入。
+  //
+  // owner 用 **manifest.id**（而不是 DB 行 UUID）：worker 侧 ServiceHost 注入的也是
+  // manifest.id，重装插件（新 UUID）后 source_plugin_id / 履约器 owner 才不会失联。
+  const rewardOwnerId = manifestId || pluginId;
   if (tokenName === ICreditAwardServiceToken.name) {
-    return wrapCreditAwardService(raw as ICreditAwardService, pluginId, capabilities) as T;
+    return wrapCreditAwardService(raw as ICreditAwardService, rewardOwnerId, capabilities) as T;
   }
   if (tokenName === IRewardCatalogServiceToken.name) {
-    return wrapRewardCatalogService(raw as IRewardCatalogReader, pluginId, capabilities) as T;
+    return wrapRewardCatalogService(raw as IRewardCatalogReader, rewardOwnerId, capabilities) as T;
   }
   if (tokenName === ICreditRedemptionServiceToken.name) {
-    return wrapCreditRedemptionService(raw as ICreditRedemptionService, db, pluginId, capabilities) as T;
+    return wrapCreditRedemptionService(raw as ICreditRedemptionService, db, rewardOwnerId, capabilities) as T;
   }
   if (tokenName === IRewardCatalogAdminServiceToken.name) {
-    return wrapRewardCatalogAdminService(raw as IRewardCatalogAdminService, pluginId, capabilities) as T;
+    return wrapRewardCatalogAdminService(raw as IRewardCatalogAdminService, rewardOwnerId, capabilities) as T;
   }
   if (tokenName === IRewardFulfillmentRegistryToken.name) {
-    return wrapRewardFulfillmentRegistry(raw as IRewardFulfillmentRegistry, tracker, pluginId, capabilities) as T;
+    return wrapRewardFulfillmentRegistry(raw as IRewardFulfillmentRegistry, tracker, rewardOwnerId, capabilities) as T;
   }
   return raw;
 }
@@ -1004,6 +1008,25 @@ function wrapRosterService(
     listClasses: safe(async () => {
       assertReadable('listClasses', {});
       return service.listClasses();
+    }),
+    listStudentClasses: safe(async (studentId: string) => {
+      // 学生侧读取：`student-data:read` 即可，不需要 management:read（那会挡住学生视角的插件）。
+      const hasCap = hasCapability(capabilities ?? [], CAP_STUDENT_DATA_READ);
+      recordSecurityAudit('plugin.student_data_access', {
+        pluginId,
+        studentId,
+        method: 'listStudentClasses',
+        operation: 'read',
+        hasCapability: hasCap,
+        ...(hasCap ? {} : { denied: true }),
+      });
+      if (!hasCap) {
+        console.error(
+          `[Security] 插件 "${pluginId}" 调用 roster.listStudentClasses 被拒：缺少能力 "${CAP_STUDENT_DATA_READ}"。`,
+        );
+        throw new PluginCapabilityDeniedError(pluginId, CAP_STUDENT_DATA_READ, 'read', 'listStudentClasses');
+      }
+      return service.listStudentClasses(studentId);
     }),
     listClassStudents: safe(async (classId: string) => {
       assertReadable('listClassStudents', { classId });
@@ -1691,24 +1714,26 @@ export async function buildContext(
   const wrappedPointsLedger = pointsLedgerService
     ? wrapPointsLedgerService(pointsLedgerService, pluginId, manifest.capabilitiesProposed)
     : null;
+  // owner 一律用 manifest.id（与 worker 侧 ServiceHost 一致），重装后 UUID 变化不会让商品/履约失联。
+  const rewardOwnerId = manifest.id || pluginId;
   const wrappedCreditAward = creditAwardService
-    ? wrapCreditAwardService(creditAwardService, pluginId, manifest.capabilitiesProposed)
+    ? wrapCreditAwardService(creditAwardService, rewardOwnerId, manifest.capabilitiesProposed)
     : null;
   const wrappedRewardCatalog = rewardCatalogService
     ? wrapRewardCatalogService(
         rewardCatalogService as unknown as IRewardCatalogReader,
-        pluginId,
+        rewardOwnerId,
         manifest.capabilitiesProposed,
       )
     : null;
   const wrappedCreditRedemption = creditRedemptionService
-    ? wrapCreditRedemptionService(creditRedemptionService, db, pluginId, manifest.capabilitiesProposed)
+    ? wrapCreditRedemptionService(creditRedemptionService, db, rewardOwnerId, manifest.capabilitiesProposed)
     : null;
   const wrappedRewardCatalogAdmin = rewardCatalogAdminService
-    ? wrapRewardCatalogAdminService(rewardCatalogAdminService, pluginId, manifest.capabilitiesProposed)
+    ? wrapRewardCatalogAdminService(rewardCatalogAdminService, rewardOwnerId, manifest.capabilitiesProposed)
     : null;
   const wrappedRewardFulfillmentRegistry = rewardFulfillmentRegistry
-    ? wrapRewardFulfillmentRegistry(rewardFulfillmentRegistry, tracker, pluginId, manifest.capabilitiesProposed)
+    ? wrapRewardFulfillmentRegistry(rewardFulfillmentRegistry, tracker, rewardOwnerId, manifest.capabilitiesProposed)
     : null;
   const wrappedRoster = rosterService
     ? wrapRosterService(rosterService, pluginId, manifest.capabilitiesProposed)

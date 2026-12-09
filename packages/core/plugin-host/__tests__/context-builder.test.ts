@@ -113,6 +113,7 @@ async function setupRegistry(): Promise<ServiceRegistry> {
   };
   const mockRoster = {
     listClasses: vi.fn().mockResolvedValue([]),
+    listStudentClasses: vi.fn().mockResolvedValue([]),
     listClassStudents: vi.fn().mockResolvedValue([]),
     getStudent: vi.fn().mockResolvedValue(null),
   };

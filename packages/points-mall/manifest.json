@@ -1,0 +1,76 @@
+{
+  "id": "ext-points-mall",
+  "name": "积分商城",
+  "version": "0.1.0",
+  "description": "学生用积分兑换奖励的商城框架：目录、余额、兑换、我的兑换；教师/管理员可在插件侧维护自有商品。",
+  "main": "index.js",
+  "engines": {
+    "openlearn": ">=0.8.0"
+  },
+  "requires": [
+    "@openlearn/core:IClassRosterService@^1.0.0",
+    "@openlearn/core:ICreditRedemptionService@^1.0.0",
+    "@openlearn/core:IRewardCatalogService@^1.0.0",
+    "@openlearn/core:IRewardCatalogAdminService@^1.0.0"
+  ],
+  "capabilitiesProposed": ["student-data:read", "student-data:write", "reward:manage"],
+  "api": {
+    "routes": [
+      {
+        "method": "GET",
+        "path": "/classes",
+        "auth": true,
+        "roles": ["student"]
+      },
+      {
+        "method": "GET",
+        "path": "/catalog",
+        "auth": true,
+        "roles": ["student", "teacher", "administrator"]
+      },
+      {
+        "method": "GET",
+        "path": "/balance",
+        "auth": true,
+        "roles": ["student"]
+      },
+      {
+        "method": "POST",
+        "path": "/redeem",
+        "auth": true,
+        "roles": ["student"],
+        "rateLimit": {
+          "max": 20,
+          "windowMs": 60000
+        }
+      },
+      {
+        "method": "GET",
+        "path": "/redemptions",
+        "auth": true,
+        "roles": ["student"]
+      },
+      {
+        "method": "POST",
+        "path": "/items",
+        "auth": true,
+        "roles": ["teacher", "administrator"]
+      },
+      {
+        "method": "PATCH",
+        "path": "/items/:id",
+        "auth": true,
+        "roles": ["teacher", "administrator"]
+      }
+    ]
+  },
+  "contributes": {
+    "student.view": [
+      {
+        "id": "points-mall",
+        "label": "积分商城",
+        "view": "storage/mall.html"
+      }
+    ]
+  }
+}

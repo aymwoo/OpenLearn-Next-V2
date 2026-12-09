@@ -695,6 +695,8 @@ interface RosterStudentRef {
  */
 interface IClassRosterService {
   listClasses(): Promise<RosterClassSummary[]>;
+  /** 某学生已加入的班级（最小字段）；`student-data:read` 即可读。 */
+  listStudentClasses(studentId: string): Promise<RosterClassSummary[]>;
   listClassStudents(classId: string): Promise<RosterStudentRef[]>;
   getStudent(studentId: string): Promise<RosterStudentRef | null>;
 }
