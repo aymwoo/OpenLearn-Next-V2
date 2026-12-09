@@ -105,6 +105,47 @@ describe('StudentLessonView', () => {
     expect(screen.queryByTestId('segment-gate-lock')).toBeNull();
   });
 
+  /**
+   * Issue IL1BFS：会话轮询此前以 activeSegmentId 为依赖，指针一变就销毁重建定时器并
+   * 立刻补拉一次；一旦服务端与会话指针短暂不一致，就变成「改指针 → 立即再拉 → 又改回」的
+   * 紧循环，学生端整页闪动、请求暴涨。
+   */
+  it('本地环节指针变化不会重建会话轮询（IL1BFS）', async () => {
+    const fetchMock = vi.fn(async (url: string) => {
+      const target = String(url);
+      if (target.includes('/api/classroom/sessions/') && !target.includes('countdown')) {
+        return {
+          ok: true,
+          json: async () => ({ session: { current_segment_id: 'seg-1', stage: 'IN_CLASS_TEACHING', class_id: 'c1' } }),
+        };
+      }
+      return { ok: false, json: async () => ({}) };
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const sessionCalls = () =>
+      fetchMock.mock.calls.filter(
+        ([url]) => String(url).includes('/api/classroom/sessions/') && !String(url).includes('countdown'),
+      ).length;
+    const setActiveSegmentId = vi.fn();
+
+    const { rerender } = render(
+      <Suspense fallback={null}>
+        <StudentLessonView {...allProps} activeSegmentId="seg-1" setActiveSegmentId={setActiveSegmentId} />
+      </Suspense>,
+    );
+    await waitFor(() => expect(sessionCalls()).toBeGreaterThan(0));
+    const before = sessionCalls();
+
+    rerender(
+      <Suspense fallback={null}>
+        <StudentLessonView {...allProps} activeSegmentId="seg-2" setActiveSegmentId={setActiveSegmentId} />
+      </Suspense>,
+    );
+
+    expect(sessionCalls()).toBe(before);
+  });
+
   it('keeps the native whiteboard canvas when a non-primary student workspace is registered', () => {
     const host = {
       getExtensions: (slot: string) =>
