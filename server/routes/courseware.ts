@@ -442,7 +442,14 @@ export function registerCoursewareRoutes(ctx: ServerContext) {
       if (!isAdministrator(session) && !isTeacher(session)) {
         const selfId = session?.studentId || session?.userId || '';
         if (!selfId) return res.status(403).json({ success: false, error: 'Forbidden' });
-        all = buildCoursewareScoreView(kernelContainer.db, { coursewareUuid, lessonId, studentId: selfId });
+        // 学生自读：带上 lessonId 时仍允许「无法归属课节」的旧链路提交（旧课件走不了 085
+        // 关联），否则刚交完卷的学生在旧课件上会看到「我还没有提交」。
+        all = buildCoursewareScoreView(kernelContainer.db, {
+          coursewareUuid,
+          lessonId,
+          studentId: selfId,
+          legacyLessonScope: 'include-unattributed',
+        });
       } else {
         const classId = typeof req.query.classId === 'string' ? req.query.classId : '';
         if (classId) {

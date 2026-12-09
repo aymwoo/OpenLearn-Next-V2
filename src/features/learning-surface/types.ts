@@ -63,6 +63,11 @@ export interface SurfaceRendererProps {
   surfaceId: string;
   contentRef: LearningContentRef;
   lessonId: string;
+  /**
+   * 当前课节所属班级（教师端成绩浮层的按班授权需要）。
+   * 学生端不传：服务端对学生本就只返回本人一行。
+   */
+  classId?: string | null;
   hostId: string;
   preview: boolean;
   /** 当前渲染器声明的能力（如 submittable / resizable），供宿主与渲染器收敛 UI。 */

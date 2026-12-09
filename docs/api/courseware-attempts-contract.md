@@ -427,12 +427,17 @@ LIMIT ? OFFSET ?;   -- pageSize='all' 时 LIMIT 传 -1
 
 **Query**：`coursewareUuid?` / `lessonId?` / `classId?` / `studentId?` / `page?` / `pageSize?`（`pageSize=all` 返回全量）。
 
+`lessonId` 只统计**当前课节**的提交：Surface 链路按 `learning_surface_attempts.lesson_id` 过滤；旧链路 `courseware_attempt` 表没有 `lesson_id` 列（迁移 000 的原始 schema），只能通过迁移 085 的显式关联 `learning_surface_attempts.courseware_attempt_id` 归属课节 —— 没被关联过的旧提交在教师 / 管理员带 `lessonId` 查询时一律不返回（无法证明它属于这一节课，宁可少显示也不要把别节课的历史混进来）。学生分支例外：服务端强制 `studentId=自己`，带 `lessonId` 时仍保留无法归属课节的旧链路提交，否则旧课件走不了 085 关联，刚交完卷的学生会看到「我还没有提交」。不带 `lessonId` 时行为不变（返回该课件的全部历史，管理员排查时仍可用）。
+
 **响应**：`{ success: true, data: UnifiedCoursewareScoreRow[], total, page, pageSize }`。每行以 `(coursewareUuid, studentId)` 合并 `courseware_attempt` 与 `learning_surface_attempts`：
 
 - `source: 'learning-surface' | 'courseware-attempt'` 表示当前采用的主数据源；
 - Surface 有分时以 Surface 为准；Surface 无分时保留旧链路分数；
 - `hasSurfaceAttempt` 显式暴露双写是否同时存在，便于前端提示漂移；
-- `completion` 统一为 0~1。
+- `completion` 统一为 0~1（界面上的行尾百分比是**完成度**，不是正确率）；
+- `attemptId` 是该行成绩对应的 `courseware_attempt.id`（可能来自 Surface 行的 085 关联）。教师端展开「每个学生选了哪个选项」时用它读 `GET /api/courseware/attempts/:attemptId/answers`；为空表示没有可关联的旧链路 attempt，前端不提供展开入口。
+
+成绩浮层（`CoursewareScoresOverlay`）的口径与本文一致：学生端只拿得到自己那一行，因此**不显示名次、也不写「全班第 X/N 名」**（那只是 1/1 的假象）；教师端必须同时带 `classId` 与 `lessonId`，前者过 `authorizeClass`，后者限定当前课节。
 
 该端点只读，不改变任何写入路径。
 

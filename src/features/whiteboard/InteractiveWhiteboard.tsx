@@ -3130,7 +3130,15 @@ export const InteractiveWhiteboard = forwardRef<WhiteboardHandle, InteractiveWhi
                       lessonId={lessonId}
                       elementId={el.id}
                       className="w-full h-full border-none"
-                      overlay={coursewareUuid ? <CoursewareScoresOverlay coursewareUuid={coursewareUuid} /> : undefined}
+                      overlay={
+                        coursewareUuid ? (
+                          <CoursewareScoresOverlay
+                            coursewareUuid={coursewareUuid}
+                            lessonId={lessonId}
+                            classId={classId}
+                          />
+                        ) : undefined
+                      }
                     />
                   </WidgetFrame>
                   {readOnly && <ReadOnlyLockCover />}
@@ -3197,6 +3205,7 @@ export const InteractiveWhiteboard = forwardRef<WhiteboardHandle, InteractiveWhi
                       <LearningSurfaceHost
                         surfaceId={surfaceId}
                         lessonId={lessonId}
+                        classId={classId}
                         hostId={el.id}
                         title={typeof data.title === 'string' ? data.title : undefined}
                         preview={userRole === 'teacher'}

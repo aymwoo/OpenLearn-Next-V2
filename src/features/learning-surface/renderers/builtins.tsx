@@ -15,7 +15,7 @@ function normalizeCompletion(value: number | undefined): number | undefined {
  * 内置 HTML 课件渲染器：复用 CoursewareHost 的沙箱 / token / 主题 / 字号，
  * 把 LMS Bridge 事件转成宿主进度与提交。
  */
-function HtmlCoursewareRenderer({ contentRef, lessonId, hostId, onProgress, onSubmit }: SurfaceRendererProps) {
+function HtmlCoursewareRenderer({ contentRef, lessonId, classId, hostId, onProgress, onSubmit }: SurfaceRendererProps) {
   const sourceId = contentRef.source.id;
   const displayTitle = contentRef.config?.title;
 
@@ -53,7 +53,7 @@ function HtmlCoursewareRenderer({ contentRef, lessonId, hostId, onProgress, onSu
           elementId={hostId}
           title={displayTitle}
           className="w-full h-full"
-          overlay={<CoursewareScoresOverlay coursewareUuid={sourceId} />}
+          overlay={<CoursewareScoresOverlay coursewareUuid={sourceId} lessonId={lessonId} classId={classId} />}
           onEvent={handleEvent}
         />
       </div>
