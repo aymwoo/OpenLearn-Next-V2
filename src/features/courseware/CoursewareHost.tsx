@@ -11,15 +11,7 @@ import {
   registerManagedIframe,
 } from '../../services/lms-bridge';
 import { whiteboardEventSlot } from '../whiteboard/events/WhiteboardEventSlot';
-
-function pickNumber(v: unknown): number | undefined {
-  if (typeof v === 'number' && Number.isFinite(v)) return v;
-  if (typeof v === 'string') {
-    const n = Number(v);
-    return Number.isFinite(n) ? n : undefined;
-  }
-  return undefined;
-}
+import { normalizeCoursewareMessage } from './courseware-message';
 
 /**
  * CoursewareHost 接受的最小内容源描述。
@@ -108,6 +100,8 @@ export function CoursewareHost({
   // 事件回调放 ref，避免父组件每次渲染都重绑 postMessage 监听。
   const onEventRef = React.useRef(onEvent);
   onEventRef.current = onEvent;
+  // IL1EYK：unknown 信封按 reason+protocol 去重，防止课件高频心跳把事件槽刷满。
+  const unknownSeenRef = React.useRef<Set<string>>(new Set());
   const mounted = useCoursewareFrameMount(lazy, containerRef);
   const { scale } = useFontSizeStore();
 
@@ -244,7 +238,8 @@ export function CoursewareHost({
    * 注意：
    * - 仅监听本组件的 iframe（通过 contentWindow 引用比对），与全局 lms-bridge 监听器共存不冲突
    * - 适配 LMS_SUBMIT / LMS_SAVE_PROGRESS / LMS_FINISH / courseware:score / openlearn-cw-sdk:score
-   * - 未知 LMS_* 协议事件统一记入 'courseware.unknown'，便于调试面板观察
+   * - IL1EYK：额外兼容 JSON 字符串形态的 legacy `{ name, value }`（平台自研出题器导出课件的上报格式）
+   * - 无法识别的事件统一记入 'courseware.unknown'（带 reason），不再静默丢弃
    */
   useEffect(() => {
     const shapeId = elementId ?? source.title ?? contentUuid ?? 'courseware';
@@ -258,41 +253,66 @@ export function CoursewareHost({
       // 仅信任本组件的 iframe
       if (event.source !== iframe.contentWindow) return;
 
-      const msg = event.data;
-      if (!msg || typeof msg !== 'object') return;
+      // IL1EYK：统一走归一化，兼容「JSON 字符串 + legacy { name, value }」这类
+      // 平台自研出题器导出的课件；判不出来的不再静默丢弃，而是落 unknown 分桶。
+      const message = normalizeCoursewareMessage(event.data);
 
-      // LMS Bridge SDK 协议
-      if (msg.type === 'LMS_SUBMIT') {
-        const payload = (msg.payload ?? {}) as Record<string, unknown>;
-        const attemptId = typeof msg.attempt_id === 'string' ? msg.attempt_id : undefined;
-        const completion = pickNumber(payload.completion ?? payload.progress);
-        const score = pickNumber(payload.score ?? payload.grade);
-        const total = pickNumber(payload.total ?? payload.fullScore);
-        onEventRef.current?.({ type: 'submit', completion, score, total, attemptId });
-        whiteboardEventSlot.ingest(
-          {
-            source: 'iframe.postMessage',
+      if (message.kind === 'submit') {
+        const isAppletProtocol =
+          message.protocol === 'courseware:score' || message.protocol === 'openlearn-cw-sdk:score';
+        onEventRef.current?.({
+          type: 'submit',
+          score: message.score,
+          total: message.total,
+          completion: message.completion,
+          attemptId: message.attemptId,
+        });
+        if (isAppletProtocol) {
+          whiteboardEventSlot.ingest({
+            source: 'applet.score',
             type: 'courseware.submitted',
             lessonId,
             elementId: shapeId,
             coursewareUuid: uuid,
-            attemptId,
             payload: {
-              score,
-              total,
-              completion,
-              comment: typeof payload.comment === 'string' ? payload.comment : undefined,
+              score: message.score,
+              total: message.total,
+              detail: message.payload.detail,
+              source: typeof message.payload.source === 'string' ? message.payload.source : 'openlearn-cw-sdk',
             },
-            raw: msg,
-          },
-          { skipBusSync: true },
-        );
-      } else if (msg.type === 'LMS_SAVE_PROGRESS') {
-        const payload = (msg.payload ?? {}) as Record<string, unknown>;
-        const attemptId = typeof msg.attempt_id === 'string' ? msg.attempt_id : undefined;
-        const completion = pickNumber(payload.completion ?? payload.progress);
-        const score = pickNumber(payload.score);
-        onEventRef.current?.({ type: 'progress', completion, score, attemptId });
+            raw: message.raw,
+          });
+        } else {
+          whiteboardEventSlot.ingest(
+            {
+              source: 'iframe.postMessage',
+              type: 'courseware.submitted',
+              lessonId,
+              elementId: shapeId,
+              coursewareUuid: uuid,
+              attemptId: message.attemptId,
+              payload: {
+                score: message.score,
+                total: message.total,
+                completion: message.completion,
+                comment: typeof message.payload.comment === 'string' ? message.payload.comment : undefined,
+                // legacy 归一化来源与课件自报标题，便于教师端/调试面板追溯
+                protocol: message.protocol,
+                origin: message.origin,
+                title: message.title,
+              },
+              raw: message.raw,
+            },
+            { skipBusSync: true },
+          );
+        }
+      } else if (message.kind === 'progress') {
+        onEventRef.current?.({
+          type: 'progress',
+          completion: message.completion,
+          score: message.score,
+          attemptId: message.attemptId,
+        });
         whiteboardEventSlot.ingest(
           {
             source: 'iframe.postMessage',
@@ -300,20 +320,17 @@ export function CoursewareHost({
             lessonId,
             elementId: shapeId,
             coursewareUuid: uuid,
-            attemptId,
+            attemptId: message.attemptId,
             payload: {
-              score,
-              completion,
+              score: message.score,
+              completion: message.completion,
             },
-            raw: msg,
+            raw: message.raw,
           },
           { skipBusSync: true },
         );
-      } else if (msg.type === 'LMS_FINISH') {
-        const payload = (msg.payload ?? {}) as Record<string, unknown>;
-        const attemptId = typeof msg.attempt_id === 'string' ? msg.attempt_id : undefined;
-        const completion = pickNumber(payload.completion ?? payload.progress);
-        onEventRef.current?.({ type: 'finish', completion, attemptId });
+      } else if (message.kind === 'finish') {
+        onEventRef.current?.({ type: 'finish', completion: message.completion, attemptId: message.attemptId });
         whiteboardEventSlot.ingest(
           {
             source: 'iframe.postMessage',
@@ -321,42 +338,29 @@ export function CoursewareHost({
             lessonId,
             elementId: shapeId,
             coursewareUuid: uuid,
-            attemptId,
+            attemptId: message.attemptId,
             payload: {},
-            raw: msg,
+            raw: message.raw,
           },
           { skipBusSync: true },
         );
-      } else if (msg.type === 'courseware:score' || msg.type === 'openlearn-cw-sdk:score') {
-        // v2_plugins/courseware-hub SDK 协议
-        const payload = (msg.payload ?? msg) as Record<string, unknown>;
-        const score = pickNumber(payload.score);
-        const total = pickNumber(payload.total);
-        onEventRef.current?.({ type: 'submit', score, total });
-        whiteboardEventSlot.ingest({
-          source: 'applet.score',
-          type: 'courseware.submitted',
-          lessonId,
-          elementId: shapeId,
-          coursewareUuid: uuid,
-          payload: {
-            score,
-            total,
-            detail: payload.detail,
-            source: typeof msg.source === 'string' ? msg.source : 'openlearn-cw-sdk',
-          },
-          raw: msg,
-        });
-      } else if (typeof msg.type === 'string' && msg.type.startsWith('LMS_')) {
-        // 其他 LMS_* 协议事件统一记入 unknown 分桶
+      } else {
+        // unknown：按 reason + protocol 去重，避免课件高频心跳把事件槽刷满
+        const key = `${message.reason}:${message.protocol}`;
+        if (unknownSeenRef.current.has(key)) return;
+        if (unknownSeenRef.current.size < 20) unknownSeenRef.current.add(key);
         whiteboardEventSlot.ingest({
           source: 'iframe.postMessage',
           type: 'courseware.unknown',
           lessonId,
           elementId: shapeId,
           coursewareUuid: uuid,
-          payload: { originalType: msg.type },
-          raw: msg,
+          payload: {
+            originalType: message.protocol,
+            reason: message.reason,
+            origin: message.origin,
+          },
+          raw: message.raw,
         });
       }
     };

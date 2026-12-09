@@ -25,6 +25,7 @@ import { BuiltinPlugin } from '../../plugins/builtin.js';
 import { AiPlannerPlugin } from '../../plugins/ai-planner.js';
 import { AiSubmitInjectorPlugin } from '../../plugins/ai-submit-injector.js';
 import { AssignmentEvalPlugin } from '../../plugins/assignment-eval.js';
+import { ClassroomActivitiesPlugin } from '../../plugins/classroom-activities.js';
 import { ClassroomFlowServerPlugin } from '../../plugins/classroom-flow-server.js';
 import fs from 'fs';
 
@@ -581,6 +582,12 @@ export class Kernel {
         id: '@openlearn/plugin-assignment-eval',
         mod: AssignmentEvalPlugin,
         name: 'Assignment Evaluation and Peer Review Plugin',
+        critical: false,
+      },
+      {
+        id: '@openlearn/plugin-classroom-activities',
+        mod: ClassroomActivitiesPlugin,
+        name: 'Classroom Activities Command Plugin',
         critical: false,
       },
       {

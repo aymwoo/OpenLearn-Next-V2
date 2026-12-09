@@ -406,8 +406,11 @@ export function ClassroomTimelineSidebar({
 
   return (
     <div className="w-[280px] shrink-0 bg-surface border-r border-theme flex flex-col min-h-0 select-none shadow-xs">
-      {/* 顶栏控制：标题、统计与快捷操作 */}
-      <div className="p-2.5 border-b border-theme/60 flex items-center justify-between shrink-0 bg-surface-secondary/25 gap-1.5">
+      {/* 顶栏控制：标题/统计一行，快捷操作另起一行（IL19AV：窄侧栏中按钮组挤压标题） */}
+      <div
+        className="p-2.5 border-b border-theme/60 flex flex-col shrink-0 bg-surface-secondary/25 gap-2"
+        data-testid="timeline-header"
+      >
         <div className="flex items-center gap-2 min-w-0">
           <div className="w-6 h-6 rounded-lg bg-primary-theme/10 text-primary-ink flex items-center justify-center shrink-0">
             <Clock size={13} />
@@ -435,7 +438,7 @@ export function ClassroomTimelineSidebar({
           </div>
         </div>
 
-        <div className="flex items-center gap-0.5 shrink-0">
+        <div className="flex items-center gap-0.5 flex-wrap">
           <OpenStateBulkControls
             lang={lang}
             counts={(() => {

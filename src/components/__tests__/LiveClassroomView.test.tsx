@@ -29,6 +29,11 @@ vi.mock('../../features/classroom/ClassroomInteractiveCockpit', () => ({
   ClassroomInteractiveCockpit: () => null,
 }));
 
+// 学案课默认落「活动内容」，此处测试左栏活动指针与广播，不需要真实学案渲染。
+vi.mock('../../features/student/xuean/StudentXueanView', () => ({
+  StudentXueanView: () => <div data-testid="student-xuean-view-mock" />,
+}));
+
 vi.mock('socket.io-client', () => ({
   io: () => ({
     on: vi.fn(),

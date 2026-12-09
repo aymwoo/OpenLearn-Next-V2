@@ -10,6 +10,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Fixes
+
+- **修复导入 HTML 课件成绩被静默丢弃（Issue IL1EYK）**：平台自研出题器导出的互动课件上报的是 `postMessage(JSON.stringify({ name, value }), '*')`——一段 JSON **字符串**、且没有 `type` 字段。宿主两处监听器（`CoursewareHost` / `lms-bridge`）都在 `typeof data !== 'object'` 这一步直接 return，导致课件里显示「得分：8 / 8」而平台零事件、成绩面板空白。新增纯函数 `normalizeCoursewareMessage`（`src/features/courseware/courseware-message.ts`）统一归一化：字符串与对象双解析、legacy `{ name, value }` → `submit`（`value` 取 `score`、`name` 仅作诊断标题），既有 `LMS_SUBMIT` / `LMS_SAVE_PROGRESS` / `LMS_FINISH` / `courseware:score` / `openlearn-cw-sdk:score` 行为不变。解析受 64KB 上限约束（超限判 `too-large` 不解析），避免对任意跨窗口消息做 `JSON.parse` 带来 CPU/GC 抖动；无法识别的事件不再静默丢弃，改为按 `reason` + `protocol` 去重后落入 `courseware.unknown`（最多 20 个键），便于线上排查。实测对照：同一课堂会话内，复现课件提交后 `learning_surface_events` 0 → 1、`learning_surface_attempts` 生成 `status=submitted` / `auto_score=8` 记录，走 Bridge 信封的对照课件行为无变化。
+- **修复沙箱课件与宿主之间的双向指令通道（Issue IL1FIS）**：课件 iframe 使用 `sandbox="allow-scripts allow-forms allow-downloads"`（刻意不含 `allow-same-origin`），文档处于 opaque origin，由此产生两个互补的断点，导致「宿主指令 100% 静默超时、`courseware_bridge_events` 只剩 `host_command_timeout`」：
+  - **出站**：`postToManagedIframe()` 原先用 `iframe.src` 推导 `targetOrigin`，但 opaque origin 的文档实际 origin 恒为 `'null'`，浏览器拒绝投递（`postMessage` 抛错被吞）。新增 `isOpaqueOriginIframe()`：`sandbox` 存在且不含 `allow-same-origin` 时强制以 `'*'` 投递；`sendCommandToCourseware()` 显式传入的 `targetOrigin` 同样降级。未声明 `sandbox` 或含 `allow-same-origin` 的课件仍按 URL origin 精确投递。
+  - **入站**：Bridge SDK 的宿主指令守卫用 `event.source === window.parent` 判断来源，而在 opaque origin 的 realm 里该比较**恒为 false**（跨源拿到的是各自的 WindowProxy 包装），于是合法宿主指令被全部拒收——不执行处理、不回 `LMS_HOST_ACK`，主题 / 字号 / 上下文永远不生效。改为「必须来自其他窗口（`event.source` 非空且不等于自身）+ `event.origin` 精确等于注入的 `__LMS_HOST_ORIGIN__`」，`'null'` 来源仍然拒收，安全边界不放松。
+  - 实测（同一演示课堂、学生端）：`targetOrigin` 告警 20 → 0；宿主收到 `LMS_HOST_ACK`；进入课堂后 `host_command_timeout` 新增 0 条。新增 `server/__tests__/bridge-sdk-inbound-guard.test.ts` 与 `lms-bridge.test.ts` 中的 5 条沙箱投递回归。
+
 ### Features
 
 - **积分商城 M1：积分闭环收口（Issue IL1B7P）**：新增迁移 096 的 `student_point_logs(student_id, class_id, dimension_id)` 复合索引；`reward_credit` 与教师端实际在用的 9 个维度注册进 `PointsDimensionRegistry`，教师课堂激励弹窗新增「表现分 / 商城积分」切换——选商城积分即把加分落到 `reward_credit`，解决「发了分但商城余额恒为 0」。4 条积分写入口（统一服务 / 教师发分 / 学案批阅 / 插件带幂等键调用）收敛到 `CreditAwardService.award`，由幂等唯一索引防重复加分、拒绝客户端自报 `pluginId` 来源，并统一 `points.awarded` payload（补齐 `reason` / `createdAt`）。新增 `reward.redeemed` socket 路由（本人 + 教师房间）、「我的兑换」读接口 `GET /api/classroomflowserver/redemptions`，并将奖励目录 / 兑换 / 发放凭据三表加入插件 SQL 黑名单。

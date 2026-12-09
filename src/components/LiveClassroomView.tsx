@@ -22,7 +22,7 @@ import {
 } from '../features/classroom/mode-pack';
 import {
   isXueanLessonForClassroom,
-  shouldAutoSelectSegmentMain,
+  shouldAutoSelectActivityContent,
 } from '../features/classroom/mode-pack/initialMiddleTab';
 import { onSocketInstance } from '../services/socket-service';
 import { broadcastTeacherNotice, type ClassroomNoticeType } from '../services/classroom-sync-channel';
@@ -384,14 +384,14 @@ export function LiveClassroomView({
   });
 
   const [middleTab, setMiddleTab] = useState<TeacherMiddleTab>('whiteboard');
-  // 学案课默认落在「环节工作区」：每个课节只自动决定一次，之后尊重教师的手动切换。
+  // 学案课默认落在「活动内容」：每个课节只自动决定一次，之后尊重教师的手动切换。
   const autoMiddleTabLessonRef = useRef<string | null>(null);
   useEffect(() => {
     if (!selectedLesson || autoMiddleTabLessonRef.current === selectedLesson) return;
     autoMiddleTabLessonRef.current = selectedLesson;
     const lesson = lessons.find((item) => item.id === selectedLesson);
-    if (shouldAutoSelectSegmentMain(lesson, isModePacksEnabled())) {
-      setMiddleTab('segment_main');
+    if (shouldAutoSelectActivityContent(lesson)) {
+      setMiddleTab('activity_content');
     }
   }, [lessons, selectedLesson]);
   // 白板课「课堂工具」面板：按钮在顶栏，面板挂在 Cockpit 内，共用这一份展开状态。
@@ -1020,11 +1020,14 @@ export function LiveClassroomView({
   // 最小授课壳：若当前环节命中一个声明 primary:true 的工作区扩展（如"学案模式"），
   // 自动切到环节工作区 tab，使该模式真正接管课中主视图而非停留在白板。
   // 未声明 primary 的扩展保持旧行为（教师手动点 tab）。
+  // 学案课除外：默认已落「活动内容」，不能再被 primary 抢回环节工作区（教师仍可手动点进去）。
   // 只在本课节+本环节首次命中时自动切换一次：轮询/广播导致的依赖刷新不得把教师
   // 手动点开的「学生提交数据 / 作业成绩评定 / 随堂测验榜」页闪退回「预习」工作区。
   const autoPrimarySegmentTabRef = useRef<string | null>(null);
   useEffect(() => {
     if (!activeSegmentId || classroomStage !== 'IN_CLASS_TEACHING' || !host) return;
+    const currentLesson = lessons.find((item) => item.id === selectedLesson);
+    if (isXueanLessonForClassroom(currentLesson)) return;
     const guardKey = `${selectedLesson ?? ''}:${activeSegmentId}`;
     if (autoPrimarySegmentTabRef.current === guardKey) return;
     const seg = timelineSegments.find((s) => s.id === activeSegmentId) as { type?: string } | undefined;
@@ -1048,7 +1051,7 @@ export function LiveClassroomView({
       autoPrimarySegmentTabRef.current = guardKey;
       setMiddleTab('segment_main');
     }
-  }, [activeSegmentId, classroomStage, timelineSegments, host, selectedLesson]);
+  }, [activeSegmentId, classroomStage, timelineSegments, host, selectedLesson, lessons]);
 
   // 服务端课堂动态流（classroom_feed 落库后广播）：实时追加，与本地事件同池渲染。
   useEffect(() => {

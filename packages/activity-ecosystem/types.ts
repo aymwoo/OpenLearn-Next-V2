@@ -64,6 +64,13 @@ export interface ActivityContext {
   readonly actionRegistry: IActionRegistryService;
   readonly capability: ICapabilityService;
   readonly ai: IAIService;
+  /**
+   * The real actor that started the activity (`user:<id>:<role>` or a system
+   * actor). Injected by `ActivityRegistry.startActivity()` so the provider can
+   * forward it to `commandBus.createCommand` — never the static provider id,
+   * which carries no role and would fail capability checks.
+   */
+  readonly actorId?: string;
   /** Optional live classroom / session metadata (reused, never created). */
   readonly classroom?: ActivityClassroomContext | null;
 }

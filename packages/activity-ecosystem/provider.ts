@@ -105,13 +105,13 @@ export class BaseActivityProvider implements ActivityProvider {
       result = await this.hooks.onStart(context, payload);
     } else if (this.descriptor.commandType) {
       // Reuse the existing Classroom Action API (Command Bus) — no new dispatcher.
+      // Use the REAL actor injected by the registry; only direct/legacy calls
+      // that bypass `startActivity()` fall back to the static provider id.
+      const actorId = context.actorId ?? this.descriptor.provider;
       // `createCommand` may be sync (kernel) or async (mock) — await covers both.
-      const command = await context.commandBus.createCommand(
-        this.descriptor.commandType,
-        payload ?? {},
-        this.descriptor.provider,
-        { activityId: this.descriptor.id },
-      );
+      const command = await context.commandBus.createCommand(this.descriptor.commandType, payload ?? {}, actorId, {
+        activityId: this.descriptor.id,
+      });
       try {
         result = await context.commandBus.execute(command);
       } catch (err) {

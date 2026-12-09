@@ -56,10 +56,21 @@ export function isXueanLessonForClassroom(lesson: XueanAutoTabLesson | null | un
 }
 
 /**
+ * 学案课进入课堂时是否应默认落在「活动内容」（`activity_content`）。
+ *
+ * 与「活动内容」标签的显示条件共用 `isXueanLessonForClassroom` 口径，保证标签可见时
+ * 默认就落在这一页。活动内容页复用学生端学案渲染，不依赖 mode pack 开关，因此这里
+ * 不再要求 flag 开启；白板课与其它课型保持原默认。
+ */
+export function shouldAutoSelectActivityContent(lesson: XueanAutoTabLesson | null | undefined): boolean {
+  return isXueanLessonForClassroom(lesson);
+}
+
+/**
  * 学案课进入课堂时是否应默认落在「环节工作区」（`segment_main`）。
  *
- * 除「这节课是学案课」外还要求 mode pack 开启：关闭时课堂只有白板页这一套界面，
- * 自动切过去也没有对应工作区。
+ * @deprecated 学案课默认改落「活动内容」，保留此函数仅为兼容既有调用点；
+ * 新代码请用 `shouldAutoSelectActivityContent`。
  */
 export function shouldAutoSelectSegmentMain(
   lesson: XueanAutoTabLesson | null | undefined,
