@@ -40,6 +40,9 @@ vi.mock('../../../../services/lessonActivitiesService.js', () => ({
   nudgeActivity: vi.fn(),
   syncActivityGrades: vi.fn(),
   syncLessonActivityGrades: vi.fn(),
+  // 讨论留言视图（Issue IL1BEQ）与进度面板共用同一个服务模块
+  getLessonDiscussions: vi.fn().mockResolvedValue({ ok: true, data: [] }),
+  postLessonDiscussion: vi.fn(),
 }));
 
 vi.mock('../../../../context/AppDataContext.js', () => ({
@@ -240,6 +243,49 @@ describe('ProgressPanel — 插件活动实时视图', () => {
 
     expect(await screen.findByText('本环节还没有对应的活动')).toBeTruthy();
     expect(screen.queryByText('预习：阅读材料')).toBeNull();
+  });
+
+  it('讨论活动不受环节类型过滤，列表行显示留言数、展开后呈现留言视图（Issue IL1BEQ）', async () => {
+    getActivityProgressPanel.mockResolvedValue({
+      ok: true,
+      data: {
+        lessonId: 'lesson-1',
+        totalStudents: 2,
+        activities: [
+          {
+            id: 'a-reading',
+            lesson_id: 'lesson-1',
+            order_index: 0,
+            type: 'reading',
+            title: '预习：阅读材料',
+            students: [],
+            summary: { total: 2, done: 2, pending: 0 },
+          },
+          {
+            id: 'a-discussion',
+            lesson_id: 'lesson-1',
+            order_index: 1,
+            type: 'discussion',
+            title: '课堂讨论：你怎么看',
+            config_json: JSON.stringify({ prompt: '说说你的观点' }),
+            discussionCount: 3,
+            students: [],
+            summary: { total: 2, done: 1, pending: 1 },
+          },
+        ],
+      },
+    });
+
+    render(<ProgressPanel activityType="reading" />);
+
+    // 阅读环节里仍能看到讨论活动 —— 讨论是跨环节的课堂互动
+    expect(await screen.findByText('课堂讨论：你怎么看')).toBeTruthy();
+    expect(screen.getByTestId('discussion-count-badge').textContent).toContain('3');
+
+    fireEvent.click(screen.getByText('课堂讨论：你怎么看'));
+    expect(await screen.findByTestId('discussion-thread')).toBeTruthy();
+    // 讨论活动没有插件视图时不应渲染插件槽位之外的空白；这里只断言宿主视图存在
+    expect(screen.getByText('说说你的观点')).toBeTruthy();
   });
 
   it('演示学情标记为「演示」，不展示已批阅成绩与完成度（Issue IL0PCW）', async () => {

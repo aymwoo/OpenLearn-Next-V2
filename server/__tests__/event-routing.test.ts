@@ -217,6 +217,28 @@ describe('createRouteDispatcher', () => {
     });
   });
 
+  it('delivers lesson.discussion_changed to the lesson + lesson staff + class owner rooms', () => {
+    const { emitted, deps } = buildDeps((sql) =>
+      sql.includes('classroom_sessions')
+        ? { class_id: 'C1', stage: 'IN_CLASS_TEACHING' }
+        : sql.includes('owner_user_id')
+          ? { owner_user_id: 't1' }
+          : undefined,
+    );
+    createRouteDispatcher(
+      SOCKET_ROUTES,
+      deps,
+    )(event('lesson.discussion_changed', { lessonId: 'L1', activityId: 'a1', discussionId: 'd1', change: 'posted' }));
+
+    expect(emitted).toHaveLength(1);
+    expect(emitted[0]).toMatchObject({
+      scope: 'room',
+      event: 'lesson-discussion-changed',
+      rooms: ['lesson-staff-L1', 'L1', userRoom('t1')],
+      payload: expect.objectContaining({ activityId: 'a1', discussionId: 'd1', change: 'posted' }),
+    });
+  });
+
   it('delivers student-picked only to the lesson + class + picked student', () => {
     const pickedTime = '2026-01-02T03:04:05.000Z';
     const { emitted, deps } = buildDeps((sql) => {

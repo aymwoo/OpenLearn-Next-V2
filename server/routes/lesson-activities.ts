@@ -2006,6 +2006,44 @@ export function registerLessonActivitiesRoutes(ctx: ServerContext) {
   );
 
   // 发帖 / 回复
+  /**
+   * 发布讨论留言变更事件（Issue IL1BEQ）。
+   *
+   * 投递面见 `server/event-routing.ts`：课节房间 + 课节教师房间 + 班主任房间。
+   * 载荷只带定位信息与变更类型，留言正文由客户端回拉 —— 课堂实时帧里不重复
+   * 搬运用户内容，也便于前端按 activityId 精确过滤。
+   */
+  const publishDiscussionEvent = (
+    activityId: string,
+    change: {
+      action: 'posted' | 'deleted';
+      discussionId: string;
+      parentId?: string | null;
+      authorId?: string | null;
+      /** 删除时被一并移除的楼中楼条数（主帖 + 其回复）。 */
+      removedCount?: number;
+    },
+  ): void => {
+    const activity = readDb.prepare('SELECT lesson_id FROM lesson_activities WHERE id = ?').get(activityId) as
+      { lesson_id?: string } | undefined;
+    const lessonId = activity?.lesson_id;
+    if (!lessonId) return;
+    publishClassroomEventDetached(
+      CLASSROOM_EVENTS.DISCUSSION_CHANGED,
+      {
+        lessonId,
+        classId: loadLessonClassId(readDb, lessonId),
+        activityId,
+        discussionId: change.discussionId,
+        parentId: change.parentId ?? null,
+        authorId: change.authorId ?? null,
+        change: change.action,
+        ...(change.removedCount != null ? { removedCount: change.removedCount } : {}),
+      },
+      { source: 'server.lesson-discussion', correlationId: activityId },
+    );
+  };
+
   const createDiscussionHandler = (req: Request, res: Response) => {
     try {
       const activityId = req.params.id;
@@ -2029,6 +2067,12 @@ export function registerLessonActivitiesRoutes(ctx: ServerContext) {
          VALUES (?, ?, ?, ?, ?, ?)`,
       ).run(id, activityId, session.userId, text, parentId ?? null, ts);
       const row = readDb.prepare('SELECT * FROM lesson_discussions WHERE id = ?').get(id);
+      publishDiscussionEvent(activityId, {
+        action: 'posted',
+        discussionId: id,
+        parentId: typeof parentId === 'string' && parentId ? parentId : null,
+        authorId: session.userId,
+      });
       res.json(row);
     } catch (err: unknown) {
       sendSafeError(res, err);
@@ -2065,12 +2109,21 @@ export function registerLessonActivitiesRoutes(ctx: ServerContext) {
     try {
       const session = requestSession(req);
       const row = readDb.prepare('SELECT * FROM lesson_discussions WHERE id = ?').get(req.params.id) as
-        { author_id: string } | undefined;
+        { author_id: string; activity_id: string } | undefined;
       if (!row) return res.status(404).json({ success: false, error: 'Not found' });
       if (row.author_id !== session.userId && !isAdministrator(session)) {
         return res.status(403).json({ success: false, error: 'Only author or admin can delete' });
       }
+      const removed = readDb
+        .prepare('SELECT COUNT(*) AS c FROM lesson_discussions WHERE id = ? OR parent_id = ?')
+        .get(req.params.id, req.params.id) as { c?: number } | undefined;
       db.prepare('DELETE FROM lesson_discussions WHERE id = ? OR parent_id = ?').run(req.params.id, req.params.id);
+      publishDiscussionEvent(row.activity_id, {
+        action: 'deleted',
+        discussionId: req.params.id,
+        authorId: row.author_id,
+        removedCount: Number(removed?.c ?? 1),
+      });
       res.json({ success: true });
     } catch (err: unknown) {
       sendSafeError(res, err);
@@ -2132,6 +2185,17 @@ export function registerLessonActivitiesRoutes(ctx: ServerContext) {
         progressMap[p.activity_id][p.student_id] = p;
       }
 
+      // Issue IL1BEQ：讨论活动在进度面板里多透一个留言数，教师端列表行据此显示角标，
+      // 实时事件到达后静默刷新即可更新，避免为每个讨论活动单独再拉一次讨论接口。
+      const discussionRows = readDb
+        .prepare(
+          `SELECT activity_id, COUNT(*) AS c FROM lesson_discussions
+            WHERE activity_id IN (${placeholders}) GROUP BY activity_id`,
+        )
+        .all(...activityIds) as { activity_id: string; c: number }[];
+      const discussionCounts: Record<string, number> = {};
+      for (const row of discussionRows) discussionCounts[row.activity_id] = Number(row.c) || 0;
+
       const enrichedActivities = activities.map((a) => {
         const rows = Array.from(allStudentIds).map(
           (sid) =>
@@ -2152,6 +2216,7 @@ export function registerLessonActivitiesRoutes(ctx: ServerContext) {
         return {
           ...a,
           students: rows,
+          discussionCount: discussionCounts[a.id] ?? 0,
           summary: {
             total: rows.length,
             done: doneCount,
