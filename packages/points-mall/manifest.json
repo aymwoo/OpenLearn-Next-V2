@@ -8,6 +8,7 @@
     "openlearn": ">=0.8.0"
   },
   "requires": [
+    "@openlearn/core:IDatabase@^1.0.0",
     "@openlearn/core:IClassRosterService@^1.0.0",
     "@openlearn/core:ICreditRedemptionService@^1.0.0",
     "@openlearn/core:IRewardCatalogService@^1.0.0",
@@ -61,6 +62,24 @@
         "path": "/items/:id",
         "auth": true,
         "roles": ["teacher", "administrator"]
+      },
+      {
+        "method": "GET",
+        "path": "/admin/items",
+        "auth": true,
+        "roles": ["teacher", "administrator"]
+      },
+      {
+        "method": "POST",
+        "path": "/admin/items/:id/update",
+        "auth": true,
+        "roles": ["teacher", "administrator"]
+      },
+      {
+        "method": "POST",
+        "path": "/admin/items/:id/status",
+        "auth": true,
+        "roles": ["teacher", "administrator"]
       }
     ]
   },
@@ -70,6 +89,14 @@
         "id": "points-mall",
         "label": "积分商城",
         "view": "storage/mall.html"
+      }
+    ],
+    "teacher.panel": [
+      {
+        "id": "points-mall-admin",
+        "title": "积分商城管理",
+        "icon": "Store",
+        "view": "storage/admin.html"
       }
     ]
   }

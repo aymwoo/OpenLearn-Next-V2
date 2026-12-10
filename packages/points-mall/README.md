@@ -41,6 +41,24 @@ Issue IL1B7P 的 M4 交付物：把宿主已有的「积分钱包 + 奖励目录
 `IRewardCatalogService`、`IRewardCatalogAdminService` 四个 Token。
 方法级闸门由宿主的 Security Barrier 执行（读余额/目录要 read，兑换/发放要 write，商品管理与履约注册要 `reward:manage`）。
 
+## 教师管理页（`teacher.panel`）
+
+插件同时声明 `teacher.panel → storage/admin.html`，教师/管理员在教师工作台打开「积分商城管理」即可：
+
+- 列出**本插件自建**的商品（含已下架；清单来自插件私有表 `owned_items`，因为目录端口只能按 id 读、不能枚举）；
+- 新建商品（id / 名称 / 价格 / 库存 / 每人限购）；
+- 修改价格、库存、限购，或上架/下架（`POST /admin/items/:id/status`）。
+
+对应路由（仅 `teacher` / `administrator`）：
+
+| 方法 | 路径                      | 说明                                                                                  |
+| ---- | ------------------------- | ------------------------------------------------------------------------------------- |
+| GET  | `/admin/items`            | 本插件自有商品（含下架）                                                              |
+| POST | `/admin/items/:id/update` | 更新（视图通道只能 `api.get/post`，故提供 POST 别名，与 `PATCH /items/:id` 同一逻辑） |
+| POST | `/admin/items/:id/status` | 上/下架                                                                               |
+
+学生访问这些路由会被宿主按角色策略拒绝（403）。
+
 ## 开发与构建
 
 ```bash
