@@ -14,6 +14,8 @@ import {
 } from 'lucide-react';
 import { StudentCountdownBanner } from './StudentCountdownBanner';
 import { SurveyActivityCard } from './xuean/activities/SurveyActivityCard';
+import { FormActivityCard } from './xuean/activities/FormActivityCard';
+import { DiscussionActivityCard } from './xuean/activities/DiscussionActivityCard';
 import { ExtensionPointRenderer } from '../../plugin-host/extension-point-renderer';
 import { AdaptiveExitTicketModal } from '../classroom/exit-ticket/AdaptiveExitTicketModal';
 import { getOptionalSocket } from '../../services/socket-service';
@@ -30,6 +32,8 @@ interface ActiveActivityRunState {
   runId: string;
   activityId: string;
   activityTitle: string;
+  /** 活动类型（survey / discussion / form / assessment），决定浮层里渲染哪种卡。 */
+  activityType?: string;
   endsAt?: number | null;
   expired?: boolean;
   participants?: number;
@@ -38,6 +42,7 @@ interface ActiveActivityRunState {
 interface RunActivityPayload {
   id: string;
   title: string;
+  type?: string;
   config_json?: string | null;
 }
 
@@ -805,13 +810,25 @@ export function StudentInteractiveOverlay({
           <p className="font-bold text-sm text-foreground">{activeActivityRun.activityTitle}</p>
           {runActivity ? (
             <div className="max-h-[45vh] overflow-y-auto pr-1">
-              <SurveyActivityCard
-                activity={runActivity}
-                progress={runProgress ?? undefined}
-                lang={lang}
-                runId={activeActivityRun.runId}
-                readOnly={Boolean(activeActivityRun.expired)}
-              />
+              {(() => {
+                const moduleProps = {
+                  activity: runActivity,
+                  progress: runProgress ?? undefined,
+                  lang,
+                  runId: activeActivityRun.runId,
+                  readOnly: Boolean(activeActivityRun.expired),
+                };
+                // 复用既有作答卡：提交仍走 /api/lesson-activities/:id/progress（带 runId）
+                switch (runActivity.type ?? activeActivityRun.activityType) {
+                  case 'form':
+                    return <FormActivityCard {...moduleProps} />;
+                  case 'discussion':
+                    return <DiscussionActivityCard {...moduleProps} />;
+                  case 'survey':
+                  default:
+                    return <SurveyActivityCard {...moduleProps} />;
+                }
+              })()}
             </div>
           ) : (
             <p className="text-xs text-muted">{lang === 'zh' ? '正在加载活动内容…' : 'Loading activity content…'}</p>

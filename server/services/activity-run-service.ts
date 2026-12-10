@@ -119,6 +119,25 @@ export class ActivityRunService {
   }
 
   /**
+   * 更新运行配置（不碰作答）。
+   *
+   * 阶段 2 的「精选上屏」把教师挑中的条目写回 `payload_json.curated`，
+   * 逐人作答仍留在业务表；这里只合并配置字段。
+   */
+  public updatePayload(
+    runId: string,
+    patch: Record<string, unknown> | ((current: Record<string, unknown>) => Record<string, unknown>),
+  ): ActivityRunRecord | null {
+    const run = this.runs.get(runId);
+    if (!run) return null;
+    const current = run.payload ?? {};
+    const next = typeof patch === 'function' ? patch(current) : { ...current, ...patch };
+    run.payload = next;
+    this.persist(run);
+    return run;
+  }
+
+  /**
    * 直接为既有活动开一个运行实例（不走 provider dispatch）。
    *
    * 与 `start()` 的唯一区别：不调用 `registry.startActivity()`，因此能承载
@@ -323,7 +342,8 @@ export class ActivityRunService {
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
            ON CONFLICT(id) DO UPDATE SET
              state = excluded.state,
-             ended_at = excluded.ended_at`,
+             ended_at = excluded.ended_at,
+             payload_json = excluded.payload_json`,
         )
         .run(
           record.runId,

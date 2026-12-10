@@ -35,6 +35,7 @@ import {
   StageCoursewareCard,
   StageExitTicketProgress,
   StageFeedCard,
+  StageLessonQuizCard,
 } from './StageRealDataCards';
 
 export interface StageDisplayPanelProps {
@@ -288,8 +289,11 @@ export function StageDisplayPanel({
             </div>
           )}
 
-          {/* 课堂活动运行聚合卡片（Issue IL1C2T）：学案问卷搬到讲台大屏 */}
+          {/* 课堂活动运行聚合卡片（Issue IL1C2T）：学案活动/测评搬到讲台大屏 */}
           {data.activeActivityRun && <StageActivityRunCard run={data.activeActivityRun} zh={lang === 'zh'} />}
+
+          {/* 白板随堂测实时正确率（Issue IL1C2T 阶段 3） */}
+          {data.whiteboardQuiz && <StageLessonQuizCard quiz={data.whiteboardQuiz} zh={lang === 'zh'} />}
 
           {/* 抢答器热点卡片 */}
           {data.activeBuzzer && (
@@ -348,6 +352,7 @@ export function StageDisplayPanel({
           {!data.activePoll &&
             !data.activeBuzzer &&
             !data.activeActivityRun &&
+            !data.whiteboardQuiz &&
             data.stage !== 'PRE_CLASS_READY' &&
             data.stage !== 'WRAP_UP_EXIT_TICKET' && (
               <div className="flex-1 min-h-[220px] bg-gradient-to-br from-slate-900 to-slate-800 rounded-3xl border border-slate-800 p-10 flex flex-col justify-center items-center text-center">

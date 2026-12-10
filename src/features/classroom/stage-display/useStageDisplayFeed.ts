@@ -52,6 +52,42 @@ export interface StageSurveyQuestionAggregate {
   answered?: number;
 }
 
+/** 大屏可见的渲染块：只有聚合值，没有个体原文（精选除外，需教师操作）。 */
+export type StageActivityBlock =
+  | {
+      kind: 'distribution';
+      id: string;
+      title: string;
+      multiple?: boolean;
+      options: { label: string; count: number; share: number }[];
+    }
+  | { kind: 'count'; id: string; title: string; count: number; unit?: 'answers' | 'posts' | 'replies' | 'participants' }
+  | { kind: 'words'; id: string; title: string; sourceCount: number; items: { text: string; count: number }[] }
+  | { kind: 'curated'; id: string; title: string; items: { id: string; text: string; pickedAt: number }[] }
+  | {
+      kind: 'score';
+      id: string;
+      title: string;
+      average: number | null;
+      max: number | null;
+      buckets: { label: string; count: number }[];
+    }
+  | { kind: 'accuracy'; id: string; title: string; correct: number; answered: number; rate: number | null }
+  | { kind: 'hint'; id: string; text: string };
+
+/** 白板随堂测的实时正确率（没有运行实例，按最近提交窗口聚合）。 */
+export interface StageLessonQuizView {
+  activityId: string;
+  activityTitle: string;
+  elementId: string;
+  participants: number;
+  answered: number;
+  correct: number;
+  rate: number | null;
+  startedAt: number | null;
+  blocks: StageActivityBlock[];
+}
+
 /** 课堂活动运行实例的聚合视图（Issue IL1C2T）。 */
 export interface StageActivityRun {
   runId: string;
@@ -65,6 +101,9 @@ export interface StageActivityRun {
   participants: number;
   completed: number;
   totalStudents: number | null;
+  prompt?: string;
+  blocks?: StageActivityBlock[];
+  revision?: number;
   questions: StageSurveyQuestionAggregate[];
 }
 
@@ -74,6 +113,7 @@ export interface StageDisplayData {
   activePoll: any;
   activeBuzzer: any;
   activeActivityRun?: StageActivityRun | null;
+  whiteboardQuiz?: StageLessonQuizView | null;
   pacing: { TOO_FAST: number; CONFUSED: number; CLEAR: number };
   classId?: string | null;
   sessionId?: string | null;
@@ -139,6 +179,8 @@ const LIVE_EVENTS = [
   'classroom:activity_run_started',
   'classroom:activity_run_updated',
   'classroom:activity_run_finished',
+  // Issue IL1C2T 阶段 3：白板随堂测作答即时刷新正确率
+  'whiteboard-quiz-answered',
 ] as const;
 
 /** 对账轮询间隔：Socket 漏事件时的兜底，同时让倒计时/时钟类数据不会长时间不更新 */

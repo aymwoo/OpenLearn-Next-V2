@@ -2079,6 +2079,33 @@ export function registerLessonActivitiesRoutes(ctx: ServerContext) {
       },
       { source: 'server.lesson-discussion', correlationId: activityId },
     );
+
+    // Issue IL1C2T 阶段 2：讨论正在课堂上运行时，额外投一条「运行有新内容」，
+    // 让大屏/教师端立即回拉聚合（帖子数、词云、精选），不必等 4s 对账。
+    try {
+      const activeRun = readDb
+        .prepare(
+          `SELECT id FROM activity_runs
+            WHERE lesson_id = ? AND activity_id = ? AND state IN ('running', 'paused')
+            ORDER BY started_at DESC LIMIT 1`,
+        )
+        .get(lessonId, `xuean:${activityId}`) as { id?: string } | undefined;
+      if (activeRun?.id) {
+        publishClassroomEventDetached(
+          CLASSROOM_EVENTS.ACTIVITY_RUN_CHANGED,
+          {
+            lessonId,
+            classId: loadLessonClassId(readDb, lessonId),
+            runId: activeRun.id,
+            activityId: `xuean:${activityId}`,
+            occurredAt: Date.now(),
+          },
+          { source: 'server.lesson-discussion', correlationId: activeRun.id },
+        );
+      }
+    } catch {
+      // 运行表缺失或查询失败不影响发帖本身
+    }
   };
 
   const createDiscussionHandler = (req: Request, res: Response) => {

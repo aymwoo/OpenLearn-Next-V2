@@ -37,11 +37,28 @@ describe('ClassroomInteractiveCockpit · 课堂活动运行', () => {
         activeActivityRun = run;
         return ok({ success: true, run });
       }
+      if (url.includes('/activity-catalog')) {
+        // 阶段 2/3：清单由服务端处理器汇总，前端只渲染 activities + quickInteractions
+        return ok({
+          activities: [
+            {
+              activityId: 'xuean:act-1',
+              activityType: 'survey',
+              title: '课前调查：复习偏好',
+              source: 'xuean',
+            },
+            {
+              activityId: 'xuean:act-2',
+              activityType: 'discussion',
+              title: '讨论：如何减少课堂浪费',
+              source: 'xuean',
+            },
+          ],
+          quickInteractions: [],
+        });
+      }
       if (url.includes('/api/lessons/les-a1/activities')) {
-        return ok([
-          { id: 'act-1', title: '课前调查：复习偏好', type: 'survey', visible: 1 },
-          { id: 'act-2', title: '非问卷活动', type: 'reading', visible: 1 },
-        ]);
+        return ok([]);
       }
       if (url.includes('/api/classroom/sessions/')) {
         return ok({
@@ -81,13 +98,14 @@ describe('ClassroomInteractiveCockpit · 课堂活动运行', () => {
       />,
     );
 
-  it('只列出 survey 活动，点击后按所选时限发起运行', async () => {
+  it('列出本课全部可发起活动（问卷/讨论），点击后按所选时限发起运行', async () => {
     renderCockpit();
     fireEvent.click(screen.getByRole('button', { name: /发起活动/ }));
 
     expect(await screen.findByTestId('classroom-activity-run-dialog')).toBeTruthy();
-    // 非 survey 活动不进入清单
-    expect(screen.queryByText('非问卷活动')).toBeNull();
+    // 阶段 2 起清单不再只有 survey：讨论也在同一列表里，并带类型标签
+    expect(await screen.findByText('讨论：如何减少课堂浪费')).toBeTruthy();
+    expect(screen.getByText('讨论')).toBeTruthy();
 
     fireEvent.click(await screen.findByText('课前调查：复习偏好'));
 
@@ -95,7 +113,52 @@ describe('ClassroomInteractiveCockpit · 课堂活动运行', () => {
 
     const postCall = calls.find((call) => call.url.includes('/activity-runs') && call.init?.method === 'POST');
     expect(postCall).toBeTruthy();
-    expect(JSON.parse(String(postCall?.init?.body))).toMatchObject({ activityId: 'act-1', durationSeconds: 300 });
+    expect(JSON.parse(String(postCall?.init?.body))).toMatchObject({
+      activityId: 'xuean:act-1',
+      durationSeconds: 300,
+    });
+  });
+
+  it('讨论运行中提供「精选上屏」入口，点击后按 postId 调用 curate', async () => {
+    activeActivityRun = {
+      runId: 'run_7',
+      activityId: 'xuean:act-2',
+      activityTitle: '讨论：如何减少课堂浪费',
+      activityType: 'discussion',
+      participants: 5,
+      active: true,
+    };
+    global.fetch = ((input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input);
+      calls.push({ url, init });
+      if (url.includes('/api/lesson-activities/act-2/discussions')) {
+        return ok([{ id: 'd-1', content: '先摆好器材再开始', created_at: 1 }]);
+      }
+      if (url.includes('/curate')) {
+        return ok({ success: true, run: { runId: 'run_7' } });
+      }
+      if (url.includes('/api/classroom/sessions/')) {
+        return ok({
+          hasActiveSession: true,
+          stage: 'IN_CLASS_TEACHING',
+          activePoll: null,
+          activeBuzzer: null,
+          activeActivityRun,
+        });
+      }
+      return ok({});
+    }) as typeof fetch;
+
+    renderCockpit();
+    fireEvent.click(await screen.findByRole('button', { name: /精选上屏/ }));
+
+    expect(await screen.findByTestId('classroom-curate-dialog')).toBeTruthy();
+    fireEvent.click(await screen.findByRole('button', { name: '上屏' }));
+
+    await waitFor(() => expect(addToast).toHaveBeenCalledWith('已推上大屏', expect.any(String), 'success'));
+    const curateCall = calls.find((call) => call.url.includes('/activity-runs/run_7/curate'));
+    expect(curateCall).toBeTruthy();
+    expect(JSON.parse(String(curateCall?.init?.body))).toEqual({ postId: 'd-1' });
   });
 
   it('运行中展示结束按钮，点击后调用 finish 并清除状态', async () => {

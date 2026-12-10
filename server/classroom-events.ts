@@ -72,6 +72,14 @@ export const CLASSROOM_EVENTS = {
    * 作答内容：大屏与教师端据此立即回拉只读聚合，避免把个体答案塞进 WebSocket 帧。
    */
   ACTIVITY_RUN_CHANGED: 'classroom.activity_run_changed',
+  /**
+   * 教师把某条讨论内容「精选上屏」（Issue IL1C2T 阶段 2）。
+   *
+   * 载荷只记定位（lessonId / runId / postId / actorId），不记正文：
+   * 正文由服务端从运行窗口内回读并去标识后，随聚合视图下发。
+   * 投「课节房间 + 班级房间」，路由到 `classroom:activity_run_updated` 触发回拉。
+   */
+  ACTIVITY_CURATED: 'classroom.activity_curated',
 } as const;
 
 export type ClassroomEventType = (typeof CLASSROOM_EVENTS)[keyof typeof CLASSROOM_EVENTS];

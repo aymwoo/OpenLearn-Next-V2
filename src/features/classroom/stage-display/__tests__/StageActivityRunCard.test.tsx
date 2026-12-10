@@ -35,8 +35,8 @@ describe('StageActivityRunCard（Issue IL1C2T）', () => {
     render(<StageActivityRunCard run={run} />);
     expect(screen.getByText('课前调查：复习偏好')).toBeTruthy();
     expect(screen.getByText('课堂活动进行中')).toBeTruthy();
-    // 3 人已作答 / 应到 10
-    expect(screen.getByText('人已作答 / 应到 10')).toBeTruthy();
+    // 3 人参与 / 应到 10（阶段 2 起文案统一为「人参与」）
+    expect(screen.getByText('人参与 / 应到 10')).toBeTruthy();
     expect(screen.getByText('看视频')).toBeTruthy();
     expect(screen.getByText('67% (2)')).toBeTruthy();
     expect(screen.getByText('33% (1)')).toBeTruthy();
@@ -45,7 +45,10 @@ describe('StageActivityRunCard（Issue IL1C2T）', () => {
   it('文本题只展示作答份数，不展示任何原文', () => {
     render(<StageActivityRunCard run={run} />);
     expect(screen.getByText('份')).toBeTruthy();
-    expect(screen.getByText('文本题仅展示作答份数，内容需教师精选后上屏。')).toBeTruthy();
+    // 阶段 2 起由通用块渲染：文本题只出一张计数卡，原文（含"给老师的建议"的内容）不上屏
+    expect(screen.getByText('给老师的建议')).toBeTruthy();
+    expect(screen.queryByText('看视频')).toBeTruthy();
+    expect(document.body.textContent).not.toContain('刷题的技巧');
   });
 
   it('结束后展示「已结束」标记', () => {

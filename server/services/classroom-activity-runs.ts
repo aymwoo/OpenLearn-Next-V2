@@ -1,70 +1,44 @@
 /**
- * 课堂活动运行层（Issue IL1C2T 阶段 1 · 学案 survey）。
+ * 课堂活动运行层（Issue IL1C2T）。
  *
- * 职责边界：
- * - **运行实例**复用 `activity_runs`（见 `ActivityRunService.startForActivity`）；
- * - **作答**仍写各活动自己的业务表（survey → `activity_progress.submission_json`），
- *   本模块只做只读聚合，不建统一作答表；
- * - **聚合**按运行窗口（`started_at`）收窄，避免课前异步填答污染当堂统计；
- * - **脱敏**选择题只给选项分布，文本题只给作答份数，绝不回传个体答案。
+ * 本文件是运行层的公共门面：
+ * - 运行实例复用 `activity_runs`（`ActivityRunService.startForActivity`）；
+ * - 作答仍写各活动自己的业务表，这里只做只读聚合；
+ * - 具体活动类型的分发与聚合实现见 `services/classroom-activity/handlers.ts`；
+ * - 输出统一的 `blocks`，大屏与教师端按块渲染，不认活动类型。
  */
 import type { Database as BetterSqliteDatabase } from 'better-sqlite3';
+import type {
+  ActivityAggregate,
+  ActivityRunRow,
+  ActivityRunView,
+  ClassroomActivityOption,
+} from './classroom-activity/types.js';
+import {
+  listClassroomActivityHandlers,
+  registerClassroomActivityHandler,
+  resolveClassroomActivityHandler,
+} from './classroom-activity/types.js';
+import {
+  buildLessonQuizLiveView,
+  parseFormConfig,
+  parseSurveyConfig,
+  readRunPayload,
+  readRunWindow,
+  readSubmittedAnswers,
+} from './classroom-activity/handlers.js';
 
-export interface ActivityRunRow {
-  id: string;
-  activity_id: string;
-  provider_id: string;
-  lesson_id: string | null;
-  class_id: string | null;
-  state: string;
-  actor_id: string | null;
-  started_at: number;
-  ended_at: number | null;
-  payload_json: string | null;
-}
-
-export type SurveyQuestionType = 'single' | 'multiple' | 'text';
-
-export interface SurveyQuestionConfig {
-  id: string;
-  title: string;
-  type: SurveyQuestionType;
-  options: string[];
-  required: boolean;
-}
-
-export interface SurveyQuestionAggregate {
-  id: string;
-  title: string;
-  type: SurveyQuestionType;
-  options: string[];
-  /** 选择题：选项 → 选择人次（多选按人次累加）。 */
-  distribution?: Record<string, number>;
-  /** 文本题：已作答份数（不回传文本内容）。 */
-  answered?: number;
-}
-
-export interface ActivityRunAggregate {
-  runId: string;
-  activityId: string;
-  activityTitle: string;
-  activityType: string;
-  startedAt: number;
-  endsAt: number | null;
-  expired: boolean;
-  /** 运行窗口内提交过的学生数。 */
-  participants: number;
-  /** 运行窗口内状态达到 submitted/graded 的学生数。 */
-  completed: number;
-  /** 班级名单人数；无班级时为 null。 */
-  totalStudents: number | null;
-  questions: SurveyQuestionAggregate[];
-}
-
-export interface ActivityRunView extends ActivityRunAggregate {
-  /** 未结束（运行中且未超时）。 */
-  active: boolean;
-}
+export type { ActivityBlock, ActivityAggregate, ActivityRunRow, ActivityRunView } from './classroom-activity/types.js';
+export type { LessonQuizLiveView } from './classroom-activity/handlers.js';
+export {
+  buildLessonQuizLiveView,
+  parseFormConfig,
+  parseSurveyConfig,
+  readSubmittedAnswers,
+  readRunPayload,
+  readRunWindow,
+};
+export { listClassroomActivityHandlers, registerClassroomActivityHandler, resolveClassroomActivityHandler };
 
 const ACTIVE_STATES = new Set(['running', 'paused']);
 
@@ -95,83 +69,33 @@ export function recordToRunRow(record: {
   };
 }
 
-/** 允许客户端传裸 id 或 `xuean:<id>`，统一归一为 `xuean:` 前缀。 */
-export function normalizeXueanActivityId(raw: unknown): { activityId: string; localId: string } | null {
+export type ActivityIdPrefix = 'xuean' | 'assessment';
+
+/**
+ * 归一化客户端传来的活动 id。
+ *
+ * - 允许裸 id（默认按学案处理，兼容阶段 1 的调用方）；
+ * - 也允许显式 `xuean:<id>` / `assessment:<id>`。
+ */
+export function normalizeActivityId(
+  raw: unknown,
+  defaultPrefix: ActivityIdPrefix = 'xuean',
+): { activityId: string; localId: string; prefix: ActivityIdPrefix } | null {
   if (typeof raw !== 'string') return null;
   const trimmed = raw.trim();
   if (!trimmed) return null;
-  const localId = trimmed.startsWith('xuean:') ? trimmed.slice('xuean:'.length) : trimmed;
+  const matched = /^(xuean|assessment):(.+)$/.exec(trimmed);
+  const prefix = (matched?.[1] as ActivityIdPrefix | undefined) ?? defaultPrefix;
+  const localId = matched ? matched[2] : trimmed;
   if (!localId || localId.includes(':')) return null;
-  return { activityId: `xuean:${localId}`, localId };
+  return { activityId: `${prefix}:${localId}`, localId, prefix };
 }
 
-export function parseSurveyConfig(configJson: string | null | undefined): SurveyQuestionConfig[] {
-  if (!configJson) return [];
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(configJson);
-  } catch {
-    return [];
-  }
-  const config =
-    parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {};
-  const rawQuestions = Array.isArray(config.questions) ? config.questions : [];
-  const questions: SurveyQuestionConfig[] = [];
-  rawQuestions.forEach((item, index) => {
-    if (!item || typeof item !== 'object') return;
-    const record = item as Record<string, unknown>;
-    const type: SurveyQuestionType = record.type === 'multiple' || record.type === 'text' ? record.type : 'single';
-    questions.push({
-      id: typeof record.id === 'string' && record.id ? record.id : `q${index + 1}`,
-      title: typeof record.title === 'string' ? record.title : '',
-      type,
-      options: Array.isArray(record.options)
-        ? record.options.filter((option): option is string => typeof option === 'string')
-        : [],
-      required: record.required !== false,
-    });
-  });
-  return questions;
-}
-
-/** 兼容学生端提交格式 `{type,content}`，content 为 `{"answers":{...}}` 的 JSON 字符串。 */
-export function readSubmittedAnswers(submissionJson: string | null | undefined): Record<string, unknown> | null {
-  if (!submissionJson) return null;
-  try {
-    const parsed = JSON.parse(submissionJson) as unknown;
-    if (!parsed || typeof parsed !== 'object') return null;
-    const content = (parsed as Record<string, unknown>).content;
-    if (typeof content !== 'string' || !content) return null;
-    const inner = JSON.parse(content) as unknown;
-    if (!inner || typeof inner !== 'object' || Array.isArray(inner)) return null;
-    const answers = (inner as Record<string, unknown>).answers;
-    if (!answers || typeof answers !== 'object' || Array.isArray(answers)) return null;
-    return answers as Record<string, unknown>;
-  } catch {
-    return null;
-  }
-}
-
-export interface ActivityRunWindow {
-  durationSeconds: number | null;
-  endsAt: number | null;
-  expired: boolean;
-}
-
-export function readRunWindow(row: Pick<ActivityRunRow, 'started_at' | 'payload_json' | 'state'>): ActivityRunWindow {
-  let durationSeconds: number | null = null;
-  if (row.payload_json) {
-    try {
-      const payload = JSON.parse(row.payload_json) as Record<string, unknown>;
-      const raw = payload.durationSeconds;
-      if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) durationSeconds = raw;
-    } catch {
-      durationSeconds = null;
-    }
-  }
-  const endsAt = durationSeconds ? row.started_at + durationSeconds * 1000 : null;
-  const ended = !ACTIVE_STATES.has(row.state);
-  return { durationSeconds, endsAt, expired: ended || (endsAt !== null && Date.now() >= endsAt) };
+/** 兼容阶段 1 的调用点：只接受学案活动 id。 */
+export function normalizeXueanActivityId(raw: unknown): { activityId: string; localId: string } | null {
+  const normalized = normalizeActivityId(raw, 'xuean');
+  if (!normalized || normalized.prefix !== 'xuean') return null;
+  return { activityId: normalized.activityId, localId: normalized.localId };
 }
 
 /** 当前课节仍在运行的活动实例（DB 口径；服务重启后会变为 interrupted，不再返回）。 */
@@ -193,156 +117,44 @@ export function getActiveActivityRunRow(db: BetterSqliteDatabase, lessonId: stri
   }
 }
 
-function readActivityTitle(db: BetterSqliteDatabase, activityId: string): string {
-  const localId = activityId.startsWith('xuean:') ? activityId.slice('xuean:'.length) : activityId;
-  try {
-    const row = db.prepare('SELECT title FROM lesson_activities WHERE id = ?').get(localId) as
-      { title?: string } | undefined;
-    return row?.title ?? '';
-  } catch {
-    return '';
-  }
-}
-
-function readActivityType(db: BetterSqliteDatabase, activityId: string): string {
-  const localId = activityId.startsWith('xuean:') ? activityId.slice('xuean:'.length) : activityId;
-  try {
-    const row = db.prepare('SELECT type FROM lesson_activities WHERE id = ?').get(localId) as
-      { type?: string } | undefined;
-    return row?.type ?? '';
-  } catch {
-    return '';
-  }
-}
-
-interface ProgressSubmissionRow {
-  student_id: string;
-  status: string;
-  verified: number;
-  submission_json: string | null;
-}
-
-/**
- * 运行窗口内的学生提交。
- *
- * 窗口口径 = `last_activity_at >= run.started_at`（运行前完成的旧提交不计入，
- * 运行中重新编辑会刷新 `last_activity_at`，因此仍计入）。
- */
-function readRunSubmissions(
-  db: BetterSqliteDatabase,
-  run: Pick<ActivityRunRow, 'activity_id' | 'class_id' | 'started_at'>,
-): ProgressSubmissionRow[] {
-  const localId = run.activity_id.startsWith('xuean:') ? run.activity_id.slice('xuean:'.length) : run.activity_id;
-  try {
-    if (run.class_id) {
-      return db
-        .prepare(
-          `SELECT ap.student_id, ap.status, ap.verified, ap.submission_json
-             FROM activity_progress ap
-             JOIN class_students cs ON cs.class_id = ? AND cs.student_id = ap.student_id
-            WHERE ap.activity_id = ?
-              AND ap.last_activity_at IS NOT NULL
-              AND ap.last_activity_at >= ?`,
-        )
-        .all(run.class_id, localId, run.started_at) as ProgressSubmissionRow[];
-    }
-    return db
-      .prepare(
-        `SELECT ap.student_id, ap.status, ap.verified, ap.submission_json
-           FROM activity_progress ap
-          WHERE ap.activity_id = ?
-            AND ap.last_activity_at IS NOT NULL
-            AND ap.last_activity_at >= ?`,
-      )
-      .all(localId, run.started_at) as ProgressSubmissionRow[];
-  } catch {
-    return [];
-  }
-}
-
-function countClassStudents(db: BetterSqliteDatabase, classId: string | null): number | null {
-  if (!classId) return null;
-  try {
-    const row = db.prepare('SELECT COUNT(*) AS n FROM class_students WHERE class_id = ?').get(classId) as
-      { n?: number } | undefined;
-    return Number(row?.n) || 0;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * 聚合一次运行窗口内的 survey 作答。
- *
- * 文本题只统计份数：把学生原文推上大屏需要「教师精选上屏」机制（阶段 2），
- * 阶段 1 不冒险把未审核内容投给全班。
- */
-export function aggregateSurveyRun(db: BetterSqliteDatabase, run: ActivityRunRow): ActivityRunAggregate {
-  const localId = run.activity_id.startsWith('xuean:') ? run.activity_id.slice('xuean:'.length) : run.activity_id;
-  let questions: SurveyQuestionConfig[] = [];
-  try {
-    const activity = db.prepare('SELECT config_json FROM lesson_activities WHERE id = ?').get(localId) as
-      { config_json?: string | null } | undefined;
-    questions = parseSurveyConfig(activity?.config_json);
-  } catch {
-    // 活动行缺失/损坏时按空题目处理，大屏显示空态而非报错
-  }
-
-  const rows = readRunSubmissions(db, run);
-  const answersByStudent = rows.map((row) => readSubmittedAnswers(row.submission_json));
-
-  const aggregateQuestions: SurveyQuestionAggregate[] = questions.map((question) => {
-    if (question.type === 'text') {
-      const answered = answersByStudent.filter((answers) => {
-        if (!answers) return false;
-        const value = answers[question.id];
-        return typeof value === 'string' && value.trim().length > 0;
-      }).length;
-      return { id: question.id, title: question.title, type: question.type, options: [], answered };
-    }
-
-    const distribution: Record<string, number> = {};
-    for (const option of question.options) distribution[option] = 0;
-    for (const answers of answersByStudent) {
-      if (!answers) continue;
-      const value = answers[question.id];
-      const picked = Array.isArray(value)
-        ? value.filter((item): item is string => typeof item === 'string')
-        : typeof value === 'string'
-          ? [value]
-          : [];
-      for (const option of picked) {
-        // 只统计问卷定义内的选项，防止历史脏值污染分布
-        if (option in distribution) distribution[option] += 1;
-      }
-    }
+/** 聚合一次运行；未知活动类型退化为「参与/完成计数」，不编造分布。 */
+export function aggregateActivityRun(db: BetterSqliteDatabase, run: ActivityRunRow): ActivityAggregate {
+  const payload = readRunPayload(run);
+  const activityType = typeof payload.activityType === 'string' && payload.activityType ? payload.activityType : '';
+  const handler = resolveClassroomActivityHandler(run.activity_id, activityType);
+  if (!handler) {
     return {
-      id: question.id,
-      title: question.title,
-      type: question.type,
-      options: [...question.options],
-      distribution,
+      runId: run.id,
+      activityId: run.activity_id,
+      activityType: activityType || 'unknown',
+      activityTitle: typeof payload.activityTitle === 'string' ? payload.activityTitle : '',
+      participants: 0,
+      completed: 0,
+      totalStudents: null,
+      startedAt: run.started_at,
+      endsAt: null,
+      expired: true,
+      prompt: '',
+      blocks: [{ kind: 'hint', id: 'unsupported', text: '该活动类型暂不支持课堂聚合。' }],
+      questions: [],
     };
-  });
+  }
+  return handler.aggregate(db, run);
+}
 
-  const completed = rows.filter(
-    (row) => row.verified === 1 || row.status === 'submitted' || row.status === 'graded',
-  ).length;
-  const window = readRunWindow(run);
+/** 阶段 1 兼容别名（学案问卷聚合）。 */
+export function aggregateSurveyRun(db: BetterSqliteDatabase, run: ActivityRunRow): ActivityAggregate {
+  return aggregateActivityRun(db, run);
+}
 
-  return {
-    runId: run.id,
-    activityId: run.activity_id,
-    activityTitle: readActivityTitle(db, run.activity_id),
-    activityType: readActivityType(db, run.activity_id),
-    startedAt: run.started_at,
-    endsAt: window.endsAt,
-    expired: window.expired,
-    participants: rows.length,
-    completed,
-    totalStudents: countClassStudents(db, run.class_id),
-    questions: aggregateQuestions,
-  };
+/** 内容指纹：聚合结果变化时改变，供前端跳过无意义重渲染。 */
+function revisionOf(payload: unknown): number {
+  const text = JSON.stringify(payload);
+  let hash = 5381;
+  for (let i = 0; i < text.length; i += 1) {
+    hash = ((hash << 5) + hash + text.charCodeAt(i)) | 0;
+  }
+  return Math.abs(hash);
 }
 
 export interface BuildActivityRunViewOptions {
@@ -356,33 +168,46 @@ export function buildActivityRunView(
   run: ActivityRunRow,
   options: BuildActivityRunViewOptions = {},
 ): ActivityRunView {
+  const payload = readRunPayload(run);
   const window = readRunWindow(run);
-  const aggregate = options.includeAggregate
-    ? aggregateSurveyRun(db, run)
-    : {
-        runId: run.id,
-        activityId: run.activity_id,
-        activityTitle: readActivityTitle(db, run.activity_id),
-        activityType: readActivityType(db, run.activity_id),
-        startedAt: run.started_at,
-        endsAt: window.endsAt,
-        expired: window.expired,
-        participants: 0,
-        completed: 0,
-        totalStudents: countClassStudents(db, run.class_id),
-        questions: [] as SurveyQuestionAggregate[],
-      };
-  return { ...aggregate, active: ACTIVE_STATES.has(run.state) && !window.expired };
+  const activityType = typeof payload.activityType === 'string' ? payload.activityType : '';
+  if (!options.includeAggregate) {
+    // 学生端只拿定位信息：标题、时限、人数上限，不含任何作答分布。
+    return {
+      runId: run.id,
+      activityId: run.activity_id,
+      activityType,
+      activityTitle: typeof payload.activityTitle === 'string' ? payload.activityTitle : '',
+      participants: 0,
+      completed: 0,
+      totalStudents: null,
+      startedAt: run.started_at,
+      endsAt: window.endsAt,
+      expired: window.expired,
+      prompt: '',
+      blocks: [],
+      questions: [],
+      active: ACTIVE_STATES.has(run.state) && !window.expired,
+      revision: 0,
+    };
+  }
+
+  const aggregate = aggregateActivityRun(db, run);
+  return {
+    ...aggregate,
+    active: ACTIVE_STATES.has(run.state) && !window.expired,
+    revision: revisionOf(aggregate),
+  };
 }
 
 export type RunSubmissionValidation =
   { ok: true; run: ActivityRunRow } | { ok: false; status: 400 | 403 | 404 | 409; error: string };
 
 /**
- * 校验「带 runId 的活动提交」是否落在一个有效的运行窗口内。
+ * 校验「带 runId 的学案提交」是否落在一个有效的运行窗口内。
  *
  * 只对显式带 `runId` 的提交生效：不带 runId 的走原有异步学案路径，
- * 不受课堂运行影响（阶段 1 不改变既有行为）。
+ * 不受课堂运行影响。
  */
 export function validateRunSubmission(
   db: BetterSqliteDatabase,
@@ -415,4 +240,33 @@ export function validateRunSubmission(
     }
   }
   return { ok: true, run };
+}
+
+/**
+ * Cockpit 活动清单：把各处理器登记的「本课可选活动」合并去重。
+ *
+ * 阶段 2/3 只有学案（survey/discussion/form）与测评两类「来源型」活动；
+ * 白板随堂测与快捷互动走各自既有入口，由前端清单直接调用。
+ */
+export function listClassroomActivities(
+  db: BetterSqliteDatabase,
+  ctx: { lessonId: string; classId: string | null },
+): ClassroomActivityOption[] {
+  const seen = new Set<string>();
+  const items: ClassroomActivityOption[] = [];
+  for (const handler of listClassroomActivityHandlers()) {
+    if (!handler.runnable || !handler.listAvailable) continue;
+    let options: ClassroomActivityOption[];
+    try {
+      options = handler.listAvailable(db, ctx);
+    } catch {
+      options = [];
+    }
+    for (const option of options) {
+      if (seen.has(option.activityId)) continue;
+      seen.add(option.activityId);
+      items.push(option);
+    }
+  }
+  return items;
 }
