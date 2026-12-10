@@ -1797,7 +1797,7 @@ interface RewardFulfiller {
 
 /** 履约注册表端口 */
 interface IRewardFulfillmentRegistry {
-  register(fulfiller: RewardFulfiller, owner: string): { dispose(): void };
+  register(fulfiller: RewardFulfiller, owner?: string): { dispose(): void };
   get(kind: string): { kind: string; owner: string; fulfiller: RewardFulfiller } | undefined;
   list(): Array<{ kind: string; owner: string }>;
   unregisterByOwner(owner: string): number;
