@@ -156,6 +156,8 @@ export function useClassroomSocket(options: UseClassroomSocketOptions) {
    * 教师在互动课堂里最大化组件时会把学生强行拉到该课节的白板全屏，
    * 退出最大化后按这里记录的信息原路返回。
    */
+  /** 当前已加入的班级房间（IL1C2T：切换班级时 leave 旧房间，避免房间累积）。 */
+  const joinedClassRoomRef = useRef<string | null>(null);
   const interruptedViewRef = useRef<{
     viewStatus: 'dashboard' | 'lesson' | 'assignment';
     lessonTab: 'whiteboard' | 'courseware' | 'assignment' | 'xuean';
@@ -240,12 +242,20 @@ export function useClassroomSocket(options: UseClassroomSocketOptions) {
        * 读 store 而非加 prop：这是「当前视图」而非会话属性；`join-room` 是通用的，
        * 服务端无需为教师新增分支。
        *
-       * 已知取舍：服务端没有通用的 `leave-room`，教师切换班级时会累积旧班级房间。
-       * 由于消费端一律按 `classId` 过滤，功能上无影响，故不为此新增服务端接口。
+       * Issue IL1C2T：服务端已补 `leave-room`，这里对班级房间「先退旧、再进新」，
+       * 教师切换班级时不再累积房间（消费端仍按 classId 过滤，双保险）。
        */
       const liveClassId = appStore.getState().liveClassSelectedClassId;
       if (activeRoleRef.current === 'teacher' && liveClassId) {
-        socket.emit('join-room', `class-${liveClassId}`);
+        const nextRoom = `class-${liveClassId}`;
+        if (joinedClassRoomRef.current !== nextRoom) {
+          if (joinedClassRoomRef.current) socket.emit('leave-room', joinedClassRoomRef.current);
+          socket.emit('join-room', nextRoom);
+          joinedClassRoomRef.current = nextRoom;
+        }
+      } else if (joinedClassRoomRef.current) {
+        socket.emit('leave-room', joinedClassRoomRef.current);
+        joinedClassRoomRef.current = null;
       }
 
       // Register student presence if active role is student

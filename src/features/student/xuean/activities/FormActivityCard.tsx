@@ -14,6 +14,7 @@ export function FormActivityCard({
   progress,
   lang = 'zh',
   readOnly = false,
+  runId,
   onProgressUpdated,
   onActivityProgressReported,
 }: StudentActivityModuleProps) {
@@ -59,6 +60,7 @@ export function FormActivityCard({
       activity.id,
       { type: 'text', content: JSON.stringify({ answers }) },
       { onProgressUpdated, onActivityProgressReported },
+      { runId },
     );
     if (result.ok) setSaved(true);
     else setError(result.error);

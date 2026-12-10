@@ -673,6 +673,22 @@ export const SOCKET_ROUTES: readonly SocketRoute[] = [
     },
     description: '课堂活动运行有新提交 → 课节房间 + 班级房间（只带定位字段，客户端回拉聚合）',
   },
+  {
+    // Issue IL1C2T 阶段 2：教师「精选上屏」一条讨论内容。
+    // 载荷只有 postId 等定位字段，正文由聚合接口回读并去标识，因此同样进课节 + 班级房间。
+    eventType: 'classroom.activity_curated',
+    socketEvent: 'classroom:activity_run_updated',
+    rooms: (event) => {
+      const payload = event.payload as { lessonId?: string; classId?: string } | null;
+      const lessonId = payload?.lessonId;
+      if (typeof lessonId !== 'string' || !lessonId) return [];
+      if (!isRealLessonRoom(lessonId)) return [lessonId];
+      const rooms = new Set<string>([lessonId]);
+      if (typeof payload?.classId === 'string' && payload.classId) rooms.add(classRoom(payload.classId));
+      return [...rooms];
+    },
+    description: '教师精选内容上屏 → 课节房间 + 班级房间（客户端回拉去标识后的聚合）',
+  },
 
   // ── 关于被删除的 spotlight 路由 ──────────────────────────────────────────
   // 原先这里有两条 `spotlight:state_updated`（冒号）/ `spotlight.state_updated`

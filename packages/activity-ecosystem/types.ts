@@ -102,10 +102,22 @@ export interface ActivityProviderDescriptor {
   /**
    * The EXISTING classroom command this activity executes on `start`.
    * Reuses the Classroom Action API — never a new bespoke dispatcher.
-   * If the backing command is not installed, the start still publishes the
-   * `activity.started` event (graceful degradation, no error thrown).
+   *
+   * If the backing command is not installed the provider no longer fakes
+   * `activity.started`: it publishes `activity.unavailable` and stays idle
+   * (Issue IL1C2T 阶段 3「收口空壳 provider」)。
    */
   commandType?: string;
+  /**
+   * 声明式可用性（默认 `true`）。
+   *
+   * 置为 `false` 表示该 provider 目前只有目录语义、没有可执行实现；
+   * `/api/activity-providers` 会把 `available: false` 与原因一起返回，
+   * 前端据此不出「点了没反应」的入口，而不是等用户点了才发现。
+   */
+  available?: boolean;
+  /** `available: false` 的原因，供目录与提示文案使用。 */
+  unavailableReason?: string;
   /** Optional AI Action contribution (registered into the ActionRegistry). */
   aiAction?: ActionDescriptor;
   /** Optional AI context contribution, merged into the classroom AI context. */

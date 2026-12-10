@@ -16,6 +16,14 @@ export const ACTIVITY_EVENTS = {
   REGISTERED: 'activity.registered',
   INITIALIZED: 'activity.initialized',
   STARTED: 'activity.started',
+  /**
+   * 启动请求无法兑现（Issue IL1C2T 阶段 3）。
+   *
+   * 以前 backing command 未注册时仍会发 `activity.started`，让「没装 handler」
+   * 与「真的跑起来了」在事件流里长得一模一样 —— 审计与统计都被污染。
+   * 现在分开：不可用发 `activity.unavailable`，状态留在 idle。
+   */
+  UNAVAILABLE: 'activity.unavailable',
   PAUSED: 'activity.paused',
   RESUMED: 'activity.resumed',
   FINISHED: 'activity.finished',
@@ -59,6 +67,18 @@ function publishEvent(
 
 export class BaseActivityProvider implements ActivityProvider {
   public readonly descriptor: ActivityProviderDescriptor;
+
+  /** 最近一次 start 失败的原因（backing command 未安装）。成功启动后清空。 */
+  private _unavailableReason: string | null = null;
+
+  /** 当前是否可实际启动；`false` 时 `unavailableReason` 给出原因。 */
+  public get available(): boolean {
+    return this.descriptor.available !== false && this._unavailableReason === null;
+  }
+
+  public get unavailableReason(): string | null {
+    return this._unavailableReason ?? this.descriptor.unavailableReason ?? null;
+  }
   private _state: ActivityLifecycleState = 'registered';
   /** Wall-clock ms when the activity last entered the `running` state. */
   private _startedAt?: number;
@@ -116,15 +136,24 @@ export class BaseActivityProvider implements ActivityProvider {
         result = await context.commandBus.execute(command);
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
-        // Graceful degradation: if the backing command handler is not installed
-        // (e.g. an optional plugin is absent), the activity still "starts" by
-        // publishing its event. Any other error is re-thrown.
         if (!/No handler registered for command/.test(message)) {
           throw err;
         }
+        // Issue IL1C2T：backing command 未安装时**不再**伪发 `activity.started`。
+        // 直接标记不可用并发布 `activity.unavailable`，状态保持 idle，
+        // 调用方据此提示「该活动尚未实现」，审计里也不会出现假启动。
+        this._unavailableReason = `command handler not installed: ${this.descriptor.commandType}`;
+        publishEvent(context, ACTIVITY_EVENTS.UNAVAILABLE, this.descriptor, {
+          activityId: this.descriptor.id,
+          provider: this.descriptor.provider,
+          commandType: this.descriptor.commandType,
+          reason: this._unavailableReason,
+        });
+        return undefined;
       }
     }
 
+    this._unavailableReason = null;
     this._state = 'running';
     this._startedAt = Date.now();
     publishEvent(context, ACTIVITY_EVENTS.STARTED, this.descriptor, {

@@ -59,7 +59,12 @@ import { registerClassroomPresetPollRoutes } from './classroom-preset-polls.js';
 import { registerClassroomFlowServerRoutes } from './classroomflowserver.js';
 import { registerClassroomActivityRunRoutes } from './classroom-activity-runs.js';
 import type { ActivityRunService } from '../services/activity-run-service.js';
-import { buildActivityRunView, getActiveActivityRunRow } from '../services/classroom-activity-runs.js';
+import {
+  buildActivityRunView,
+  buildLessonQuizLiveView,
+  getActiveActivityRunRow,
+  recordToRunRow,
+} from '../services/classroom-activity-runs.js';
 
 // 教学模式的领域常量与 id 规范收敛在 service 层；这里 re-export 保持既有导入路径
 // （测试与插件历史上直接从路由模块引用 BUILTIN_TEACHING_MODES）。
@@ -1527,6 +1532,36 @@ export function registerClassroomRoutes(
           emitClassroomEvent(io, lessonId, 'classroom:assessment_started', activeAssessment, { classId });
         }
 
+        // Issue IL1C2T 阶段 3：课堂测评同时开一个运行实例，让大屏用同一张活动卡
+        // 展示完成率 / 分数分布 / 逐题正确率；逐人作答仍在 assessment_attempts。
+        if (runService) {
+          for (const previous of runService.findActiveByLesson(lessonId)) {
+            runService.finishRun(previous.runId, { raw: { reason: 'superseded' } });
+          }
+          const runRecord = runService.startForActivity({
+            activityId: `assessment:${assessmentId}`,
+            lessonId,
+            classId,
+            actorId: teacherId,
+            payload: {
+              activityType: 'assessment',
+              activityTitle: assessRow.title,
+              assignmentId: asg.id,
+              durationSeconds: durationSec ? Number(durationSec) : null,
+              startedFrom: 'classroom-assessment',
+            },
+          });
+          if (io) {
+            emitClassroomEvent(
+              io,
+              lessonId,
+              'classroom:activity_run_started',
+              buildActivityRunView(db, recordToRunRow(runRecord), { includeAggregate: true }),
+              { classId },
+            );
+          }
+        }
+
         res.status(201).json({
           success: true,
           assignmentId: asg.id,
@@ -2440,10 +2475,19 @@ export function registerClassroomRoutes(
             activeActivityRunData = null;
           }
 
+          // 白板随堂测（Issue IL1C2T 阶段 3）：没有运行实例表行，按最近提交窗口聚合正确率
+          let whiteboardQuizData = null;
+          try {
+            whiteboardQuizData = buildLessonQuizLiveView(db, lessonId);
+          } catch (_) {
+            whiteboardQuizData = null;
+          }
+
           return {
             activePollData,
             activeBuzzerData,
             activeActivityRunData,
+            whiteboardQuizData,
             pacingSummary,
             expectedStudents,
             attendedStudents,
@@ -2484,6 +2528,7 @@ export function registerClassroomRoutes(
         activePoll: stageDbData.activePollData,
         activeBuzzer: stageDbData.activeBuzzerData,
         activeActivityRun: stageDbData.activeActivityRunData,
+        whiteboardQuiz: stageDbData.whiteboardQuizData,
         pacing: stageDbData.pacingSummary,
         attendance,
         feed: stageDbData.feed,

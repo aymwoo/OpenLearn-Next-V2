@@ -18,6 +18,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
   - 大屏展台新增活动聚合卡：按运行窗口（`last_activity_at >= started_at`）统计参与人数/完成数，选择题出选项分布，文本题只出作答份数；学生会话快照不下发聚合明细，`classroom.activity_run_changed` 事件只广播运行定位字段，不含学生身份与答案。
   - Cockpit 新增「发起活动」入口与课堂工具开关 `activity_run`；结束后发布 `activity.completed`（source `classroom-interaction`），接入既有完成度观测。
 
+- **课堂活动运行层：讨论/填表/测评统一进同一运行协议（Issue IL1C2T 阶段 2/3）**：阶段 1 只能把学案问卷推上大屏，桥接逻辑写死在路由里；本轮把「发起 → 作答 → 聚合 → 上屏」抽成与活动类型无关的协议，并收敛此前「目录里有、点了没反应」的空壳 provider。
+  - **协议与处理器注册表**：新增 `server/services/classroom-activity/`（`types.ts` / `text.ts` / `handlers.ts`），`ClassroomActivityHandler` 只暴露 `listAvailable` / `validateStart` / `aggregate` / `curate` 四个动作，内置 `survey` / `discussion` / `form` / `assessment` / `xuean:generic` 兜底；`classroom-activity-runs.ts` 退化为门面（id 归一、按活动类型分发、视图与 `revision` 指纹、catalog）。新增活动只需注册处理器，不必改路由与大屏组件。
+  - **讨论/填表接上大屏**：`POST .../activity-runs` 支持 `xuean:<id>` 的 `discussion` 与 `form`；讨论出参与数 + 中文词云（去停用词，无外部分词依赖），填表 `select` / `checkbox` 出选项分布、文本字段只计份数。新增 `POST .../activity-runs/:runId/curate`：教师把某条讨论「精选上屏」，服务端回读原帖并去链接/折叠空白/截断 160 字后写入 `payload_json.curated`（上限 12 条），同时发布 `classroom.activity_curated` 审计事件（只记 `runId` / `postId` / `actorId`，不记正文）。
+  - **统一清单**：新增 `GET /api/classroom/sessions/:lessonId/activity-catalog`，返回学案问卷/讨论/填表 + 已发布测评的 `activities`，以及课堂快捷互动（投票/抢答/签到/抽问）的 `quickInteractions` 登记项（点击仍走原面板，不新增第二套发起路径）；Cockpit 发起面板不再写死 `survey` 过滤。
+  - **测评与随堂测**：课堂测评发起时同步挂一个运行实例（`assessment:<id>`），大屏按窗口聚合分数五段分布、均值与逐题正确率；白板随堂测新增 `whiteboardQuiz` 聚合（最近 120 分钟内有提交的元素，出 `answered` / `participants` / `correct` / `rate`），`whiteboard-quiz-answered` 事件触发大屏重取。
+  - **空壳 provider 收口**：`BaseActivityProvider.start()` 在 backing command 未注册时不再伪发 `activity.started`，改为发布 `activity.unavailable` 并记录原因；`/api/activity-providers` 为每个条目返回 `available` / `unavailableReason`，前端可据此不出「点了没反应」的入口。
+  - **实时与房间**：服务端新增 `leave-room`（与 `join-room` 共用 `canJoinRoom` 判定，拒绝退出 `whiteboard-broadcast`），教师切换班级时前端「先退旧、再进新」；活动视图带 `revision`，大屏据此去重，保留 4s 对账轮询做断线兜底。
+  - **测试与文档**：新增 `server/__tests__/classroom-activity-phase23.test.ts`（清单覆盖、讨论聚合与去标识精选、跨课节 403、填表分布、随堂测正确率、`revision` 变化、学生越权），并改写 provider「优雅降级」用例为「绝不伪发 started」；`docs/architecture/activity-contract.md` 补第 7、8 节。
+
 ### Fixes
 
 - **修复课件成绩浮层「两端数据对不上 / 教师端不分课节 / 看不到学生选项」三个口径问题（Issue IL1BKS）**：同一道演示题，教师端显示 `4 人已提交 · 均分 67.5`，学生端却是 `1 人已提交 · 均分 0.0 · 全班第 1/1 名`，且两端都只显示名次与分数，看不到每个学生选了哪个选项。
