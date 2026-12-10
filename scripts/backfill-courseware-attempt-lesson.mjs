@@ -21,12 +21,20 @@
  *   node scripts/backfill-courseware-attempt-lesson.mjs --apply
  *   node scripts/backfill-courseware-attempt-lesson.mjs --apply --limit 2000 --grace-hours 6
  *   node scripts/backfill-courseware-attempt-lesson.mjs --apply --uuid <courseware-uuid>
+ *   node scripts/backfill-courseware-attempt-lesson.mjs --db /path/to/educational_os.db
+ *
+ * 目标库优先级：--db > OPENLEARN_DB_PATH > OPENLEARN_DATA_DIR/educational_os.db > 仓库内默认库。
+ * dry-run 以只读方式打开，写错路径不会新建空库。
  */
+import fs from 'node:fs';
+import path from 'node:path';
 import { createRequire } from 'node:module';
-import { resolveDbPath } from './site-backup.mjs';
+import { fileURLToPath } from 'node:url';
 
 const require = createRequire(import.meta.url);
 const Database = require('better-sqlite3');
+
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 const DEFAULT_GRACE_HOURS = 4;
 const SAMPLE_LIMIT = 5;
@@ -37,12 +45,41 @@ function readFlag(argv, name) {
   return undefined;
 }
 
+/**
+ * 定位要回填的数据库。
+ *
+ * 不能直接复用 `scripts/site-backup.mjs` 的 `resolveDbPath()`：那个函数按站点部署
+ * 的约定把「未配置时的默认目录」当作 `process.cwd()`，在仓库根目录直接跑会指向
+ * `<repo>/educational_os.db` —— 一个不存在的路径。better-sqlite3 会顺手建出空文件，
+ * 于是脚本报「还没有 lesson_id 列」，看起来像迁移没跑，实际上读的是另一个空库。
+ *
+ * 优先级与服务器保持一致（见 packages/core/db/backup-manager.ts 的 getDefaultDbPath）：
+ *   --db <path> > OPENLEARN_DB_PATH > OPENLEARN_DATA_DIR/educational_os.db > 仓库内默认库
+ */
+export function resolveTargetDbPath(argv) {
+  const flag = readFlag(argv, '--db');
+  if (flag) return path.resolve(flag);
+  const explicit = process.env.OPENLEARN_DB_PATH?.trim();
+  if (explicit) return path.resolve(explicit);
+  const dataDir = process.env.OPENLEARN_DATA_DIR?.trim();
+  if (dataDir) return path.join(path.resolve(dataDir), 'educational_os.db');
+  return path.join(REPO_ROOT, 'packages/core/db/educational_os.db');
+}
+
 function tableHasColumn(db, table, column) {
   try {
     return db
       .prepare(`PRAGMA table_info(${table})`)
       .all()
       .some((col) => col.name === column);
+  } catch {
+    return false;
+  }
+}
+
+function tableExists(db, table) {
+  try {
+    return Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ? LIMIT 1").get(table));
   } catch {
     return false;
   }
@@ -107,9 +144,22 @@ function main(argv) {
   const graceHours = Number(readFlag(argv, '--grace-hours')) || DEFAULT_GRACE_HOURS;
   const uuidFilter = readFlag(argv, '--uuid');
 
-  const dbPath = resolveDbPath();
-  const db = new Database(dbPath);
+  const dbPath = resolveTargetDbPath(argv);
+  // fileMustExist：路径写错时直接报错，绝不在错误位置新建一个空库
+  if (!fs.existsSync(dbPath)) {
+    throw new Error(`数据库不存在：${dbPath}。用 --db <路径> 或 OPENLEARN_DB_PATH 指向真正的库文件。`);
+  }
+  const db = new Database(dbPath, { readonly: !apply, fileMustExist: true });
   db.pragma('busy_timeout = 5000');
+
+  console.log(`[backfill] 目标数据库：${dbPath}`);
+
+  if (!tableExists(db, 'courseware') || !tableExists(db, 'courseware_attempt')) {
+    db.close();
+    throw new Error(
+      `这个库里没有 courseware / courseware_attempt 表（${dbPath}）。八成指向了空库或别的服务库，先确认路径。`,
+    );
+  }
 
   if (!tableHasColumn(db, 'courseware_attempt', 'lesson_id')) {
     db.close();
@@ -159,7 +209,6 @@ function main(argv) {
     if (resolved.lessonId && apply) update.run(resolved.lessonId, attempt.id);
   }
 
-  console.log(`[backfill] 数据库：${dbPath}`);
   console.log(`[backfill] 模式：${apply ? 'APPLY（会写库）' : 'DRY-RUN（不写库）'}，窗口宽限 ${graceHours}h`);
   console.log(
     `[backfill] 扫描 ${stats.scanned} 行：可归属 ${stats.attributed} · 多课节候选 ${stats.ambiguous} · 无候选 ${stats.unattributed}`,

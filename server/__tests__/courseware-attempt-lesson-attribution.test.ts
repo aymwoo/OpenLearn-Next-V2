@@ -3,7 +3,7 @@ import { kernelContainer } from '../../packages/core/kernel/index.js';
 import { CoursewareService } from '../services/courseware-service.js';
 import { resolveOrCreateCoursewareAttempt } from '../utils/courseware-attempt.js';
 // 回填脚本与迁移 098 配套：这里只测纯函数（窗口推断），不碰真实库文件。
-import { resolveAttemptLesson } from '../../scripts/backfill-courseware-attempt-lesson.mjs';
+import { resolveAttemptLesson, resolveTargetDbPath } from '../../scripts/backfill-courseware-attempt-lesson.mjs';
 
 /**
  * Issue IL1BKS：旧链路 `courseware_attempt` 的课节归属。
@@ -140,5 +140,40 @@ describe('courseware attempt lesson attribution (Issue IL1BKS)', () => {
       lessonId: lessonB,
       reason: 'already',
     });
+  });
+});
+
+/**
+ * 回填脚本的目标库定位（回归：曾照搬 site-backup 的 resolveDbPath，把 cwd 当数据目录，
+ * 在仓库根目录跑到不存在的 <repo>/educational_os.db，better-sqlite3 顺手建出空库，
+ * 于是误报「还没有 lesson_id 列」）。
+ */
+describe('backfill target db path (Issue IL1BKS)', () => {
+  const cwd = process.cwd();
+  const saved = { ...process.env };
+
+  afterAll(() => {
+    process.env = { ...saved };
+  });
+
+  it('--db 优先级最高，并解析成绝对路径', () => {
+    process.env.OPENLEARN_DB_PATH = '/env/from-env.db';
+    expect(resolveTargetDbPath(['--db', 'relative/target.db'])).toBe(
+      `${cwd}/relative/target.db`.replace(/\/\/+/g, '/'),
+    );
+  });
+
+  it('未传 --db 时按 OPENLEARN_DB_PATH → OPENLEARN_DATA_DIR → 仓库内默认库', () => {
+    delete process.env.OPENLEARN_DATA_DIR;
+    process.env.OPENLEARN_DB_PATH = '/env/explicit.db';
+    expect(resolveTargetDbPath([])).toBe('/env/explicit.db');
+
+    delete process.env.OPENLEARN_DB_PATH;
+    process.env.OPENLEARN_DATA_DIR = '/env/data-dir';
+    expect(resolveTargetDbPath([])).toBe('/env/data-dir/educational_os.db');
+
+    delete process.env.OPENLEARN_DATA_DIR;
+    // 默认不再是 process.cwd()，而是仓库内的 packages/core/db/educational_os.db
+    expect(resolveTargetDbPath([])).toMatch(/packages\/core\/db\/educational_os\.db$/);
   });
 });
