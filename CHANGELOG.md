@@ -157,6 +157,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 - **管理后台「主题管理」入口常驻高亮（Issue IL0P8O）**：`AdminPanel` 顶部模块条中 `kind: 'action'` 的入口（当前为「主题管理」）此前固定带 `text-primary-theme` 与 `hover:bg-primary-theme/10`，即使主题中心未打开、鼠标停在别的页签上也保持主色，看起来像一直处于激活态。现改为与未激活页签一致的 `text-gray-500 hover:text-gray-800`，只在悬停时变深，不再常驻主色。`AdminPanel.test.tsx` 增加回归断言，锁定 action 入口不使用主色高亮类。
 
+### Docs
+
+- **补全积分商城与内容插件的文档（Issue IL1B7P）**：新增 [`docs/reference/points-mall.md`](docs/reference/points-mall.md)，说明 `ext-points-mall` / `ext-pet` / `ext-mini-game` 三个第三方 ZIP 插件的职责、用到的宿主接缝（`roster.listStudentClasses`、`creditRedemption`、`rewardCatalog`、`rewardCatalogAdmin`、`rewardFulfillmentRegistry`）、学生面与教师面路由、私有表与构建/安装方式，并写明「owner 由宿主注入」「不给内容开特例」两条边界。同步 `docs/api/di-tokens.md`：补齐 `ctx.services` 里的 `creditAward` / `rewardCatalog` / `creditRedemption` / `rewardCatalogAdmin` / `rewardFulfillmentRegistry` 五个键，补登 `IRewardCatalogAdminServiceToken` / `IRewardFulfillmentRegistryToken` / `IRewardFulfillmentServiceToken` 三个 Token，并标注名册的方法级差异（`listStudentClasses`用`student-data:read`，其余仍 `management:read`）。修正 `docs/reference/plugin-capability-matrix.md`里过期的方法级计数（10 / 11 → **13**，四组 19+13+4+1 = 37 才与`CAPABILITIES` 自洽）。
+
 ## [0.8.1] - 2026-12-04
 
 ### Features
