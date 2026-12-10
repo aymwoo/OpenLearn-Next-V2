@@ -41,7 +41,12 @@ interface PluginContext {
     ai: IAIService | null; // Provider 未配置时也为 null
     pointsDimension: IPointsDimensionRegistry | null;
     pointsLedger: IPointsLedgerService | null;
-    roster: IClassRosterService | null; // 受管名册（management:read）
+    creditAward: ICreditAwardService | null; // 统一发放（student-data:write）
+    rewardCatalog: IRewardCatalogReader | null; // 奖励目录读取（student-data:read / reward:manage）
+    creditRedemption: ICreditRedemptionService | null; // 兑换/退款（读 student-data:read、写 student-data:write）
+    rewardCatalogAdmin: IRewardCatalogAdminService | null; // 自有商品写端口（reward:manage）
+    rewardFulfillmentRegistry: IRewardFulfillmentRegistry | null; // 履约器注册（reward:manage）
+    roster: IClassRosterService | null; // 受管名册（listStudentClasses 用 student-data:read，其余 management:read）
     lessonOutline: ILessonOutlineService | null; // 课节标题（lesson:read）
     assignmentSubmission: IAssignmentSubmissionService | null; // 作业提交只读（assignment:read）
     xueanActivityProgress: IXueanActivityProgressService | null; // 学案进度只读（lesson:read）
@@ -184,12 +189,17 @@ interface PluginContext {
 | ----------------------------------- | ------------------------------ | ---------------------------------------------- |
 | `ICreditAwardServiceToken`          | `ICreditAwardService`          | `@openlearn/core:ICreditAwardService`          |
 | `IRewardCatalogServiceToken`        | `IRewardCatalogReader`         | `@openlearn/core:IRewardCatalogService`        |
+| `IRewardCatalogAdminServiceToken`   | `IRewardCatalogAdminService`   | `@openlearn/core:IRewardCatalogAdminService`   |
 | `ICreditRedemptionServiceToken`     | `ICreditRedemptionService`     | `@openlearn/core:ICreditRedemptionService`     |
+| `IRewardFulfillmentRegistryToken`   | `IRewardFulfillmentRegistry`   | `@openlearn/core:IRewardFulfillmentRegistry`   |
+| `IRewardFulfillmentServiceToken`    | `IRewardFulfillmentService`    | `@openlearn/core:IRewardFulfillmentService`    |
 | `IClassroomMessageServiceToken`     | `IClassroomMessageService`     | `@openlearn/core:IClassroomMessageService`     |
 | `IClassroomSelfMessageServiceToken` | `IClassroomSelfMessageService` | `@openlearn/core:IClassroomSelfMessageService` |
 | `ISubmissionRegistryToken`          | `SubmissionRegistry`           | `@openlearn/submission-adapter:IRegistry`      |
 | `ISubmissionAggregatorToken`        | `SubmissionAggregator`         | `@openlearn/submission-adapter:IAggregator`    |
 
+> **名册的方法级差异（M4）**：`roster.listStudentClasses(studentId)` 只返回该生已入班的最小字段，凭 `student-data:read` 即可调用；`listClasses()` / `listClassStudents()` 仍要求 `management:read`。worker / process 侧同样按此口径在 `ServiceHost` 做方法级闸门。商城插件就是靠它解析 `classId`，见 [积分商城与内容插件](../reference/points-mall.md)。
+>
 > 统一学分发放 / 奖励目录 / 兑换见 `/api/classroomflowserver/*`；通讯协议 `ctx.resolve(IClassroomMessageServiceToken)` 后经 `registerChannel({ name, shared?, rolesAllowed?, requiredPayloadFields? })` 注册消息频道（owner 由宿主按 pluginId 注入，插件不可自报），再用 `send()` / `ack()` / `replay()` 收发可靠消息。提交适配器经 `ctx.resolve(ISubmissionRegistryToken)` 的 `register(adapter)`（`descriptor.owner` 由宿主按 pluginId 注入）扩展成绩采集，把第三方教学模式的作答投影为 `NormalizedSubmission` 进入统一成绩面板。
 
 > `IFileStorageExtensionRegistryToken` 仅面向内核宿主与同进程受信任扩展（布局策略 / 存储后端 / 文件处理器）；第三方 `process` / `worker` 插件不跨 IPC 传递二进制流插槽，见[文件存储扩展设计](../architecture/file-storage-extension-design.md) §4。

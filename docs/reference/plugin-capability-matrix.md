@@ -35,14 +35,14 @@
 | 组         | 条数 | 闸门                                            | 写进 `capabilitiesProposed` |
 | ---------- | ---- | ----------------------------------------------- | --------------------------- |
 | 资源型     | 19   | `ActionDescriptor.capabilityRequired`           | ✅                          |
-| 方法级     | 10   | `method-policy` 的服务代理 / Security Barrier 3 | ✅                          |
+| 方法级     | 13   | `method-policy` 的服务代理 / Security Barrier 3 | ✅                          |
 | 仅可声明项 | 4    | 无闸门（声明无害，也不构成约束）                | ✅                          |
 | 平台内部   | 1    | 片段命令 gate                                   | ✅（插件片段可声明）        |
 
 实测口径（`python3 audit-tools/agent_facts.py --check` 校验契约 `docs/agent/contracts/capabilities.json`）：
 
 - **19 个**字符串用作 `ActionDescriptor.capabilityRequired`（`packages/plugins/*.ts` 口径）
-- **10 个**方法级字符串用于 `method-policy` 的方法闸门（§1.2.1）
+- **13 个**方法级字符串用于 `method-policy` 的方法闸门（§1.2.1）
 - **4 个**仅可声明项（§1.2 / §1.2.3）+ **1 个**平台内部字符串 `segment:gate_eval`（§1.2.2）
 - `segment:gate_eval` **不是** `ActionDescriptor.capabilityRequired`（它只出现在 SDK 注释里）；SDK 注释建议片段命令同时声明它，见 §1.1 的口径说明
 
@@ -96,9 +96,9 @@
 
 `packages/plugins/ai-submit-injector.ts` 的 `capabilitiesProposed` 是**空数组** `[]`——该插件不声明任何权限。
 
-#### 1.2.1 方法级能力字符串（11 条 · `method-policy` 闸门）
+#### 1.2.1 方法级能力字符串（13 条 · `method-policy` 闸门）
 
-这 11 条**不是** `ActionDescriptor.capabilityRequired`，而是 `packages/core/plugin-host/method-policy.ts` 的方法级常量（Security Barrier 3）。它们**同样可以写进 `capabilitiesProposed`**，否则调用对应 `ctx` 方法会被拒：
+这 13 条**不是** `ActionDescriptor.capabilityRequired`，而是 `packages/core/plugin-host/method-policy.ts` 的方法级常量（Security Barrier 3）。它们**同样可以写进 `capabilitiesProposed`**，否则调用对应 `ctx` 方法会被拒：
 
 | 权限                 | 常量                     | 含义与典型消费点                                                                                                        |
 | -------------------- | ------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
@@ -368,7 +368,7 @@ const hasPermission = PermissionChecker.validatePermission(desc, request.context
 
 - **可声明权限全集（`CAPABILITIES`）**：**37** 条（以 `packages/core/capability/catalog.ts` 的 `CAPABILITIES` 为准；`python3 audit-tools/agent_facts.py --check` 可校验）。
 - 其中用作 `capabilityRequired` 的：**19** 条（⚠️ 旧版本文档写「20」是错的——多出来的那条来自 SDK `.d.ts` 的 JSDoc 注释 `capabilityRequired: 'segment:gate_eval'`，不是真声明；见 `audit-tools/agent_facts.py` 里的排除规则）。
-- 方法级（`method-policy` 闸门）：**10** 条（§1.2.1）。
+- 方法级（`method-policy` 闸门）：**13** 条（§1.2.1）。
 - 专有学生数据能力声明（隐私审计）：**2** 个（`student-data:read` / `student-data:write`）。
 - `capabilityRequired` 声明点（后端非测试源码）：约 **100** 行（随代码增长，不必精确到个位）。
 - `isHighRisk: true`：**9** 处；显式 `isHighRisk: false`：**1** 处（`plugin.info`）。
