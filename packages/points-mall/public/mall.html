@@ -1,0 +1,401 @@
+<!doctype html>
+<html lang="zh">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>积分商城</title>
+    <script src="/plugin-sandbox/view-bridge.js"></script>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #f8fafc;
+        --card: #ffffff;
+        --text: #1e293b;
+        --muted: #64748b;
+        --line: #e2e8f0;
+        --brand: #4f46e5;
+        --brand-weak: #eef2ff;
+        --ok: #047857;
+        --bad: #b91c1c;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #0f172a;
+          --card: #1e293b;
+          --text: #e2e8f0;
+          --muted: #94a3b8;
+          --line: #334155;
+          --brand: #a5b4fc;
+          --brand-weak: #312e81;
+          --ok: #34d399;
+          --bad: #f87171;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        padding: 12px;
+        background: var(--bg);
+        color: var(--text);
+        font:
+          14px/1.5 system-ui,
+          -apple-system,
+          'Segoe UI',
+          sans-serif;
+      }
+      header {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        align-items: center;
+        justify-content: space-between;
+      }
+      .who {
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .balance {
+        font-size: 22px;
+        font-weight: 700;
+        color: var(--brand);
+      }
+      .row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        align-items: center;
+      }
+      label {
+        font-size: 12px;
+        color: var(--muted);
+      }
+      select,
+      button {
+        font: inherit;
+        padding: 6px 10px;
+        border-radius: 8px;
+        border: 1px solid var(--line);
+        background: var(--card);
+        color: var(--text);
+      }
+      button {
+        cursor: pointer;
+      }
+      button:disabled {
+        cursor: not-allowed;
+        opacity: 0.55;
+      }
+      button.primary {
+        background: var(--brand);
+        border-color: var(--brand);
+        color: #fff;
+      }
+      button:focus-visible,
+      select:focus-visible {
+        outline: 2px solid var(--brand);
+        outline-offset: 2px;
+      }
+      h2 {
+        font-size: 14px;
+        margin: 16px 0 8px;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+        gap: 10px;
+      }
+      .card {
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        padding: 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      .card h3 {
+        margin: 0;
+        font-size: 14px;
+      }
+      .card p {
+        margin: 0;
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .cost {
+        color: var(--brand);
+        font-weight: 700;
+      }
+      ul.redemptions {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        display: grid;
+        gap: 6px;
+      }
+      ul.redemptions li {
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        padding: 8px 10px;
+        display: flex;
+        justify-content: space-between;
+        gap: 8px;
+        font-size: 12px;
+      }
+      .muted {
+        color: var(--muted);
+      }
+      .empty {
+        color: var(--muted);
+        font-size: 12px;
+        padding: 8px 0;
+      }
+      .status {
+        min-height: 18px;
+        font-size: 12px;
+        color: var(--muted);
+      }
+      .status.err {
+        color: var(--bad);
+      }
+      .status.ok {
+        color: var(--ok);
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div>
+        <div class="who" id="who">加载中…</div>
+        <div class="balance">
+          <span id="balance">–</span> <span class="muted" style="font-size: 12px; font-weight: 400">积分</span>
+        </div>
+      </div>
+      <div class="row">
+        <label for="class-select">班级</label>
+        <select id="class-select" aria-label="选择班级"></select>
+        <button type="button" id="refresh">刷新</button>
+      </div>
+    </header>
+
+    <div class="status" id="status" role="status" aria-live="polite"></div>
+
+    <h2>可兑换</h2>
+    <div class="grid" id="catalog"></div>
+
+    <h2>我的兑换</h2>
+    <ul class="redemptions" id="redemptions"></ul>
+
+    <script>
+      (function () {
+        const B = window.OpenLearnPluginBridge;
+        const $ = (id) => document.getElementById(id);
+        const state = { ctx: null, classId: null, classes: [], balance: 0, busy: false, timer: null };
+
+        function setStatus(text, kind) {
+          const el = $('status');
+          el.textContent = text || '';
+          el.className = 'status' + (kind ? ' ' + kind : '');
+        }
+
+        function resize() {
+          const h = document.documentElement.scrollHeight;
+          if (h > 0) B.ui.resize(h);
+        }
+
+        function fmtTime(ms) {
+          try {
+            return new Date(ms).toLocaleString(state.ctx && state.ctx.lang === 'en' ? 'en-US' : 'zh-CN');
+          } catch (_) {
+            return '';
+          }
+        }
+
+        async function call(method, path, body) {
+          // B.api.* 会自动补 /api/plugins/<pluginId>/ 前缀，这里只写相对路径。
+          return method === 'GET' ? B.api.get(path) : B.api.post(path, body);
+        }
+
+        async function loadClasses() {
+          const data = await call('GET', '/classes');
+          state.classes = data.classes || [];
+          const select = $('class-select');
+          select.textContent = '';
+          for (const c of state.classes) {
+            const opt = document.createElement('option');
+            opt.value = c.id;
+            opt.textContent = c.name + (typeof c.studentCount === 'number' ? ' · ' + c.studentCount + ' 人' : '');
+            select.appendChild(opt);
+          }
+          const fromCtx = state.ctx && state.ctx.classId;
+          const preferred = state.classes.find((c) => c.id === fromCtx);
+          state.classId = preferred ? preferred.id : state.classes[0] ? state.classes[0].id : null;
+          if (state.classId) select.value = state.classId;
+          select.disabled = state.classes.length === 0;
+        }
+
+        async function loadBalance() {
+          if (!state.classId) {
+            $('balance').textContent = '–';
+            return;
+          }
+          const data = await call('GET', '/balance?classId=' + encodeURIComponent(state.classId));
+          state.balance = Number(data.balance) || 0;
+          $('balance').textContent = String(state.balance);
+        }
+
+        function renderCatalog(items) {
+          const box = $('catalog');
+          box.textContent = '';
+          if (!items.length) {
+            const p = document.createElement('div');
+            p.className = 'empty';
+            p.textContent = '暂无上架商品。';
+            box.appendChild(p);
+            return;
+          }
+          for (const item of items) {
+            const card = document.createElement('article');
+            card.className = 'card';
+
+            const title = document.createElement('h3');
+            title.textContent = item.nameEn && state.ctx && state.ctx.lang === 'en' ? item.nameEn : item.name;
+            card.appendChild(title);
+
+            if (item.description) {
+              const desc = document.createElement('p');
+              desc.textContent = item.description;
+              card.appendChild(desc);
+            }
+
+            const meta = document.createElement('p');
+            const cost = document.createElement('span');
+            cost.className = 'cost';
+            cost.textContent = String(item.costPoints);
+            meta.append(cost, document.createTextNode(' 积分'));
+            if (typeof item.stock === 'number') meta.append(document.createTextNode(' · 剩余 ' + item.stock));
+            if (typeof item.perUserLimit === 'number')
+              meta.append(document.createTextNode(' · 每人限 ' + item.perUserLimit));
+            card.appendChild(meta);
+
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'primary';
+            btn.textContent = '兑换';
+            const soldOut = typeof item.stock === 'number' && item.stock <= 0;
+            btn.disabled = soldOut || state.busy || Number(item.costPoints) > state.balance || !state.classId;
+            btn.setAttribute('aria-busy', 'false');
+            btn.addEventListener('click', () => redeem(item, btn));
+            card.appendChild(btn);
+
+            box.appendChild(card);
+          }
+        }
+
+        function renderRedemptions(items) {
+          const box = $('redemptions');
+          box.textContent = '';
+          if (!items.length) {
+            const li = document.createElement('li');
+            li.className = 'empty';
+            li.textContent = '还没有兑换记录。';
+            box.appendChild(li);
+            return;
+          }
+          for (const r of items) {
+            const li = document.createElement('li');
+            const left = document.createElement('span');
+            left.textContent = (r.rewardName || r.rewardId || '商品') + ' · −' + r.costPoints + ' 积分';
+            const right = document.createElement('span');
+            right.className = 'muted';
+            right.textContent = fmtTime(r.createdAt);
+            li.append(left, right);
+            box.appendChild(li);
+          }
+        }
+
+        async function redeem(item, btn) {
+          if (state.busy) return;
+          state.busy = true;
+          btn.setAttribute('aria-busy', 'true');
+          btn.disabled = true;
+          setStatus('正在兑换「' + item.name + '」…');
+          try {
+            const res = await call('POST', '/redeem', {
+              rewardId: item.id,
+              classId: state.classId,
+              idempotencyKey: 'mall-' + Date.now() + '-' + Math.random().toString(36).slice(2, 10),
+            });
+            setStatus('兑换成功，剩余 ' + res.balanceAfter + ' 积分', 'ok');
+            if (B.ui && B.ui.toast) B.ui.toast('兑换成功', 'success');
+            await refreshAll();
+          } catch (err) {
+            setStatus(err && err.message ? err.message : '兑换失败', 'err');
+            if (B.ui && B.ui.toast) B.ui.toast((err && err.message) || '兑换失败', 'error');
+          } finally {
+            state.busy = false;
+            btn.setAttribute('aria-busy', 'false');
+            await refreshAll();
+          }
+        }
+
+        async function refreshAll() {
+          try {
+            const [cat, reds] = await Promise.all([
+              call('GET', '/catalog'),
+              state.classId
+                ? call('GET', '/redemptions?classId=' + encodeURIComponent(state.classId))
+                : Promise.resolve({ items: [] }),
+            ]);
+            if (state.classId) await loadBalance();
+            renderCatalog(cat.items || []);
+            renderRedemptions(reds.items || []);
+            resize();
+          } catch (err) {
+            setStatus((err && err.message) || '加载失败', 'err');
+          }
+        }
+
+        async function init(ctx) {
+          state.ctx = ctx;
+          const who = ctx.studentName || ctx.studentId || '同学';
+          $('who').textContent = who + (ctx.lang === 'en' ? ' · Points Mall' : ' · 积分商城');
+          try {
+            await loadClasses();
+            if (!state.classes.length) {
+              setStatus('你还没有加入任何班级，加入班级后即可使用积分商城。', 'err');
+            }
+            await refreshAll();
+          } catch (err) {
+            setStatus((err && err.message) || '加载失败', 'err');
+          }
+          resize();
+          if (state.timer) clearInterval(state.timer);
+          state.timer = setInterval(refreshAll, 15000);
+        }
+
+        B.onInit(init);
+        B.onContextUpdate(function (ctx) {
+          state.ctx = ctx;
+          refreshAll();
+        });
+
+        $('class-select').addEventListener('change', async function (e) {
+          state.classId = e.target.value || null;
+          await refreshAll();
+        });
+        $('refresh').addEventListener('click', refreshAll);
+
+        if (window.ResizeObserver) {
+          new ResizeObserver(function () {
+            resize();
+          }).observe(document.body);
+        }
+        resize();
+      })();
+    </script>
+  </body>
+</html>

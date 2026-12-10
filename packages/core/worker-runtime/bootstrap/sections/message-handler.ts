@@ -280,7 +280,9 @@ parentPort.on('message', async function(msg) {
         '@openlearn/core:IRewardCatalogService': 'rewardCatalog',
         '@openlearn/core:ICreditRedemptionService': 'creditRedemption',
         '@openlearn/core:IRewardCatalogAdminService': 'rewardCatalogAdmin',
-        '@openlearn/core:IRewardFulfillmentRegistry': 'rewardFulfillmentRegistry'
+        '@openlearn/core:IRewardFulfillmentRegistry': 'rewardFulfillmentRegistry',
+        // 名册：M4 商城需要解析「我的班级」，只读最小字段。
+        '@openlearn/core:IClassRosterService': 'roster'
       };
 
       eventBusProxy = createEventBusProxy(parentPort);

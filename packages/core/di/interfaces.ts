@@ -670,6 +670,11 @@ export interface RosterStudentRef {
  */
 export interface IClassRosterService {
   listClasses(): Promise<RosterClassSummary[]>;
+  /**
+   * 某学生已加入的班级（最小字段）。学生侧插件解析 classId 用；`student-data:read` 即可读。
+   * 与 `listClasses()` 的区别是不返回「与调用者无关」的班级。
+   */
+  listStudentClasses(studentId: string): Promise<RosterClassSummary[]>;
   listClassStudents(classId: string): Promise<RosterStudentRef[]>;
   getStudent(studentId: string): Promise<RosterStudentRef | null>;
 }

@@ -1458,6 +1458,22 @@ export class ServiceHost {
         }
       }
 
+      // M4（Issue IL1B7P）：名册只读 —— listStudentClasses 走 student-data:read，
+      // 其余方法（全站班级 / 班级成员）仍需 management:read，保持既有口径。
+      if (msg.token === '@openlearn/core:IClassRosterService') {
+        const args = effectiveArgs as unknown[];
+        if (msg.method === 'listStudentClasses') {
+          requireRewardCap(
+            CAP_STUDENT_DATA_READ,
+            'listStudentClasses',
+            'read',
+            typeof args[0] === 'string' ? (args[0] as string) : '',
+          );
+        } else {
+          requireRewardCap('management:read', String(msg.method), 'read');
+        }
+      }
+
       // ── Get the method from the service instance ───────────────────
       const method = (service as Record<string, unknown>)[msg.method];
       if (typeof method !== 'function') {
