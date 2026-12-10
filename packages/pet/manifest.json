@@ -1,0 +1,47 @@
+{
+  "id": "ext-pet",
+  "name": "电子宠物",
+  "version": "0.1.0",
+  "description": "积分商城的第一件可插拔内容：用商城积分兑换宠物粮/玩具/进化道具，喂养自己的电子宠物；演示「商品 + 履约器 + 插件私有表」的完整接缝。",
+  "main": "index.js",
+  "engines": {
+    "openlearn": ">=0.8.0"
+  },
+  "pluginDependencies": ["ext-points-mall"],
+  "requires": [
+    "@openlearn/core:IDatabase@^1.0.0",
+    "@openlearn/core:IRewardCatalogService@^1.0.0",
+    "@openlearn/core:IRewardCatalogAdminService@^1.0.0",
+    "@openlearn/core:IRewardFulfillmentRegistry@^1.0.0"
+  ],
+  "capabilitiesProposed": ["student-data:read", "reward:manage"],
+  "api": {
+    "routes": [
+      {
+        "method": "GET",
+        "path": "/pet",
+        "auth": true,
+        "roles": ["student"]
+      },
+      {
+        "method": "POST",
+        "path": "/interact",
+        "auth": true,
+        "roles": ["student"],
+        "rateLimit": {
+          "max": 30,
+          "windowMs": 60000
+        }
+      }
+    ]
+  },
+  "contributes": {
+    "student.view": [
+      {
+        "id": "pet",
+        "label": "我的宠物",
+        "view": "storage/pet.html"
+      }
+    ]
+  }
+}
