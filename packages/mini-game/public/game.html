@@ -1,0 +1,302 @@
+<!doctype html>
+<html lang="zh">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>闪点小游戏</title>
+    <script src="/plugin-sandbox/view-bridge.js"></script>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #f8fafc;
+        --card: #ffffff;
+        --text: #1e293b;
+        --muted: #64748b;
+        --line: #e2e8f0;
+        --brand: #7c3aed;
+        --hit: #f59e0b;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #0f172a;
+          --card: #1e293b;
+          --text: #e2e8f0;
+          --muted: #94a3b8;
+          --line: #334155;
+          --brand: #a78bfa;
+          --hit: #fbbf24;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        padding: 12px;
+        background: var(--bg);
+        color: var(--text);
+        font:
+          14px/1.5 system-ui,
+          -apple-system,
+          'Segoe UI',
+          sans-serif;
+      }
+      .head {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        align-items: center;
+        justify-content: space-between;
+      }
+      .who {
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .score {
+        font-size: 22px;
+        font-weight: 700;
+        color: var(--brand);
+      }
+      .meta {
+        display: flex;
+        gap: 12px;
+        font-size: 12px;
+        color: var(--muted);
+      }
+      .board {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 8px;
+        margin-top: 12px;
+        max-width: 360px;
+      }
+      .cell {
+        aspect-ratio: 1 / 1;
+        border-radius: 12px;
+        border: 1px solid var(--line);
+        background: var(--card);
+        cursor: pointer;
+        transition:
+          background 0.12s ease,
+          transform 0.12s ease;
+        padding: 0;
+      }
+      .cell:focus-visible {
+        outline: 2px solid var(--brand);
+        outline-offset: 2px;
+      }
+      .cell.active {
+        background: var(--hit);
+        border-color: var(--hit);
+      }
+      @media (prefers-reduced-motion: no-preference) {
+        .cell.active {
+          animation: pop 0.24s ease-out;
+        }
+      }
+      @keyframes pop {
+        from {
+          transform: scale(0.86);
+        }
+        to {
+          transform: scale(1);
+        }
+      }
+      .row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        align-items: center;
+        margin-top: 12px;
+      }
+      button {
+        font: inherit;
+        padding: 8px 16px;
+        border-radius: 10px;
+        border: 1px solid var(--line);
+        background: var(--card);
+        color: var(--text);
+        cursor: pointer;
+      }
+      button.primary {
+        background: var(--brand);
+        border-color: var(--brand);
+        color: #fff;
+        font-weight: 600;
+      }
+      button:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
+      button:focus-visible {
+        outline: 2px solid var(--brand);
+        outline-offset: 2px;
+      }
+      .status {
+        min-height: 18px;
+        font-size: 12px;
+        color: var(--muted);
+        margin-top: 8px;
+      }
+      .status.err {
+        color: #b91c1c;
+      }
+      .status.ok {
+        color: #047857;
+      }
+      .hint {
+        color: var(--muted);
+        font-size: 12px;
+        margin-top: 6px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="head">
+      <div>
+        <div class="who">10 秒内点亮几个格子就得分</div>
+        <div class="score"><span id="score">0</span> <span class="who" style="font-weight: 400">分</span></div>
+      </div>
+      <div class="meta">
+        <span>🎟️ × <strong id="tickets">–</strong></span>
+        <span>最佳 <strong id="best">–</strong></span>
+      </div>
+    </div>
+
+    <div class="board" id="board" role="grid" aria-label="点击亮起的格子"></div>
+
+    <div class="row">
+      <button type="button" class="primary" id="start">开始一局（消耗 1 张券）</button>
+      <span class="who" id="timer" aria-hidden="true">10.0s</span>
+      <button type="button" id="refresh">刷新</button>
+    </div>
+    <p class="hint">游戏券在「积分商城」用积分兑换，兑换成功后自动到账。</p>
+    <div class="status" id="status" role="status" aria-live="polite"></div>
+
+    <script>
+      (function () {
+        const B = window.OpenLearnPluginBridge;
+        const $ = (id) => document.getElementById(id);
+        const state = { tickets: 0, best: 0, playing: false, score: 0, activeIndex: -1, timers: [] };
+
+        function resize() {
+          const h = document.documentElement.scrollHeight;
+          if (h > 0) B.ui.resize(h);
+        }
+
+        function setStatus(text, kind) {
+          const el = $('status');
+          el.textContent = text || '';
+          el.className = 'status' + (kind ? ' ' + kind : '');
+        }
+
+        function render(data) {
+          state.tickets = Number(data.tickets) || 0;
+          state.best = Number(data.profile && data.profile.bestScore) || 0;
+          $('tickets').textContent = String(state.tickets);
+          $('best').textContent = String(state.best);
+          $('start').disabled = state.playing || state.tickets <= 0;
+          if (!state.playing) $('score').textContent = '0';
+          resize();
+        }
+
+        async function load() {
+          try {
+            render(await B.api.get('/game'));
+          } catch (err) {
+            setStatus((err && err.message) || '加载失败', 'err');
+          }
+        }
+
+        function buildBoard() {
+          const board = $('board');
+          board.textContent = '';
+          for (let i = 0; i < 9; i++) {
+            const cell = document.createElement('button');
+            cell.type = 'button';
+            cell.className = 'cell';
+            cell.setAttribute('role', 'gridcell');
+            cell.setAttribute('aria-label', '格子 ' + (i + 1));
+            cell.addEventListener('click', function () {
+              if (!state.playing || i !== state.activeIndex) return;
+              state.score += 1;
+              $('score').textContent = String(state.score);
+              moveTarget();
+            });
+            board.appendChild(cell);
+          }
+        }
+
+        function moveTarget() {
+          const cells = $('board').children;
+          if (state.activeIndex >= 0 && cells[state.activeIndex]) cells[state.activeIndex].classList.remove('active');
+          let next = state.activeIndex;
+          while (next === state.activeIndex) next = Math.floor(Math.random() * 9);
+          state.activeIndex = next;
+          cells[next].classList.add('active');
+        }
+
+        function stopTimers() {
+          for (const t of state.timers) clearInterval(t);
+          state.timers = [];
+        }
+
+        async function start() {
+          if (state.playing || state.tickets <= 0) return;
+          try {
+            state.playing = true;
+            state.score = 0;
+            state.activeIndex = -1;
+            $('score').textContent = '0';
+            $('start').disabled = true;
+            setStatus('开始！');
+            moveTarget();
+            state.timers.push(setInterval(moveTarget, 700));
+
+            const deadline = Date.now() + 10000;
+            state.timers.push(
+              setInterval(function () {
+                const left = Math.max(0, deadline - Date.now());
+                $('timer').textContent = (left / 1000).toFixed(1) + 's';
+                if (left <= 0) finish();
+              }, 100),
+            );
+          } catch (err) {
+            state.playing = false;
+            setStatus((err && err.message) || '开始失败', 'err');
+          }
+        }
+
+        async function finish() {
+          stopTimers();
+          state.playing = false;
+          const cells = $('board').children;
+          if (state.activeIndex >= 0 && cells[state.activeIndex]) cells[state.activeIndex].classList.remove('active');
+          state.activeIndex = -1;
+          $('timer').textContent = '10.0s';
+          try {
+            const res = await B.api.post('/play', { score: state.score });
+            render(res);
+            setStatus(res.newBest ? '新纪录 ' + state.score + ' 分！' : '本局 ' + state.score + ' 分', 'ok');
+            if (B.ui && B.ui.toast) B.ui.toast(res.newBest ? '新纪录！' : '游戏结束', 'success');
+          } catch (err) {
+            setStatus((err && err.message) || '结算失败', 'err');
+            load();
+          }
+        }
+
+        buildBoard();
+        $('start').addEventListener('click', start);
+        $('refresh').addEventListener('click', load);
+        B.onInit(load);
+        B.onContextUpdate(load);
+        if (window.ResizeObserver) {
+          new ResizeObserver(function () {
+            resize();
+          }).observe(document.body);
+        }
+        resize();
+      })();
+    </script>
+  </body>
+</html>
