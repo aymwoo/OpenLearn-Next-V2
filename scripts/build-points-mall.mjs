@@ -35,11 +35,13 @@ export async function buildPointsMallZip(opts = {}) {
   const manifest = JSON.parse(fs.readFileSync(path.join(PLUGIN_ROOT, 'manifest.json'), 'utf-8'));
   const effectiveManifest = { ...manifest, ...(opts.manifestOverrides || {}) };
   const viewHtml = fs.readFileSync(path.join(PLUGIN_ROOT, 'public/mall.html'), 'utf-8');
+  const adminHtml = fs.readFileSync(path.join(PLUGIN_ROOT, 'public/admin.html'), 'utf-8');
 
   const zip = new JSZip();
   zip.file('manifest.json', JSON.stringify(effectiveManifest, null, 2));
   zip.file('index.js', serverJs);
   zip.file('storage/mall.html', viewHtml);
+  zip.file('storage/admin.html', adminHtml);
   return zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
 }
 

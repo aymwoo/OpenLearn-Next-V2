@@ -141,11 +141,15 @@ describe('第三方商城插件: ext-points-mall 安装与全功能集成', () =
     expect(zip.file('manifest.json')).not.toBeNull();
     expect(zip.file('index.js')).not.toBeNull();
     expect(zip.file('storage/mall.html')).not.toBeNull();
+    expect(zip.file('storage/admin.html')).not.toBeNull();
 
     const parsed = manifestSchema.parse(JSON.parse(await zip.file('manifest.json')!.async('string')));
     expect(parsed.id).toBe('ext-points-mall');
     const views = parsed.contributes?.['student.view'] as Array<{ view?: string }> | undefined;
     expect(views?.[0]?.view).toBe('storage/mall.html');
+    const panels = parsed.contributes?.['teacher.panel'] as Array<{ title?: string; view?: string }> | undefined;
+    expect(panels?.[0]?.title).toBe('积分商城管理');
+    expect(panels?.[0]?.view).toBe('storage/admin.html');
     expect(parsed.capabilitiesProposed).toContain('reward:manage');
     expect(parsed.api?.routes?.some((r) => r.path === '/redeem' && r.method === 'POST')).toBe(true);
   });
@@ -172,6 +176,7 @@ describe('第三方商城插件: ext-points-mall 安装与全功能集成', () =
     await kernelContainer.pluginHost.activatePlugin(installedPluginId);
     expect(kernelContainer.pluginHost.getPluginState(installedPluginId)).toBe('active');
     expect(fs.existsSync(path.join(testPluginsDir, installedPluginId, 'storage', 'mall.html'))).toBe(true);
+    expect(fs.existsSync(path.join(testPluginsDir, installedPluginId, 'storage', 'admin.html'))).toBe(true);
   });
 
   it('3. 我的班级：学生可读自己所属班级，教师被角色策略拒绝', async () => {
@@ -253,5 +258,78 @@ describe('第三方商城插件: ext-points-mall 安装与全功能集成', () =
     const balanceRes = await call('/balance', { token: studentToken });
     const balance = (await balanceRes.json()) as { balance: number };
     expect(balance.balance).toBe(60);
+  });
+
+  it('7. 教师管理面：列出自有商品、改价/库存/限购、上下架生效', async () => {
+    const listRes = await call('/admin/items', { token: teacherToken });
+    expect(listRes.status).toBe(200);
+    const list = (await listRes.json()) as { items: Array<{ id: string; costPoints: number; status: string }> };
+    expect(list.items.some((i) => i.id === 'mall-item-01')).toBe(true);
+
+    // 学生无权访问管理清单
+    expect((await call('/admin/items', { token: studentToken })).status).toBe(403);
+
+    const upd = await call('/admin/items/mall-item-01/update', {
+      method: 'POST',
+      token: teacherToken,
+      body: { costPoints: 55, stock: 2, perUserLimit: 1 },
+    });
+    expect(upd.status).toBe(200);
+    const updated = (await upd.json()) as { item: { costPoints: number; stock: number; perUserLimit: number } };
+    expect(updated.item.costPoints).toBe(55);
+    expect(updated.item.stock).toBe(2);
+    expect(updated.item.perUserLimit).toBe(1);
+
+    // 空 patch 被拒
+    const empty = await call('/admin/items/mall-item-01/update', { method: 'POST', token: teacherToken, body: {} });
+    expect(empty.status).toBe(400);
+
+    // 下架后学生目录看不到
+    const off = await call('/admin/items/mall-item-01/status', {
+      method: 'POST',
+      token: teacherToken,
+      body: { status: 'inactive' },
+    });
+    expect(off.status).toBe(200);
+    const catalogAfter = (await (await call('/catalog', { token: studentToken })).json()) as {
+      items: Array<{ id: string }>;
+    };
+    expect(catalogAfter.items.some((i) => i.id === 'mall-item-01')).toBe(false);
+
+    const adminList = (await (await call('/admin/items', { token: teacherToken })).json()) as {
+      items: Array<{ id: string; status: string }>;
+    };
+    expect(adminList.items.find((i) => i.id === 'mall-item-01')?.status).toBe('inactive');
+
+    // 重新上架
+    const on = await call('/admin/items/mall-item-01/status', {
+      method: 'POST',
+      token: teacherToken,
+      body: { status: 'active' },
+    });
+    expect(on.status).toBe(200);
+    const catalogAgain = (await (await call('/catalog', { token: studentToken })).json()) as {
+      items: Array<{ id: string }>;
+    };
+    expect(catalogAgain.items.some((i) => i.id === 'mall-item-01')).toBe(true);
+  });
+
+  it('8. 归属由宿主注入：管理员经插件端点建的商品也归插件，管理端点可操作', async () => {
+    const created = await call('/items', {
+      method: 'POST',
+      token: adminToken,
+      body: { id: 'mall-admin-made-item', name: '管理员代建商品', costPoints: 10 },
+    });
+    expect(created.status).toBe(200);
+    const body = (await created.json()) as { item: { sourcePluginId: string | null } };
+    // owner 由宿主按插件身份强制注入，与调用者是不是管理员无关
+    expect(body.item.sourcePluginId).toBe('ext-points-mall');
+
+    const status = await call('/admin/items/mall-admin-made-item/status', {
+      method: 'POST',
+      token: teacherToken,
+      body: { status: 'inactive' },
+    });
+    expect(status.status).toBe(200);
   });
 });

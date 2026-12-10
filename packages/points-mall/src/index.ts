@@ -9,9 +9,18 @@
  *
  * 身份一律取自 `req.actor`（服务端会话），不接受客户端自报 studentId。
  */
+import { IDatabaseToken } from '@openlearn/plugin-sdk';
 import type { PluginApiRequest, PluginApiResponse, PluginContext } from '@openlearn/plugin-sdk';
 
 type Json = Record<string, unknown>;
+
+type DbLike = {
+  prepare(sql: string): {
+    get(...args: unknown[]): unknown;
+    all(...args: unknown[]): unknown[];
+    run(...args: unknown[]): unknown;
+  };
+};
 type Ctx = PluginContext;
 
 const CLASS_NOT_FOUND = 'CLASS_NOT_FOUND';
@@ -36,6 +45,20 @@ function fail(err: unknown): PluginApiResponse {
   }
   const message = err instanceof Error ? err.message : String(err);
   return { status: 400, body: { success: false, error: message } };
+}
+
+/** 把请求体里的白名单字段整理成目录 update 的 patch；未提供的不改。 */
+function buildItemPatch(body: Json): Json {
+  const patch: Json = {};
+  for (const key of ['name', 'nameEn', 'description', 'icon', 'color', 'type', 'fulfillmentKind'] as const) {
+    if (body[key] !== undefined) patch[key] = body[key];
+  }
+  if (body.costPoints !== undefined) patch.costPoints = Number(body.costPoints);
+  if (body.stock !== undefined) patch.stock = body.stock === null ? null : Number(body.stock);
+  if (body.perUserLimit !== undefined) {
+    patch.perUserLimit = body.perUserLimit === null ? null : Number(body.perUserLimit);
+  }
+  return patch;
 }
 
 function requireServices(ctx: Ctx) {
@@ -97,6 +120,21 @@ export default {
   },
 
   activate: async (ctx: Ctx) => {
+    // 插件自有的商品清单：目录端口只能按 id 读、不能枚举，教师管理页要知道「本插件建过哪些」，
+    // 因此建一张私有表记录（sql-guard 只允许插件前缀表，天然隔离）。
+    const db = (await ctx.resolve(IDatabaseToken)) as DbLike;
+    await ctx.db.ensureTable('owned_items', 'item_id TEXT PRIMARY KEY, created_at INTEGER NOT NULL');
+    const ownedTable = ctx.db.table('owned_items');
+    const recordOwned = (id: string) => {
+      db.prepare(`INSERT OR REPLACE INTO ${ownedTable} (item_id, created_at) VALUES (?, ?)`).run(id, Date.now());
+    };
+    const listOwnedIds = (): string[] => {
+      const rows = db.prepare(`SELECT item_id FROM ${ownedTable} ORDER BY created_at DESC`).all() as Array<{
+        item_id: string;
+      }>;
+      return rows.map((r) => r.item_id);
+    };
+
     // ── 我的班级（学生）──────────────────────────────────────────────────
     ctx.http.get('/classes', async (req): Promise<PluginApiResponse> => {
       try {
@@ -208,7 +246,56 @@ export default {
               body.perUserLimit === undefined || body.perUserLimit === null ? null : Number(body.perUserLimit),
           }),
         );
+        recordOwned(id);
         return ok({ item });
+      } catch (err) {
+        return fail(err);
+      }
+    });
+
+    // 教师管理页：本插件自建商品的完整清单（含下架），按 id 逐个读目录详情。
+    ctx.http.get('/admin/items', async (): Promise<PluginApiResponse> => {
+      try {
+        const { catalog } = requireServices(ctx);
+        const items: unknown[] = [];
+        for (const id of listOwnedIds()) {
+          const item = await Promise.resolve(catalog.getById(id));
+          if (item) items.push(item);
+        }
+        return ok({ items });
+      } catch (err) {
+        return fail(err);
+      }
+    });
+
+    // 教师管理页的更新入口：视图通道只支持 api.get/post，故用 POST 别名（与 PATCH 同一逻辑）。
+    const updateItem = async (id: string, body: Json) => {
+      const { admin } = requireServices(ctx);
+      const patch = buildItemPatch(body);
+      if (Object.keys(patch).length === 0) {
+        throw new HttpError(400, '没有可更新字段');
+      }
+      const item = await Promise.resolve(admin.update(id, patch as never));
+      if (!item) throw new HttpError(404, '商品不存在');
+      return item;
+    };
+
+    ctx.http.post('/admin/items/:id/update', async (req): Promise<PluginApiResponse> => {
+      try {
+        return ok({ item: await updateItem(req.params.id, (req.body ?? {}) as Json) });
+      } catch (err) {
+        return fail(err);
+      }
+    });
+
+    ctx.http.post('/admin/items/:id/status', async (req): Promise<PluginApiResponse> => {
+      try {
+        const { admin } = requireServices(ctx);
+        const status = String(((req.body ?? {}) as Json).status ?? '');
+        if (status !== 'active' && status !== 'inactive') throw new HttpError(400, 'status 必须是 active 或 inactive');
+        const okRes = await Promise.resolve(admin.setStatus(req.params.id, status));
+        if (!okRes) throw new HttpError(404, '商品不存在');
+        return ok({ id: req.params.id, status });
       } catch (err) {
         return fail(err);
       }
@@ -216,17 +303,9 @@ export default {
 
     ctx.http.patch('/items/:id', async (req): Promise<PluginApiResponse> => {
       try {
-        const { admin } = requireServices(ctx);
         const body = (req.body ?? {}) as Json;
-        const patch: Json = {};
-        for (const key of ['name', 'nameEn', 'description', 'icon', 'color', 'type', 'fulfillmentKind'] as const) {
-          if (body[key] !== undefined) patch[key] = body[key];
-        }
-        if (body.costPoints !== undefined) patch.costPoints = Number(body.costPoints);
-        if (body.stock !== undefined) patch.stock = body.stock === null ? null : Number(body.stock);
-        if (body.perUserLimit !== undefined) {
-          patch.perUserLimit = body.perUserLimit === null ? null : Number(body.perUserLimit);
-        }
+        const patch = buildItemPatch(body);
+        const { admin } = requireServices(ctx);
         const item = await Promise.resolve(admin.update(req.params.id, patch as never));
         if (!item) throw new HttpError(404, '商品不存在');
         return ok({ item });

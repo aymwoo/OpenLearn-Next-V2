@@ -1,0 +1,381 @@
+<!doctype html>
+<html lang="zh">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>积分商城管理</title>
+    <script src="/plugin-sandbox/view-bridge.js"></script>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #f8fafc;
+        --card: #ffffff;
+        --text: #1e293b;
+        --muted: #64748b;
+        --line: #e2e8f0;
+        --brand: #4f46e5;
+        --ok: #047857;
+        --bad: #b91c1c;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #0f172a;
+          --card: #1e293b;
+          --text: #e2e8f0;
+          --muted: #94a3b8;
+          --line: #334155;
+          --brand: #a5b4fc;
+          --ok: #34d399;
+          --bad: #f87171;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        padding: 12px;
+        background: var(--bg);
+        color: var(--text);
+        font:
+          13px/1.5 system-ui,
+          -apple-system,
+          'Segoe UI',
+          sans-serif;
+      }
+      h1 {
+        font-size: 15px;
+        margin: 0 0 4px;
+      }
+      h2 {
+        font-size: 13px;
+        margin: 16px 0 8px;
+      }
+      .who {
+        color: var(--muted);
+        font-size: 12px;
+      }
+      form.create {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+        gap: 8px;
+        align-items: end;
+      }
+      label {
+        display: grid;
+        gap: 2px;
+        font-size: 11px;
+        color: var(--muted);
+      }
+      input,
+      select,
+      button {
+        font: inherit;
+        padding: 6px 8px;
+        border-radius: 8px;
+        border: 1px solid var(--line);
+        background: var(--card);
+        color: var(--text);
+      }
+      button {
+        cursor: pointer;
+      }
+      button.primary {
+        background: var(--brand);
+        border-color: var(--brand);
+        color: #fff;
+        font-weight: 600;
+      }
+      button:disabled {
+        opacity: 0.55;
+        cursor: not-allowed;
+      }
+      button:focus-visible,
+      input:focus-visible,
+      select:focus-visible {
+        outline: 2px solid var(--brand);
+        outline-offset: 2px;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        margin-top: 6px;
+      }
+      th,
+      td {
+        text-align: left;
+        padding: 6px 8px;
+        border-bottom: 1px solid var(--line);
+        vertical-align: middle;
+      }
+      th {
+        font-size: 11px;
+        color: var(--muted);
+        font-weight: 600;
+      }
+      td input {
+        width: 78px;
+      }
+      .badge {
+        border-radius: 999px;
+        padding: 1px 8px;
+        font-size: 11px;
+        border: 1px solid var(--line);
+      }
+      .badge.on {
+        color: var(--ok);
+        border-color: currentColor;
+      }
+      .badge.off {
+        color: var(--bad);
+        border-color: currentColor;
+      }
+      .mono {
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 11px;
+        color: var(--muted);
+      }
+      .status {
+        min-height: 18px;
+        font-size: 12px;
+        color: var(--muted);
+        margin-top: 8px;
+      }
+      .status.err {
+        color: var(--bad);
+      }
+      .status.ok {
+        color: var(--ok);
+      }
+      .empty {
+        color: var(--muted);
+        padding: 10px 0;
+      }
+      .toolbar {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        justify-content: space-between;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="toolbar">
+      <div>
+        <h1>积分商城管理</h1>
+        <div class="who">这里只能管理本插件自建的商品；学生的商城页会自动刷新。</div>
+      </div>
+      <button type="button" id="refresh">刷新</button>
+    </div>
+
+    <h2>新建商品</h2>
+    <form class="create" id="create-form">
+      <label>商品 ID<input name="id" required placeholder="mall-pen" pattern="[a-zA-Z0-9_-]+" /></label>
+      <label>名称<input name="name" required placeholder="文具礼包" /></label>
+      <label>价格（积分）<input name="costPoints" type="number" min="1" step="1" required value="20" /></label>
+      <label>库存（空=不限）<input name="stock" type="number" min="0" step="1" /></label>
+      <label>每人限购（空=不限）<input name="perUserLimit" type="number" min="1" step="1" /></label>
+      <button type="submit" class="primary" id="create-btn">创建</button>
+    </form>
+
+    <h2>自有商品</h2>
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">商品</th>
+          <th scope="col">价格</th>
+          <th scope="col">库存</th>
+          <th scope="col">限购</th>
+          <th scope="col">状态</th>
+          <th scope="col">操作</th>
+        </tr>
+      </thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <div class="empty" id="empty" hidden>还没有商品，先在上方创建一个。</div>
+
+    <div class="status" id="status" role="status" aria-live="polite"></div>
+
+    <script>
+      (function () {
+        const B = window.OpenLearnPluginBridge;
+        const $ = (id) => document.getElementById(id);
+        const state = { items: [], busy: false };
+
+        function resize() {
+          const h = document.documentElement.scrollHeight;
+          if (h > 0) B.ui.resize(h);
+        }
+
+        function setStatus(text, kind) {
+          const el = $('status');
+          el.textContent = text || '';
+          el.className = 'status' + (kind ? ' ' + kind : '');
+        }
+
+        function numOrNull(value) {
+          if (value === '' || value === null || value === undefined) return null;
+          const n = Number(value);
+          return Number.isFinite(n) ? n : null;
+        }
+
+        function cell(row, content) {
+          const td = document.createElement('td');
+          if (typeof content === 'string') td.textContent = content;
+          else if (content) td.appendChild(content);
+          row.appendChild(td);
+          return td;
+        }
+
+        function input(value, attrs) {
+          const el = document.createElement('input');
+          el.type = 'number';
+          el.min = '0';
+          el.step = '1';
+          el.value = value === null || value === undefined ? '' : String(value);
+          Object.assign(el, attrs || {});
+          return el;
+        }
+
+        function render(items) {
+          state.items = items;
+          const tbody = $('rows');
+          tbody.textContent = '';
+          $('empty').hidden = items.length > 0;
+
+          for (const item of items) {
+            const tr = document.createElement('tr');
+
+            const nameCell = document.createElement('td');
+            const name = document.createElement('div');
+            name.textContent = item.name;
+            const id = document.createElement('div');
+            id.className = 'mono';
+            id.textContent = item.id;
+            nameCell.append(name, id);
+            tr.appendChild(nameCell);
+
+            const cost = input(item.costPoints, { min: '1', 'aria-label': item.name + ' 价格' });
+            cell(tr, cost);
+            const stock = input(item.stock, { 'aria-label': item.name + ' 库存' });
+            cell(tr, stock);
+            const limit = input(item.perUserLimit, { min: '1', 'aria-label': item.name + ' 每人限购' });
+            cell(tr, limit);
+
+            const badge = document.createElement('span');
+            const isActive = item.status === 'active';
+            badge.className = 'badge ' + (isActive ? 'on' : 'off');
+            badge.textContent = isActive ? '上架' : '下架';
+            cell(tr, badge);
+
+            const actions = document.createElement('div');
+            actions.style.display = 'flex';
+            actions.style.gap = '6px';
+
+            const save = document.createElement('button');
+            save.type = 'button';
+            save.textContent = '保存';
+            save.addEventListener('click', function () {
+              update(item.id, {
+                costPoints: Number(cost.value),
+                stock: numOrNull(stock.value),
+                perUserLimit: numOrNull(limit.value),
+              });
+            });
+
+            const toggle = document.createElement('button');
+            toggle.type = 'button';
+            toggle.textContent = isActive ? '下架' : '上架';
+            toggle.addEventListener('click', function () {
+              setStatusOf(item.id, isActive ? 'inactive' : 'active');
+            });
+
+            actions.append(save, toggle);
+            cell(tr, actions);
+            tbody.appendChild(tr);
+          }
+          resize();
+        }
+
+        async function load() {
+          try {
+            const data = await B.api.get('/admin/items');
+            render(data.items || []);
+          } catch (err) {
+            setStatus((err && err.message) || '加载失败', 'err');
+          }
+        }
+
+        async function update(id, patch) {
+          if (!Number.isFinite(patch.costPoints) || patch.costPoints <= 0) {
+            setStatus('价格必须是正整数', 'err');
+            return;
+          }
+          if (state.busy) return;
+          state.busy = true;
+          try {
+            await B.api.post('/admin/items/' + encodeURIComponent(id) + '/update', patch);
+            setStatus('已保存', 'ok');
+            await load();
+          } catch (err) {
+            setStatus((err && err.message) || '保存失败', 'err');
+          } finally {
+            state.busy = false;
+          }
+        }
+
+        async function setStatusOf(id, status) {
+          if (state.busy) return;
+          state.busy = true;
+          try {
+            await B.api.post('/admin/items/' + encodeURIComponent(id) + '/status', { status: status });
+            setStatus(status === 'active' ? '已上架' : '已下架', 'ok');
+            await load();
+          } catch (err) {
+            setStatus((err && err.message) || '操作失败', 'err');
+          } finally {
+            state.busy = false;
+          }
+        }
+
+        $('create-form').addEventListener('submit', async function (e) {
+          e.preventDefault();
+          const form = e.target;
+          const data = new FormData(form);
+          const payload = {
+            id: String(data.get('id') || '').trim(),
+            name: String(data.get('name') || '').trim(),
+            costPoints: Number(data.get('costPoints')),
+            stock: numOrNull(data.get('stock')),
+            perUserLimit: numOrNull(data.get('perUserLimit')),
+          };
+          if (!payload.id || !payload.name || !Number.isFinite(payload.costPoints) || payload.costPoints <= 0) {
+            setStatus('请填写商品 ID、名称与正整数价格', 'err');
+            return;
+          }
+          $('create-btn').disabled = true;
+          try {
+            await B.api.post('/items', payload);
+            setStatus('已创建 ' + payload.name, 'ok');
+            form.reset();
+            await load();
+          } catch (err) {
+            setStatus((err && err.message) || '创建失败', 'err');
+          } finally {
+            $('create-btn').disabled = false;
+          }
+        });
+
+        $('refresh').addEventListener('click', load);
+        B.onInit(load);
+        B.onContextUpdate(load);
+        if (window.ResizeObserver) {
+          new ResizeObserver(function () {
+            resize();
+          }).observe(document.body);
+        }
+        resize();
+      })();
+    </script>
+  </body>
+</html>
