@@ -57,6 +57,14 @@ import { classroomSessionService, type ClassroomActorScope } from '../services/c
 import { registerClassroomTeachingModeRoutes } from './classroom-teaching-modes.js';
 import { registerClassroomPresetPollRoutes } from './classroom-preset-polls.js';
 import { registerClassroomFlowServerRoutes } from './classroomflowserver.js';
+import { registerClassroomActivityRunRoutes } from './classroom-activity-runs.js';
+import type { ActivityRunService } from '../services/activity-run-service.js';
+import {
+  buildActivityRunView,
+  buildLessonQuizLiveView,
+  getActiveActivityRunRow,
+  recordToRunRow,
+} from '../services/classroom-activity-runs.js';
 
 // 教学模式的领域常量与 id 规范收敛在 service 层；这里 re-export 保持既有导入路径
 // （测试与插件历史上直接从路由模块引用 BUILTIN_TEACHING_MODES）。
@@ -67,10 +75,16 @@ export function registerClassroomRoutes(
   ctx: ServerContext,
   classroomService: ClassroomRuntimeService,
   feedService?: ClassroomFeedService,
+  /** 活动运行态服务（Issue IL1C2T）：不传时不注册课堂活动运行路由，保持既有测试兼容。 */
+  runService?: ActivityRunService,
 ): void {
   const app: Express = ctx.app;
   const io: Server = (ctx as any).io;
   const db = kernelContainer.db;
+
+  if (runService) {
+    registerClassroomActivityRunRoutes(app, { db, io, classroomService, runService });
+  }
 
   /**
    * 从请求解析会话归属作用域：管理员全量可见；非管理员用 userId / username /
@@ -685,6 +699,15 @@ export function registerClassroomRoutes(
 
         const activeCountdown = getCountdownForLesson(lessonId);
 
+        // 课堂活动运行实例：学生只拿定位信息，教师/管理员额外拿到聚合分布
+        // （学生看分布会暴露他人作答进度，与「只投聚合给大屏」的口径一致）。
+        const activeRunRow = getActiveActivityRunRow(db, lessonId);
+        const activeActivityRun = activeRunRow
+          ? buildActivityRunView(db, activeRunRow, {
+              includeAggregate: readAuth.ok && readAuth.level !== 'student',
+            })
+          : null;
+
         // 会话恢复协议：视图状态（当前白板页）与动态流回放（最近 20 条）。
         // 教师离开课堂再回来时，前端据此一次性恢复现场。
         let viewState: Record<string, unknown> = {};
@@ -720,6 +743,7 @@ export function registerClassroomRoutes(
           session,
           activePoll,
           activeBuzzer,
+          activeActivityRun,
           activeCountdown,
           viewState,
           feedReplay,
@@ -1506,6 +1530,36 @@ export function registerClassroomRoutes(
 
         if (io) {
           emitClassroomEvent(io, lessonId, 'classroom:assessment_started', activeAssessment, { classId });
+        }
+
+        // Issue IL1C2T 阶段 3：课堂测评同时开一个运行实例，让大屏用同一张活动卡
+        // 展示完成率 / 分数分布 / 逐题正确率；逐人作答仍在 assessment_attempts。
+        if (runService) {
+          for (const previous of runService.findActiveByLesson(lessonId)) {
+            runService.finishRun(previous.runId, { raw: { reason: 'superseded' } });
+          }
+          const runRecord = runService.startForActivity({
+            activityId: `assessment:${assessmentId}`,
+            lessonId,
+            classId,
+            actorId: teacherId,
+            payload: {
+              activityType: 'assessment',
+              activityTitle: assessRow.title,
+              assignmentId: asg.id,
+              durationSeconds: durationSec ? Number(durationSec) : null,
+              startedFrom: 'classroom-assessment',
+            },
+          });
+          if (io) {
+            emitClassroomEvent(
+              io,
+              lessonId,
+              'classroom:activity_run_started',
+              buildActivityRunView(db, recordToRunRow(runRecord), { includeAggregate: true }),
+              { classId },
+            );
+          }
         }
 
         res.status(201).json({
@@ -2412,9 +2466,28 @@ export function registerClassroomRoutes(
             exitTicketSubmitted = 0;
           }
 
+          // 课堂活动运行实例（Issue IL1C2T）：大屏按运行窗口聚合，只出分布与份数
+          let activeActivityRunData = null;
+          try {
+            const runRow = getActiveActivityRunRow(db, lessonId);
+            activeActivityRunData = runRow ? buildActivityRunView(db, runRow, { includeAggregate: true }) : null;
+          } catch (_) {
+            activeActivityRunData = null;
+          }
+
+          // 白板随堂测（Issue IL1C2T 阶段 3）：没有运行实例表行，按最近提交窗口聚合正确率
+          let whiteboardQuizData = null;
+          try {
+            whiteboardQuizData = buildLessonQuizLiveView(db, lessonId);
+          } catch (_) {
+            whiteboardQuizData = null;
+          }
+
           return {
             activePollData,
             activeBuzzerData,
+            activeActivityRunData,
+            whiteboardQuizData,
             pacingSummary,
             expectedStudents,
             attendedStudents,
@@ -2454,6 +2527,8 @@ export function registerClassroomRoutes(
         checkinCode: session?.checkin_code || null,
         activePoll: stageDbData.activePollData,
         activeBuzzer: stageDbData.activeBuzzerData,
+        activeActivityRun: stageDbData.activeActivityRunData,
+        whiteboardQuiz: stageDbData.whiteboardQuizData,
         pacing: stageDbData.pacingSummary,
         attendance,
         feed: stageDbData.feed,

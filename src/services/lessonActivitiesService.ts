@@ -140,6 +140,8 @@ export async function postActivityProgress(
     studentId?: string;
     submission?: ActivitySubmission;
     selfEval?: { score: number; comment: string };
+    /** 课堂活动运行实例 id（Issue IL1C2T）：带上后服务端校验运行窗口与班级归属。 */
+    runId?: string;
   },
 ) {
   const res = await fetch(`/api/lesson-activities/${activityId}/progress`, {

@@ -144,7 +144,7 @@ describe('Activity Ecosystem — Lifecycle', () => {
     expect(provider.state).toBe('disposed');
 
     // Events published on the reused Event Bus.
-    const published = (ctx._mocks.eventBus as MockEventBus).publishCalls.map((e: any) => e.type);
+    const published = (ctx._mocks.eventBus as MockEventBus).publishCalls.map((e) => e.type);
     expect(published).toContain(ACTIVITY_EVENTS.INITIALIZED);
     expect(published).toContain(ACTIVITY_EVENTS.STARTED);
     expect(published).toContain(ACTIVITY_EVENTS.PAUSED);
@@ -176,17 +176,31 @@ describe('Activity Ecosystem — Lifecycle', () => {
     expect(commandBus.executeCalls[0].type).toBe('demo.run');
   });
 
-  it('degrades gracefully when the backing command handler is absent', async () => {
+  it('marks itself unavailable instead of faking activity.started (IL1C2T)', async () => {
     const registry = new ActivityRegistry();
     const ctx = makeContext();
     const commandBus = ctx._mocks.commandBus as MockCommandBus;
+    // MockCommandBus 对未注册命令静默返回 undefined，而真实 CommandBus 会抛
+    // `No handler registered for command` —— 这里显式模拟真实语义。
+    commandBus.execute = async (command) => {
+      commandBus.executeCalls.push(command);
+      throw new Error(`No handler registered for command: ${command.type}`);
+    };
     const provider = new BaseActivityProvider({
       descriptor: makeDescriptor('opt_demo', { commandType: 'missing.cmd' }),
     });
     registry.registerProvider(provider);
-    // Should NOT throw — only publishes activity.started.
+
+    // 不抛错（可选插件缺失不该炸调用方），但也绝不伪发 started。
     await expect(provider.start(ctx, {})).resolves.toBeUndefined();
     expect(commandBus.executeCalls.length).toBe(1);
+
+    const published = (ctx._mocks.eventBus as MockEventBus).publishCalls.map((e) => e.type);
+    expect(published).toContain(ACTIVITY_EVENTS.UNAVAILABLE);
+    expect(published).not.toContain(ACTIVITY_EVENTS.STARTED);
+    expect(provider.state).not.toBe('running');
+    expect(provider.available).toBe(false);
+    expect(provider.unavailableReason).toContain('missing.cmd');
   });
 
   it('supports custom onStart hooks (plugin-defined behaviour)', async () => {

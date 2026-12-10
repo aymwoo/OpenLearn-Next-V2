@@ -23,6 +23,7 @@ import {
   BookOpen,
   ArrowDownToLine,
   X,
+  ClipboardList,
 } from 'lucide-react';
 import { ExtensionPointRenderer } from '../../plugin-host/extension-point-renderer';
 import { ClassroomSkillLauncher } from './ClassroomSkillLauncher';
@@ -34,6 +35,45 @@ import { ClassroomAttributionModal } from './ClassroomAttributionModal';
 import { ClassroomLeaderboardModal } from './ClassroomLeaderboardModal';
 import { getOptionalSocket } from '../../services/socket-service';
 import { useClassroomToolbarVisibility } from './classroomToolbarVisibility';
+
+/** 课堂活动运行实例在 Cockpit 的精简视图（Issue IL1C2T）。 */
+interface ActiveActivityRunSummary {
+  runId: string;
+  activityId: string;
+  activityTitle: string;
+  activityType?: string;
+  participants?: number;
+}
+
+/** Cockpit 活动清单条目（服务端 handler 提供，前端不认具体类型）。 */
+interface ActivityCatalogItem {
+  activityId: string;
+  activityType: string;
+  title: string;
+  source: 'xuean' | 'assessment';
+  meta?: Record<string, unknown>;
+}
+
+/** 课堂快捷互动（投票/抢答/签到/抽问）在统一清单里的登记项（Issue IL1C2T 阶段 3）。 */
+interface QuickInteractionItem {
+  key: string;
+  activityType: string;
+  title: string;
+  description?: string;
+  available?: boolean;
+}
+
+interface DiscussionPostLite {
+  id: string;
+  content: string;
+  author_name?: string | null;
+  created_at: number;
+}
+
+interface ActivityRunStartResponse {
+  run?: ActiveActivityRunSummary | null;
+  error?: string;
+}
 
 export interface ClassroomInteractiveCockpitProps {
   lessonId: string | null;
@@ -158,6 +198,18 @@ export function ClassroomInteractiveCockpit({
   const [isLoadingPresets, setIsLoadingPresets] = useState(false);
   const [activePoll, setActivePoll] = useState<any>(null);
   const [activeBuzzer, setActiveBuzzer] = useState<any>(null);
+  /** 课堂活动运行实例（Issue IL1C2T）：教师发起后学生端弹出、大屏聚合展示。 */
+  const [activeActivityRun, setActiveActivityRun] = useState<ActiveActivityRunSummary | null>(null);
+  const [isActivityDialogOpen, setIsActivityDialogOpen] = useState(false);
+  const [activityOptions, setActivityOptions] = useState<ActivityCatalogItem[]>([]);
+  const [quickInteractions, setQuickInteractions] = useState<QuickInteractionItem[]>([]);
+  const [isLoadingActivityOptions, setIsLoadingActivityOptions] = useState(false);
+  const [activityDurationSeconds, setActivityDurationSeconds] = useState<number | null>(300);
+  const [activityRunBusy, setActivityRunBusy] = useState(false);
+  /** 讨论精选上屏（Issue IL1C2T 阶段 2）。 */
+  const [isCurateDialogOpen, setIsCurateDialogOpen] = useState(false);
+  const [curatePosts, setCuratePosts] = useState<DiscussionPostLite[]>([]);
+  const [curateBusyPostId, setCurateBusyPostId] = useState<string | null>(null);
   const [pacingSignals, setPacingSignals] = useState({ TOO_FAST: 0, SLOW: 0, CONFUSED: 0, CLEAR: 0 });
   const [activeSegmentId, setActiveSegmentId] = useState<string | null>(null);
   const [segmentTitles, setSegmentTitles] = useState<Record<string, string>>({});
@@ -204,6 +256,7 @@ export function ClassroomInteractiveCockpit({
           }
           setActivePoll(json.activePoll || null);
           setActiveBuzzer(json.activeBuzzer || null);
+          setActiveActivityRun(json.activeActivityRun || null);
         }
 
         const stageRes = await fetch(`/api/classroom/stage/${lessonId}/data`);
@@ -308,6 +361,31 @@ export function ClassroomInteractiveCockpit({
       fetchPresetPolls();
     }
   }, [isPollDialogOpen, fetchPresetPolls]);
+
+  // 打开活动弹窗时拉取本课活动（Issue IL1C2T）
+  const fetchActivityOptions = useCallback(async () => {
+    if (!lessonId) return;
+    setIsLoadingActivityOptions(true);
+    try {
+      const res = await fetch(`/api/classroom/sessions/${encodeURIComponent(lessonId)}/activity-catalog`);
+      if (res.ok) {
+        const json = (await res.json()) as {
+          activities?: ActivityCatalogItem[];
+          quickInteractions?: QuickInteractionItem[];
+        };
+        setActivityOptions(Array.isArray(json.activities) ? json.activities : []);
+        setQuickInteractions(Array.isArray(json.quickInteractions) ? json.quickInteractions : []);
+      }
+    } catch {
+      // 静默失败：弹窗内展示空态，不阻断上课
+    } finally {
+      setIsLoadingActivityOptions(false);
+    }
+  }, [lessonId]);
+
+  useEffect(() => {
+    if (isActivityDialogOpen) void fetchActivityOptions();
+  }, [isActivityDialogOpen, fetchActivityOptions]);
 
   if (!lessonId) return null;
 
@@ -487,6 +565,110 @@ export function ClassroomInteractiveCockpit({
     }
   };
 
+  // ── 课堂活动运行（Issue IL1C2T）：把已有学案活动搬上大屏 ────────────────
+  const handleStartActivityRun = async (item: ActivityCatalogItem) => {
+    if (!lessonId || activityRunBusy) return;
+    setActivityRunBusy(true);
+    try {
+      const res = await fetch(`/api/classroom/sessions/${encodeURIComponent(lessonId)}/activity-runs`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          activityId: item.activityId,
+          durationSeconds: activityDurationSeconds,
+          ...(typeof item.meta?.assignmentId === 'string' ? { assignmentId: item.meta.assignmentId } : {}),
+        }),
+      });
+      const json = (await res.json().catch(() => ({}))) as ActivityRunStartResponse;
+      if (!res.ok) {
+        addToast(lang === 'zh' ? '发起失败' : 'Failed to start', json?.error || `HTTP ${res.status}`, 'error');
+        return;
+      }
+      setActiveActivityRun(json.run ?? null);
+      setIsActivityDialogOpen(false);
+      addToast(
+        lang === 'zh' ? '课堂活动已发起' : 'Activity Launched',
+        lang === 'zh' ? '学生端已弹出作答卡，大屏展台同步聚合' : 'Students can answer now; the stage updates live',
+        'success',
+      );
+    } catch (e: unknown) {
+      addToast('Error', e instanceof Error ? e.message : String(e), 'error');
+    } finally {
+      setActivityRunBusy(false);
+    }
+  };
+
+  // 讨论「精选上屏」（Issue IL1C2T 阶段 2）：去标识后推大屏，正文由服务端回读
+  const openCurateDialog = async () => {
+    if (!activeActivityRun) return;
+    setIsCurateDialogOpen(true);
+    setCuratePosts([]);
+    const localId = activeActivityRun.activityId.replace(/^xuean:/, '');
+    try {
+      const res = await fetch(`/api/lesson-activities/${encodeURIComponent(localId)}/discussions`);
+      if (res.ok) {
+        const rows = (await res.json().catch(() => [])) as DiscussionPostLite[];
+        setCuratePosts(Array.isArray(rows) ? rows.slice(-40).reverse() : []);
+      }
+    } catch {
+      // 静默失败：弹窗内展示空态
+    }
+  };
+
+  const handleCuratePost = async (postId: string) => {
+    if (!lessonId || !activeActivityRun || curateBusyPostId) return;
+    setCurateBusyPostId(postId);
+    try {
+      const res = await fetch(
+        `/api/classroom/sessions/${encodeURIComponent(lessonId)}/activity-runs/${encodeURIComponent(activeActivityRun.runId)}/curate`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ postId }),
+        },
+      );
+      if (!res.ok) {
+        const json = (await res.json().catch(() => ({}))) as { error?: string };
+        addToast(lang === 'zh' ? '上屏失败' : 'Failed to curate', json?.error || `HTTP ${res.status}`, 'error');
+        return;
+      }
+      addToast(
+        lang === 'zh' ? '已推上大屏' : 'Pushed to stage',
+        lang === 'zh' ? '内容已去标识展示' : 'Shown de-identified',
+        'success',
+      );
+    } catch (e: unknown) {
+      addToast('Error', e instanceof Error ? e.message : String(e), 'error');
+    } finally {
+      setCurateBusyPostId(null);
+    }
+  };
+
+  const handleFinishActivityRun = async () => {
+    if (!lessonId || !activeActivityRun || activityRunBusy) return;
+    setActivityRunBusy(true);
+    try {
+      const res = await fetch(`/api/classroom/sessions/${lessonId}/activity-runs/${activeActivityRun.runId}/finish`, {
+        method: 'POST',
+      });
+      if (!res.ok) {
+        const json = (await res.json().catch(() => ({}))) as { error?: string };
+        addToast(lang === 'zh' ? '结束失败' : 'Failed to finish', json?.error || `HTTP ${res.status}`, 'error');
+        return;
+      }
+      setActiveActivityRun(null);
+      addToast(
+        lang === 'zh' ? '活动已结束' : 'Activity Ended',
+        lang === 'zh' ? '已汇总本次课堂作答' : 'Results aggregated',
+        'info',
+      );
+    } catch (e: unknown) {
+      addToast('Error', e instanceof Error ? e.message : String(e), 'error');
+    } finally {
+      setActivityRunBusy(false);
+    }
+  };
+
   // 发起毫秒抢答
   const handleStartBuzzer = async () => {
     try {
@@ -620,6 +802,49 @@ export function ClassroomInteractiveCockpit({
                 >
                   <Sparkles size={13} className="text-amber-700 dark:text-amber-400" />
                   <span>{lang === 'zh' ? '极速投票' : 'Quick Poll'}</span>
+                </button>
+              ))}
+
+            {/* 课堂活动运行：把学案问卷/活动一键搬上讲台大屏（Issue IL1C2T） */}
+            {isEnabled('activity_run') &&
+              (activeActivityRun ? (
+                compact ? null : (
+                  <>
+                    {activeActivityRun.activityType === 'discussion' && (
+                      <button
+                        onClick={() => void openCurateDialog()}
+                        className="px-3 py-1.5 bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 font-bold rounded-lg hover:bg-indigo-500/20 transition-colors flex items-center gap-1.5 cursor-pointer"
+                        title={lang === 'zh' ? '精选讨论内容上屏' : 'Curate a post to the stage'}
+                      >
+                        <ClipboardList size={13} />
+                        <span>{lang === 'zh' ? '精选上屏' : 'Curate'}</span>
+                      </button>
+                    )}
+                    <button
+                      onClick={handleFinishActivityRun}
+                      disabled={activityRunBusy}
+                      className="px-3 py-1.5 bg-indigo-700 text-white font-bold rounded-lg hover:bg-indigo-800 transition-colors flex items-center gap-1.5 shadow-3xs cursor-pointer disabled:opacity-60"
+                      title={lang === 'zh' ? '结束当前课堂活动' : 'Finish the running activity'}
+                    >
+                      <ClipboardList size={13} />
+                      <span>
+                        {lang === 'zh'
+                          ? `结束活动 (${activeActivityRun.participants || 0}人)`
+                          : `Finish Activity (${activeActivityRun.participants || 0})`}
+                      </span>
+                    </button>
+                  </>
+                )
+              ) : (
+                <button
+                  onClick={() => setIsActivityDialogOpen(true)}
+                  className="px-3 py-1.5 bg-surface-secondary hover:bg-surface border border-border/80 text-foreground font-semibold rounded-lg transition-colors flex items-center gap-1.5 shadow-3xs cursor-pointer"
+                  title={
+                    lang === 'zh' ? '从本课学案中选择活动，搬上大屏实时聚合' : 'Launch a lesson activity on the stage'
+                  }
+                >
+                  <ClipboardList size={13} className="text-indigo-600 dark:text-indigo-400" />
+                  <span>{lang === 'zh' ? '发起活动' : 'Lesson Activity'}</span>
                 </button>
               ))}
 
@@ -872,6 +1097,192 @@ export function ClassroomInteractiveCockpit({
             setIsAttributionModalOpen(true);
           }}
         />
+
+        {/* 课堂活动发起对话框（Issue IL1C2T）：只列本课已发布的 survey 活动 */}
+        {isActivityDialogOpen && (
+          <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+            <div
+              data-testid="classroom-activity-run-dialog"
+              className="bg-surface rounded-2xl border border-border p-6 w-full max-w-lg shadow-xl flex flex-col gap-4 max-h-[85vh] overflow-y-auto"
+            >
+              <div className="flex items-center justify-between">
+                <h3 className="font-bold text-base text-foreground flex items-center gap-2">
+                  <ClipboardList size={18} className="text-indigo-600 dark:text-indigo-400" />
+                  <span>{lang === 'zh' ? '发起课堂活动' : 'Launch Classroom Activity'}</span>
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setIsActivityDialogOpen(false)}
+                  className="p-1.5 rounded-lg hover:bg-surface-secondary text-muted hover:text-foreground transition-colors cursor-pointer"
+                  aria-label={lang === 'zh' ? '关闭' : 'Close'}
+                >
+                  <X size={16} />
+                </button>
+              </div>
+
+              <p className="text-xs text-muted leading-relaxed">
+                {lang === 'zh'
+                  ? '清单覆盖本课学案的问卷 / 讨论 / 填表与已发布测评。学生端即时弹出作答卡，大屏按本次运行实时聚合；文本内容只统计份数，讨论原文需教师「精选上屏」。'
+                  : 'Covers surveys, discussions, forms and assessments in this lesson. The stage aggregates live; discussion text is shown only after you curate it.'}
+              </p>
+
+              <div className="flex flex-col gap-1.5">
+                <label className="font-semibold text-muted text-xs" htmlFor="activity-run-duration">
+                  {lang === 'zh' ? '作答时限' : 'Time limit'}
+                </label>
+                <select
+                  id="activity-run-duration"
+                  value={activityDurationSeconds ?? ''}
+                  onChange={(e) => setActivityDurationSeconds(e.target.value === '' ? null : Number(e.target.value))}
+                  className="w-full px-3 py-2 bg-surface-secondary border border-border rounded-lg text-foreground text-sm cursor-pointer"
+                >
+                  <option value="">{lang === 'zh' ? '不限时（手动结束）' : 'No limit (finish manually)'}</option>
+                  <option value={120}>{lang === 'zh' ? '2 分钟' : '2 minutes'}</option>
+                  <option value={300}>{lang === 'zh' ? '5 分钟' : '5 minutes'}</option>
+                  <option value={600}>{lang === 'zh' ? '10 分钟' : '10 minutes'}</option>
+                </select>
+              </div>
+
+              <div className="flex flex-col gap-2">
+                {isLoadingActivityOptions ? (
+                  <div className="text-xs text-muted text-center py-4">
+                    {lang === 'zh' ? '正在读取本课活动…' : 'Loading activities…'}
+                  </div>
+                ) : activityOptions.length === 0 ? (
+                  <div className="text-xs text-muted text-center py-4">
+                    {lang === 'zh'
+                      ? '本课还没有可发起的学案活动或测评，请先在学案编辑器中添加「调查 / 讨论 / 填表」活动。'
+                      : 'No launchable activities or assessments in this lesson yet.'}
+                  </div>
+                ) : (
+                  activityOptions.map((activity) => (
+                    <button
+                      key={`${activity.source}:${activity.activityId}`}
+                      type="button"
+                      disabled={activityRunBusy}
+                      onClick={() => void handleStartActivityRun(activity)}
+                      className="w-full text-left px-3 py-2.5 rounded-lg border border-border/70 bg-surface-secondary/50 hover:bg-primary-theme/10 hover:border-primary-theme transition-colors cursor-pointer disabled:opacity-60"
+                    >
+                      <div className="flex items-center gap-2">
+                        <span className="shrink-0 text-[10px] font-bold px-1.5 py-0.5 rounded bg-indigo-500/10 text-indigo-600 dark:text-indigo-300">
+                          {activity.activityType === 'survey'
+                            ? lang === 'zh'
+                              ? '问卷'
+                              : 'Survey'
+                            : activity.activityType === 'discussion'
+                              ? lang === 'zh'
+                                ? '讨论'
+                                : 'Discussion'
+                              : activity.activityType === 'form'
+                                ? lang === 'zh'
+                                  ? '填表'
+                                  : 'Form'
+                                : activity.activityType === 'assessment'
+                                  ? lang === 'zh'
+                                    ? '测评'
+                                    : 'Assessment'
+                                  : activity.activityType}
+                        </span>
+                        <span className="text-sm font-semibold text-foreground truncate">{activity.title}</span>
+                      </div>
+                      <div className="text-[11px] text-muted mt-1">
+                        {lang === 'zh' ? '点击立即发起并同步大屏' : 'Click to launch and sync the stage'}
+                      </div>
+                    </button>
+                  ))
+                )}
+              </div>
+
+              {quickInteractions.length > 0 && (
+                <div className="flex flex-col gap-2 pt-1 border-t border-border/60">
+                  <div className="text-[11px] font-bold text-muted uppercase tracking-wide">
+                    {lang === 'zh' ? '课堂快捷互动' : 'Quick interactions'}
+                  </div>
+                  {quickInteractions.map((item) => (
+                    <button
+                      key={item.key}
+                      type="button"
+                      disabled={item.available === false}
+                      onClick={() => {
+                        setIsActivityDialogOpen(false);
+                        setIsPollDialogOpen(true);
+                      }}
+                      className="w-full text-left px-3 py-2.5 rounded-lg border border-dashed border-border bg-surface-secondary/30 hover:border-primary-theme transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      <div className="flex items-center gap-2">
+                        <span className="shrink-0 text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-700 dark:text-emerald-300">
+                          {lang === 'zh' ? '原面板' : 'Panel'}
+                        </span>
+                        <span className="text-sm font-semibold text-foreground truncate">{item.title}</span>
+                      </div>
+                      <div className="text-[11px] text-muted mt-1">
+                        {item.available === false
+                          ? lang === 'zh'
+                            ? '当前不可用（未安装对应课堂互动插件）'
+                            : 'Unavailable (plugin not installed)'
+                          : item.description || (lang === 'zh' ? '打开快捷互动面板' : 'Open the quick panel')}
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* 讨论精选上屏（Issue IL1C2T 阶段 2）：只推去标识文本，不带头像/姓名 */}
+        {isCurateDialogOpen && activeActivityRun && (
+          <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+            <div
+              data-testid="classroom-curate-dialog"
+              className="bg-surface rounded-2xl border border-border p-6 w-full max-w-lg shadow-xl flex flex-col gap-4 max-h-[85vh] overflow-y-auto"
+            >
+              <div className="flex items-center justify-between">
+                <h3 className="font-bold text-base text-foreground flex items-center gap-2">
+                  <ClipboardList size={18} className="text-indigo-600 dark:text-indigo-400" />
+                  <span>{lang === 'zh' ? '精选讨论上屏' : 'Curate to Stage'}</span>
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setIsCurateDialogOpen(false)}
+                  className="p-1.5 rounded-lg hover:bg-surface-secondary text-muted hover:text-foreground transition-colors cursor-pointer"
+                  aria-label={lang === 'zh' ? '关闭' : 'Close'}
+                >
+                  <X size={16} />
+                </button>
+              </div>
+              <p className="text-xs text-muted leading-relaxed">
+                {lang === 'zh'
+                  ? '上屏内容会去掉姓名与账号，只显示正文；操作会记入课堂事件审计。'
+                  : 'Posted content is shown without author identity; the action is audited.'}
+              </p>
+              {curatePosts.length === 0 ? (
+                <div className="text-xs text-muted text-center py-6">
+                  {lang === 'zh' ? '本次运行还没有讨论内容。' : 'No posts in this run yet.'}
+                </div>
+              ) : (
+                <div className="flex flex-col gap-2">
+                  {curatePosts.map((post) => (
+                    <div
+                      key={post.id}
+                      className="flex items-start gap-3 p-3 rounded-lg border border-border/70 bg-surface-secondary/40"
+                    >
+                      <p className="flex-1 text-xs text-foreground leading-relaxed line-clamp-3">{post.content}</p>
+                      <button
+                        type="button"
+                        disabled={curateBusyPostId === post.id}
+                        onClick={() => void handleCuratePost(post.id)}
+                        className="shrink-0 px-2.5 py-1 text-xs font-bold rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-60 cursor-pointer"
+                      >
+                        {lang === 'zh' ? '上屏' : 'Show'}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
 
         {/* 极速出题配置对话框（含预设题库 + 灵活编辑器） */}
         {isPollDialogOpen && (

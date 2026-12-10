@@ -52,7 +52,25 @@ export function registerActivityProviderRoutes(ctx: ServerContext, runService: A
           : activityRegistry
               .listByRole(role as Parameters<typeof activityRegistry.listByRole>[0])
               .map((provider) => provider.descriptor);
-      res.json({ activities: list });
+      // Issue IL1C2T：目录里如实标注可用性 —— 声明不可用、或 backing command
+      // 根本没有注册 handler 的条目会被标记出来，前端不再展示空壳入口。
+      const commandBus = kernelContainer.commandBus as unknown as { hasHandler?: (t: string) => boolean };
+      const decorateAvailability = (d: ActivityProviderDescriptor) => {
+        const provider = activityRegistry.getProvider(d.id);
+        const runtimeAvailable = provider ? (provider as unknown as { available?: boolean }).available !== false : true;
+        const commandInstalled =
+          !d.commandType || typeof commandBus?.hasHandler !== 'function' || commandBus.hasHandler(d.commandType);
+        const available = d.available !== false && runtimeAvailable && commandInstalled;
+        return {
+          ...d,
+          available,
+          unavailableReason:
+            d.unavailableReason ??
+            (commandInstalled ? null : `command handler not installed: ${d.commandType}`) ??
+            null,
+        };
+      };
+      res.json({ activities: list.map(decorateAvailability) });
     } catch (err: unknown) {
       sendSafeError(res, err);
     }

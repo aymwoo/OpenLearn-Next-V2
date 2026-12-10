@@ -911,6 +911,21 @@ export function setupPresence({
       }
     });
 
+    /**
+     * 离开房间（Issue IL1C2T）。
+     *
+     * 前端 `syncPresenceAndRooms` 只负责「加入」，教师切换班级/课节时旧房间会
+     * 一直留在 socket 上，累积成隐形的收件面。这里提供对称的 leave 语义：
+     * 与 join 同一套 `canJoinRoom` 判定（能加入的房间才能离开），并拒绝
+     * 离开公共广播房间 —— 白板广播是常驻订阅，误退会静默收不到更新。
+     */
+    socket.on('leave-room', (roomId: string) => {
+      if (typeof roomId !== 'string' || !roomId) return;
+      if (roomId === WHITEBOARD_BROADCAST_ROOM) return;
+      if (!canJoinRoom(roomId)) return;
+      socket.leave(roomId);
+    });
+
     socket.on('whiteboard-update', (data: { roomId: string; type: string; payload: any }) => {
       // SEC-AUTH: 教师可写任意房间；学生仅可写自己作业工作区的伪课节房间；
       // 演示租约期间，被指定的学生可写本课节房间。

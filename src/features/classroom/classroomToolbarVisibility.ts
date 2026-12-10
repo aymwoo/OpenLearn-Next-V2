@@ -25,6 +25,7 @@ export const CLASSROOM_TOOLBAR_GROUPS: { id: ClassroomToolbarGroupId; zh: string
 export const CLASSROOM_TOOLBAR_FEATURES: ClassroomToolbarFeature[] = [
   { id: 'stage_stepper', group: 'stage', zh: '阶段导航（课前/课中/结课/简报）', en: 'Stage Stepper' },
   { id: 'quick_poll', group: 'interaction', zh: '极速投票', en: 'Quick Poll' },
+  { id: 'activity_run', group: 'interaction', zh: '发起学案活动', en: 'Lesson Activity Run' },
   { id: 'buzzer', group: 'interaction', zh: '发起抢答', en: 'Buzzer' },
   { id: 'exit_ticket', group: 'interaction', zh: '60s 通票', en: 'Exit Ticket' },
   { id: 'stage_display', group: 'interaction', zh: '打开大屏展台', en: 'Stage Display' },
