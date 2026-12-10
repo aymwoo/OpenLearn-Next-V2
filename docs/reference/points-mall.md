@@ -14,6 +14,30 @@
 
 内容插件通过 `manifest.pluginDependencies` 要求商城已安装并激活；未满足时激活被拒。
 
+## 新增端口与能力（相对基线 `a1375505`）
+
+这一轮为商城补的宿主契约，集中列在这里，便于对照代码与权限审计：
+
+| 新增 Token                        | 标识字符串                                   | 引入 | 解析类型 / 用途                                                             |
+| --------------------------------- | -------------------------------------------- | ---- | --------------------------------------------------------------------------- |
+| `IRewardCatalogAdminServiceToken` | `@openlearn/core:IRewardCatalogAdminService` | M2   | `IRewardCatalogAdminService`：自有商品的 create / update / setStatus        |
+| `IRewardFulfillmentRegistryToken` | `@openlearn/core:IRewardFulfillmentRegistry` | M2   | `IRewardFulfillmentRegistry`：按 kind 注册履约器，owner 由宿主注入          |
+| `IRewardFulfillmentServiceToken`  | `@openlearn/core:IRewardFulfillmentService`  | M2   | `IRewardFulfillmentService`：履约状态机、重试、退款回收（宿主内部周期调用） |
+
+| 既有端口的新方法                                    | 引入 | 说明                                                                        |
+| --------------------------------------------------- | ---- | --------------------------------------------------------------------------- |
+| `ICreditRedemptionService.getRedemptions()`         | M1   | 我的兑换（按班级倒序，studentId 由会话派生）                                |
+| `ICreditRedemptionService.refund()`                 | M2   | 退款：返分 + 回补库存 + 回收履约，幂等                                      |
+| `RedeemInput.source`                                | M2   | 兑换来源归因；插件调用由宿主写成 `plugin:<manifest.id>`                     |
+| `IClassRosterService.listStudentClasses(studentId)` | M4   | 该生已入班的最小字段；`student-data:read`，其余名册方法仍 `management:read` |
+
+其他：
+
+- 新能力串 **`reward:manage`**（M3）：受管目录写与履约器注册；读余额 / 目录复用 `student-data:read`，兑换复用 `student-data:write`。
+- worker / process 白名单：M3 增 5 个积分 Token，M4 增 `IClassRosterService`；均按「声明 Token + 相关能力」逐项授予，方法级闸门在 `ServiceHost` 执行。
+- 宿主 HTTP：`GET /api/classroomflowserver/redemptions`（M1）、`POST /api/classroomflowserver/redemptions/:id/refund` 与 `PATCH /api/classroomflowserver/rewards/:id`（M2）。
+- 迁移：`096_reward_points_wallet.sql`（钱包复合索引）、`097_reward_fulfillment.sql`（目录扩列 + `reward_fulfillments`）。
+
 ## 用到的宿主接缝
 
 插件**不直接读写** `reward_catalog` / `reward_redemptions` / `student_point_logs`，全部经下列端口：
