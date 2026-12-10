@@ -1,0 +1,47 @@
+{
+  "id": "ext-mini-game",
+  "name": "闪点小游戏",
+  "version": "0.1.0",
+  "description": "积分商城的第二件可插拔内容：用游戏券兑换 10 秒反应小游戏，记录个人最佳成绩。验证「换一个内容同样零宿主改动」。",
+  "main": "index.js",
+  "engines": {
+    "openlearn": ">=0.8.0"
+  },
+  "pluginDependencies": ["ext-points-mall"],
+  "requires": [
+    "@openlearn/core:IDatabase@^1.0.0",
+    "@openlearn/core:IRewardCatalogService@^1.0.0",
+    "@openlearn/core:IRewardCatalogAdminService@^1.0.0",
+    "@openlearn/core:IRewardFulfillmentRegistry@^1.0.0"
+  ],
+  "capabilitiesProposed": ["student-data:read", "reward:manage"],
+  "api": {
+    "routes": [
+      {
+        "method": "GET",
+        "path": "/game",
+        "auth": true,
+        "roles": ["student"]
+      },
+      {
+        "method": "POST",
+        "path": "/play",
+        "auth": true,
+        "roles": ["student"],
+        "rateLimit": {
+          "max": 20,
+          "windowMs": 60000
+        }
+      }
+    ]
+  },
+  "contributes": {
+    "student.view": [
+      {
+        "id": "mini-game",
+        "label": "闪点小游戏",
+        "view": "storage/game.html"
+      }
+    ]
+  }
+}
