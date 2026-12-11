@@ -12,11 +12,10 @@ import { recordHttpResponse } from '../../packages/core/observability/metrics.js
 import { captureError } from '../../packages/core/observability/error-reporter.js';
 import { kernelContainer } from '../../packages/core/kernel/index.js';
 import { resolveHttpAccessLogPolicy } from '../services/runtime-policies.js';
+import { DEV_MODULE_PREFIXES } from '../dev/dev-module-paths.js';
 
 const REQUEST_ID_RE = /^[A-Za-z0-9._:-]{8,64}$/;
 const QUIET_PATHS = new Set(['/health', '/health/ready', '/', '/index.html', '/favicon.ico', '/robots.txt']);
-
-const DEV_QUIET_PREFIXES = ['/@vite/', '/@fs/', '/src/', '/node_modules/', '/@id/', '/.vite-cache/'];
 
 export type HttpAccessLogMode = 'off' | 'errors' | 'all';
 export const DEFAULT_HTTP_SLOW_MS = 1000;
@@ -60,7 +59,7 @@ export function isQuietRequest(
   if (status >= 400) return false;
   if (QUIET_PATHS.has(reqPath)) return true;
   if (!isProduction) {
-    for (const prefix of DEV_QUIET_PREFIXES) {
+    for (const prefix of DEV_MODULE_PREFIXES) {
       if (reqPath.startsWith(prefix)) return true;
     }
   }
@@ -143,6 +142,9 @@ export function requestObservability() {
         const logLevel = resolveHttpAccessLogLevel(status, durationMs, access.mode, access.slowMs);
         if (logLevel) {
           const effectiveLevel = logLevel === 'debug' && !logger.isLevelEnabled('debug') ? 'info' : logLevel;
+          // Issue IL1XYX：dev 模块请求的失败原因由上层中间件挂在 res.locals 上，
+          // 让 404/500 能区分「模块解析失败」与「路由不存在」，并可按 requestId 检索。
+          const httpFailureReason = (res.locals as { httpFailureReason?: string }).httpFailureReason;
           logger[effectiveLevel](
             {
               requestId,
@@ -151,6 +153,7 @@ export function requestObservability() {
               path: req.path,
               status,
               durationMs,
+              ...(status >= 400 && httpFailureReason ? { reason: httpFailureReason } : {}),
             },
             'http.request',
           );
