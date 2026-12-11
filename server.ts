@@ -83,6 +83,9 @@ import {
 import { csrfGuard } from './server/middleware/csrf.js';
 import { sendSafeError } from './server/utils/error-handler.js';
 import { requestObservability } from './server/middleware/request-observability.js';
+import { createDevModuleFailureMiddleware } from './server/dev/module-failure.js';
+import { reportMissingDependencies } from './server/utils/dependency-check.js';
+import { logger } from './packages/core/observability/logger.js';
 import { registerClientErrorRoute } from './server/routes/client-errors.js';
 import { captureUnknownError } from './packages/core/observability/error-reporter.js';
 import { createCorsMiddleware, createSocketIoCors } from './server/middleware/cors.js';
@@ -154,6 +157,10 @@ async function startServer() {
   assertStartupEnv();
   // Issue #233：.env / 主库 / 备份快照权限基线自检（只 WARN 不阻断；win32 跳过）
   warnSensitiveFilePermissions();
+  // Issue IL1XYX：dev 启动即列出「package.json 声明但 node_modules 缺失」的依赖，避免只在使用时爆 404。
+  if (process.env.NODE_ENV !== 'production') {
+    reportMissingDependencies();
+  }
 
   // Bridge server startup through Platform Kernel Bootstrap Adapter (PI-005)
   await ServerBootstrapAdapter.bootstrap({
@@ -637,6 +644,9 @@ async function startServer() {
       appType: 'spa',
     });
     app.use(vite.middlewares);
+    // Issue IL1XYX：Vite 的 errorMiddleware 会吞掉模块 transform 失败并 next()，
+    // 落到 Express 默认 404。这层兜底把真实原因变成 500 + 结构化日志 + 错误上报。
+    app.use(createDevModuleFailureMiddleware(vite));
   } else {
     // Production static file serving
     const distPath = typeof __dirname !== 'undefined' ? __dirname : path.join(process.cwd(), 'dist');

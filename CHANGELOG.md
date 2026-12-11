@@ -29,6 +29,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Fixes
 
+- **修复 dev 下模块解析失败被吞成无原因 404、日志与前端报错无法定位（Issue IL1XYX）**：前端模块里出现无法解析的裸模块导入时，Vite 以 `middlewareMode: true` 挂载的 `errorMiddleware` 只把 `Failed to resolve import ...` 打到终端，然后 `next()`（不写响应、不把 error 交回 Express），请求最终落到 Express 默认 404：访问日志只有 `status:404`，`captureError` 不触发，浏览器只报父级 lazy 模块加载失败。
+  - **dev 模块失败可诊断**：在 `vite.middlewares` 之后新增兜底中间件 `server/dev/module-failure.ts`，仅对 GET/HEAD 的 `/src/`、`/@fs/`、`/@id/`、`/node_modules/`、`/.vite-cache/` 请求重新执行一次 `environments.client.transformRequest` 取回真实错误；解析 / transform 失败返回 **500**，响应体写明模块路径、失败 specifier 与「依赖未安装 / import 拼写错误」提示。文件确实不存在（`ERR_LOAD_URL`）仍保持 404，不改变语义。
+  - **日志与上报可关联**：失败写入 `logs/openlearn.log` 的 `dev.module_transform_failed`（带 `requestId`、`module`、`detail`），并调用 `captureError`（同时置 `res.locals.errorCaptured` 防止访问层重复上报）；访问日志对 dev 模块 4xx/5xx 增加 `reason`（`dev-module-unresolved` / `dev-module-not-found`），可按 `x-request-id` 检索。响应与日志中的仓库绝对路径统一替换为 `<repo>`。
+  - **启动即暴露缺失依赖**：新增 `server/utils/dependency-check.ts`，dev 启动时读取 `package.json` 的 `dependencies` / `devDependencies`，逐个检查 `node_modules/<name>`，缺失时以 `startup.dependencies_missing` 列出清单（WARN，不阻塞启动）。
+  - 生产构建与静态资源 404 行为不变；新增 `server/__tests__/dev-module-failure.test.ts` 与 `server/__tests__/dependency-check.test.ts`，覆盖 500/404 分流、日志原因、错误上报去重、绝对路径脱敏与 scoped 依赖检查。
+
 - **修复课件成绩浮层「两端数据对不上 / 教师端不分课节 / 看不到学生选项」三个口径问题（Issue IL1BKS）**：同一道演示题，教师端显示 `4 人已提交 · 均分 67.5`，学生端却是 `1 人已提交 · 均分 0.0 · 全班第 1/1 名`，且两端都只显示名次与分数，看不到每个学生选了哪个选项。
 
   - **学生端不再伪造「全班榜」**：`CoursewareScoresOverlay` 与服务端 `/api/courseware/scores/view` 共用同一份数据，而服务端对学生强制注入 `studentId`，只返回本人一行 —— 「全班第 1/1 名」只是单行数据的假象。现在学生端隐藏名次列、去掉「全班第 X/N 名」文案，只显示「我的成绩 X 分 · 完成度 N%」；权限口径（学生只能读到自己的成绩行）保持不变，没有放宽。
