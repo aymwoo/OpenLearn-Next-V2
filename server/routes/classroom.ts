@@ -10,7 +10,6 @@ import type { ServerContext } from '../context.js';
 import { sendSafeError } from '../utils/error-handler.js';
 import { randomId } from '../utils/id.js';
 import {
-  clearLessonPresentation,
   emitClassroomEvent,
   getOnlineStudentIds,
   joinStaffSocketRooms,
@@ -28,7 +27,6 @@ import {
   lessonActiveSegments,
   activeCountdowns,
   setActiveCountdownBounded,
-  clearLessonRuntimeState,
   type ActiveCountdownState,
 } from '../shared-state.js';
 import { segmentGateService } from '../services/segment-gate-service.js';
@@ -43,10 +41,12 @@ import {
 import {
   actorUserId,
   authorizeClass,
+  authorizeClassroomClassBinding,
   authorizeClassroomControl,
   authorizeClassroomRead,
   authorizeLessonStaff,
   isAdministrator,
+  loadClassOwner,
   redactAnswerKeys,
   rejectUnless,
 } from '../services/class-access.js';
@@ -141,8 +141,7 @@ export function registerClassroomRoutes(
 
     let classOwner = '';
     if (session?.class_id) {
-      const cls = db.prepare('SELECT owner_user_id FROM classes WHERE id = ?').get(session.class_id) as
-        { owner_user_id: string | null } | undefined;
+      const cls = loadClassOwner(db, session.class_id);
       classOwner = cls?.owner_user_id ? String(cls.owner_user_id).trim() : '';
       if (classOwner && tokens.has(classOwner)) return true;
     }
@@ -168,24 +167,6 @@ export function registerClassroomRoutes(
 
   const readDecision = (req: Request, lessonId: string, sessionRow?: any) =>
     authorizeClassroomRead(db, (req as any).session, lessonId, { actorId: getActorId(req), sessionRow });
-
-  /**
-   * 当课节不再存在任何进行中会话时，清理其内存态与学生锁定状态。
-   */
-  const cleanupLessonRuntimeIfNoActiveSession = (lessonId: string) => {
-    if (!lessonId) return;
-    const activeRemaining = db
-      .prepare('SELECT id FROM classroom_sessions WHERE lesson_id = ? AND stage != ? LIMIT 1')
-      .get(lessonId, ARCHIVED_REPORT_STAGE);
-    if (!activeRemaining) {
-      // 先结束演示（广播 + 审计），再清理内存态：直接删 Map 会让客户端卡在演示态。
-      clearLessonPresentation(lessonId);
-      clearLessonRuntimeState(lessonId);
-      try {
-        db.prepare('UPDATE students SET locked_lesson_id = NULL WHERE locked_lesson_id = ?').run(lessonId);
-      } catch (_) {}
-    }
-  };
 
   const publishCountdownEvent = (type: string, payload: any) => {
     try {
@@ -524,143 +505,34 @@ export function registerClassroomRoutes(
     }
   });
 
-  // 手动归档指定课堂会话
+  // 手动归档指定课堂会话（落库/事件/运行态清理在 ClassroomRuntimeService.archiveSession）
   app.post(
     '/api/classroom/sessions/:sessionId/archive',
     requireAuth('teacher', 'administrator'),
     async (req: Request, res: Response) => {
       try {
         const { sessionId } = req.params;
-        const session = db.prepare('SELECT * FROM classroom_sessions WHERE id = ?').get(sessionId) as any;
-        if (!session) {
-          return res.status(404).json({ error: `Session "${sessionId}" not found` });
-        }
-        if (!canManageClassroomSession(req, session)) {
-          return res.status(403).json({ error: 'Forbidden' });
-        }
-
-        const now = Date.now();
-        const endedAt = session.ended_at || now;
-
-        db.prepare('UPDATE classroom_sessions SET stage = ?, ended_at = ? WHERE id = ?').run(
-          ARCHIVED_REPORT_STAGE,
-          endedAt,
-          sessionId,
-        );
-
-        cleanupLessonRuntimeIfNoActiveSession(session.lesson_id);
-
-        try {
-          emitClassroomEvent(
-            io,
-            session.lesson_id,
-            'classroom:stage_changed',
-            {
-              lessonId: session.lesson_id,
-              stage: ARCHIVED_REPORT_STAGE,
-              classId: session.class_id,
-              sessionId,
-            },
-            { classId: session.class_id },
-          );
-        } catch (_) {}
-
-        try {
-          void kernelContainer.eventBus.publish({
-            id: randomId('evt-cs-arch-'),
-            type: 'classroom.session.archived',
-            source: 'classroom.session',
-            payload: { sessionId, lessonId: session.lesson_id, classId: session.class_id },
-            timestamp: now,
-          });
-        } catch (_) {}
-
-        res.json({
-          success: true,
-          sessionId,
-          stage: ARCHIVED_REPORT_STAGE,
-          endedAt,
-        });
+        const session = findClassroomSessionById(sessionId);
+        if (!session) return res.status(404).json({ error: `Session "${sessionId}" not found` });
+        if (!canManageClassroomSession(req, session)) return res.status(403).json({ error: 'Forbidden' });
+        res.json({ success: true, ...classroomService.archiveSession(sessionId, getActorId(req)) });
       } catch (e: any) {
         sendSafeError(res, e, 500);
       }
     },
   );
 
-  // 级联物理删除指定课堂会话
+  // 级联物理删除指定课堂会话（事务体在 ClassroomRuntimeService.deleteSessionCascade）
   app.delete(
     '/api/classroom/sessions/:sessionId',
     requireAuth('teacher', 'administrator'),
     async (req: Request, res: Response) => {
       try {
         const { sessionId } = req.params;
-        const session = db.prepare('SELECT * FROM classroom_sessions WHERE id = ?').get(sessionId) as any;
-        if (!session) {
-          return res.status(404).json({ error: `Session "${sessionId}" not found` });
-        }
-        if (!canManageClassroomSession(req, session)) {
-          return res.status(403).json({ error: 'Forbidden' });
-        }
-
-        const deleteTransaction = db.transaction(() => {
-          // 1. 删除 poll_votes 与 quick_polls
-          const polls = db.prepare('SELECT id FROM classroom_quick_polls WHERE session_id = ?').all(sessionId) as {
-            id: string;
-          }[];
-          if (polls.length > 0) {
-            const pollIds = polls.map((p) => p.id);
-            const placeholders = pollIds.map(() => '?').join(',');
-            db.prepare(`DELETE FROM classroom_poll_votes WHERE poll_id IN (${placeholders})`).run(...pollIds);
-          }
-          db.prepare('DELETE FROM classroom_quick_polls WHERE session_id = ?').run(sessionId);
-
-          // 2. 抢答器
-          db.prepare('DELETE FROM classroom_buzzers WHERE session_id = ?').run(sessionId);
-
-          // 3. 结课通票
-          db.prepare('DELETE FROM classroom_exit_tickets WHERE session_id = ?').run(sessionId);
-
-          // 4. 节奏信号
-          db.prepare('DELETE FROM classroom_pacing_signals WHERE session_id = ?').run(sessionId);
-
-          // 5. 课堂弹幕
-          db.prepare('DELETE FROM classroom_danmaku WHERE session_id = ?').run(sessionId);
-
-          // 6. 互评任务与相关表
-          db.prepare('DELETE FROM classroom_peer_review_tasks WHERE session_id = ?').run(sessionId);
-          db.prepare('DELETE FROM classroom_peer_reviews WHERE session_id = ?').run(sessionId);
-          db.prepare('DELETE FROM classroom_peer_badges WHERE session_id = ?').run(sessionId);
-          db.prepare('DELETE FROM classroom_peer_nominations WHERE session_id = ?').run(sessionId);
-          db.prepare('DELETE FROM classroom_peer_rubric_dimensions WHERE session_id = ?').run(sessionId);
-
-          // 7. 课堂动态流
-          db.prepare('DELETE FROM classroom_feed WHERE session_id = ?').run(sessionId);
-
-          // 8. 最后删除 classroom_sessions 本身
-          db.prepare('DELETE FROM classroom_sessions WHERE id = ?').run(sessionId);
-        });
-
-        deleteTransaction();
-
-        cleanupLessonRuntimeIfNoActiveSession(session.lesson_id);
-
-        try {
-          emitClassroomEvent(
-            io,
-            session.lesson_id,
-            'classroom:session_deleted',
-            {
-              sessionId,
-              lessonId: session.lesson_id,
-            },
-            { classId: session.class_id },
-          );
-        } catch (_) {}
-
-        res.json({
-          success: true,
-          deletedId: sessionId,
-        });
+        const session = findClassroomSessionById(sessionId);
+        if (!session) return res.status(404).json({ error: `Session "${sessionId}" not found` });
+        if (!canManageClassroomSession(req, session)) return res.status(403).json({ error: 'Forbidden' });
+        res.json({ success: true, ...classroomService.deleteSessionCascade(sessionId, getActorId(req)) });
       } catch (e: any) {
         sendSafeError(res, e, 500);
       }
@@ -817,16 +689,11 @@ export function registerClassroomRoutes(
           return res.status(400).json({ error: 'Invalid classId' });
         }
         if (normalizedClassId) {
-          const cls = db.prepare('SELECT id, owner_user_id FROM classes WHERE id = ?').get(normalizedClassId) as
-            { id: string; owner_user_id: string | null } | undefined;
-          if (!cls) {
-            return res.status(404).json({ error: `Class "${normalizedClassId}" not found` });
-          }
-          if (cls.owner_user_id && cls.owner_user_id.trim()) {
-            const clsAuth = authorizeClass(db, httpSession, normalizedClassId, 'staff');
-            if (clsAuth.ok === false) {
-              return res.status(clsAuth.status).json({ error: clsAuth.error });
-            }
+          const clsAuth = authorizeClassroomClassBinding(db, httpSession, normalizedClassId, {
+            missingClass: 'not-found',
+          });
+          if (clsAuth.ok === false) {
+            return res.status(clsAuth.status).json({ error: clsAuth.error });
           }
         }
 
@@ -946,13 +813,9 @@ export function registerClassroomRoutes(
         }
 
         if (typeof classId === 'string' && classId.trim()) {
-          const cls = db.prepare('SELECT id, owner_user_id FROM classes WHERE id = ?').get(classId.trim()) as
-            { id: string; owner_user_id: string | null } | undefined;
-          if (cls?.owner_user_id && cls.owner_user_id.trim()) {
-            const clsAuth = authorizeClass(db, httpSession, classId.trim(), 'staff');
-            if (clsAuth.ok === false) {
-              return res.status(clsAuth.status).json({ error: clsAuth.error });
-            }
+          const clsAuth = authorizeClassroomClassBinding(db, httpSession, classId.trim());
+          if (clsAuth.ok === false) {
+            return res.status(clsAuth.status).json({ error: clsAuth.error });
           }
         }
 
@@ -1482,12 +1345,8 @@ export function registerClassroomRoutes(
         if (!classId) {
           return res.status(400).json({ error: 'No class linked to this lesson session' });
         }
-        const cls = db.prepare('SELECT owner_user_id FROM classes WHERE id = ?').get(classId) as
-          { owner_user_id: string | null } | undefined;
-        if (cls?.owner_user_id && cls.owner_user_id.trim()) {
-          const clsAuth = authorizeClass(db, (req as any).session, classId, 'staff');
-          if (rejectUnless(res, clsAuth)) return;
-        }
+        const clsAuth = authorizeClassroomClassBinding(db, (req as any).session, classId);
+        if (rejectUnless(res, clsAuth)) return;
 
         const assessRow = db.prepare('SELECT owner_id, title, kind FROM assessments WHERE id = ?').get(assessmentId) as
           { owner_id: string; title: string; kind: string } | undefined;
@@ -2894,12 +2753,8 @@ export function registerClassroomRoutes(
 
         const normalizedClassId = typeof classId === 'string' && classId.trim() ? classId.trim() : null;
         if (normalizedClassId) {
-          const cls = db.prepare('SELECT owner_user_id FROM classes WHERE id = ?').get(normalizedClassId) as
-            { owner_user_id: string | null } | undefined;
-          if (cls?.owner_user_id && cls.owner_user_id.trim()) {
-            const clsAuth = authorizeClass(db, (req as any).session, normalizedClassId, 'staff');
-            if (rejectUnless(res, clsAuth)) return;
-          }
+          const clsAuth = authorizeClassroomClassBinding(db, (req as any).session, normalizedClassId);
+          if (rejectUnless(res, clsAuth)) return;
         }
 
         const modeValidation = validateTeachingModeId(teachingModeId);

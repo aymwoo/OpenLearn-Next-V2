@@ -20,6 +20,8 @@ import { PLATFORM_VERSION } from '../../packages/core/version.js';
 import { getDefaultMigrationsDir } from '../../packages/core/db/migrator.js';
 import { getBackupsDir, getStorageDir } from '../utils/paths.js';
 import { requireAuth } from '../middleware/auth.js';
+import { declareDataScope } from '../middleware/data-scope.js';
+import { markAuthMiddleware } from '../security/route-scope.js';
 import { kernelContainer } from '../../packages/core/kernel/index.js';
 
 export interface HealthRoutesOptions {
@@ -168,42 +170,45 @@ export function registerHealthRoutes(app: Express, options?: HealthRoutesOptions
   });
 
   // 3. Prometheus 监控指标 (Metrics Probe)
-  // 受保护端点：支持 METRICS_TOKEN Bearer 认证，或管理员身份 Session
-  app.get(
-    '/metrics',
-    (req: Request, res: Response, next: NextFunction) => {
-      const token = (options?.metricsToken ?? process.env.METRICS_TOKEN ?? '').trim();
-      const header = req.headers.authorization;
-      if (token && header === `Bearer ${token}`) {
-        next();
-        return;
-      }
-      requireAuth('administrator')(req, res, next);
-    },
-    (_req: Request, res: Response) => {
-      const now = Date.now();
-      const cached = takeOperationalGaugeSample(
-        gaugeCache,
-        now,
-        () =>
-          collectOperationalGaugeSample({
-            migrationsDir,
-            backupDir,
-            appliedMigrations: getMigrations,
-            countEvents,
-            now,
-          }),
-        operationalGaugeTtlMs,
-      );
-      gaugeCache = cached;
-      res.setHeader('Content-Type', 'text/plain; version=0.0.4; charset=utf-8');
-      res.setHeader('Cache-Control', 'no-store');
-      // Issue #150：进程级指标之后追加按插件维度指标（未安装插件时为空串）。
-      const pluginMetrics = renderPluginMetrics();
-      const body = pluginMetrics
-        ? `${renderPrometheusMetrics(now, cached.sample)}\n${pluginMetrics}`
-        : renderPrometheusMetrics(now, cached.sample);
-      res.send(body);
-    },
-  );
+  // 受保护端点：支持 METRICS_TOKEN Bearer 认证，或管理员身份 Session。
+  //
+  // 内联认证必须显式打标，否则运行期 `collectAuthRoutes()` 找不到这条路由
+  // （P0 审计缺口：/metrics 在路由栈审计里完全不可见）。Bearer 是运维旁路，
+  // 数据范围仍按 `admin` 声明 —— 指标属于管理员运营域。
+  const metricsAuth = (req: Request, res: Response, next: NextFunction) => {
+    const token = (options?.metricsToken ?? process.env.METRICS_TOKEN ?? '').trim();
+    const header = req.headers.authorization;
+    if (token && header === `Bearer ${token}`) {
+      next();
+      return;
+    }
+    requireAuth('administrator')(req, res, next);
+  };
+  markAuthMiddleware(metricsAuth, ['administrator']);
+
+  app.get('/metrics', metricsAuth, declareDataScope('admin'), (_req: Request, res: Response) => {
+    const now = Date.now();
+    const cached = takeOperationalGaugeSample(
+      gaugeCache,
+      now,
+      () =>
+        collectOperationalGaugeSample({
+          migrationsDir,
+          backupDir,
+          appliedMigrations: getMigrations,
+          countEvents,
+          now,
+        }),
+      operationalGaugeTtlMs,
+    );
+    gaugeCache = cached;
+    res.setHeader('Content-Type', 'text/plain; version=0.0.4; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-store');
+    // Issue #150：进程级指标之后追加按插件维度指标（未安装插件时为空串）。
+    const pluginMetrics = renderPluginMetrics();
+    const body = pluginMetrics
+      ? `${renderPrometheusMetrics(now, cached.sample)}\n${pluginMetrics}`
+      : renderPrometheusMetrics(now, cached.sample);
+    res.send(body);
+  });
 }

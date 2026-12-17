@@ -1,6 +1,8 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import Database from 'better-sqlite3';
 import { ClassroomRuntimeService } from '../services/classroom-runtime-service.js';
+import { cleanupLessonRuntimeIfNoActiveSession } from '../utils/classroom-runtime-cleanup.js';
+import { activeCountdowns, lessonActiveSegments, lessonPresenters, lessonTilingStates } from '../shared-state.js';
 import { loadMigrationsFromDirectory, runMigrations } from '../utils/migrate.js';
 import path from 'path';
 
@@ -396,7 +398,6 @@ describe('门禁失效策略（D-3）', () => {
 });
 
 // 四阶段推进与教学环节门槛分离：timeline.gates 不得拦住 PRE_CLASS → TEACHING。
-
 describe('ClassroomRuntimeService 与教学环节门槛分离', () => {
   let db: Database.Database;
   let emittedEvents: Array<{ event: string; payload: any; rooms?: string | string[] }> = [];
@@ -458,5 +459,208 @@ describe('ClassroomRuntimeService 与教学环节门槛分离', () => {
     expect(result.success).toBe(false);
     expect(result.reason).toContain('课前材料未齐');
     expect(await service.getStage('les_101')).toBe('PRE_CLASS_READY');
+  });
+});
+
+/**
+ * P1-3 / P1-4 / P1-5：归档、级联删除与运行态清理从路由下沉到服务后的行为锁定。
+ */
+describe('ClassroomRuntimeService 会话归档 / 级联删除 / 运行态清理', () => {
+  type EmittedEvent = { event: string; payload: unknown; rooms?: string | string[] };
+  type PublishedEvent = { id: string; type: string; source: string; payload: unknown; timestamp: number };
+
+  let db: Database.Database;
+  let service: ClassroomRuntimeService;
+  let emittedEvents: EmittedEvent[] = [];
+  let publishedEvents: PublishedEvent[] = [];
+  let closedLessons: string[] = [];
+
+  const lessonId = 'les_sess';
+  const classId = 'cls_sess';
+  const sessionId = 'cs_sess_1';
+
+  const mockIo = {
+    to: (rooms: string | string[]) => ({
+      emit: (event: string, payload: unknown) => {
+        emittedEvents.push({ event, payload, rooms });
+      },
+    }),
+  } as unknown as Parameters<ClassroomRuntimeService['setSocketIO']>[0];
+
+  const serviceOptions = () => ({
+    eventBus: {
+      publish: (event: PublishedEvent) => {
+        publishedEvents.push(event);
+        return Promise.resolve();
+      },
+    },
+    closeSessionRuntime: (id: string) => {
+      closedLessons.push(id);
+    },
+  });
+
+  beforeEach(() => {
+    emittedEvents = [];
+    publishedEvents = [];
+    closedLessons = [];
+    db = new Database(':memory:');
+    runMigrations(db, loadMigrationsFromDirectory(path.resolve(__dirname, '../../migrations')));
+
+    db.prepare(
+      "INSERT INTO users (id, username, name, password_hash, role, created_at) VALUES ('t1', 'teacher1', 'Teacher One', 'hash', 'teacher', 1000)",
+    ).run();
+    db.prepare(
+      "INSERT INTO lessons (id, title, creator_id, created_at, updated_at) VALUES (?, 'Session Physics', 't1', 1000, 1000)",
+    ).run(lessonId);
+    db.prepare(
+      `INSERT INTO classroom_sessions (id, lesson_id, class_id, teacher_id, stage, started_at, created_at)
+       VALUES (?, ?, ?, 't1', 'IN_CLASS_TEACHING', 1000, 1000)`,
+    ).run(sessionId, lessonId, classId);
+
+    service = new ClassroomRuntimeService(db, mockIo, serviceOptions());
+  });
+
+  afterEach(() => {
+    lessonActiveSegments.delete(lessonId);
+    activeCountdowns.delete(lessonId);
+    lessonTilingStates.delete(lessonId);
+    lessonPresenters.delete(lessonId);
+    db.close();
+  });
+
+  it('archiveSession 落库、清理运行态、广播阶段变更并发布归档事件', () => {
+    const result = service.archiveSession(sessionId, 't1');
+
+    expect(result).toEqual({ sessionId, stage: 'ARCHIVED_REPORT', endedAt: expect.any(Number) });
+    const row = db.prepare('SELECT stage, ended_at FROM classroom_sessions WHERE id = ?').get(sessionId) as {
+      stage: string;
+      ended_at: number;
+    };
+    expect(row.stage).toBe('ARCHIVED_REPORT');
+    expect(row.ended_at).toBe(result.endedAt);
+
+    expect(closedLessons).toEqual([lessonId]);
+
+    const stageEvent = emittedEvents.find((e) => e.event === 'classroom:stage_changed');
+    expect(stageEvent?.payload).toMatchObject({ sessionId, stage: 'ARCHIVED_REPORT', classId });
+    expect(stageEvent?.rooms).toEqual([lessonId, `class-${classId}`]);
+
+    expect(publishedEvents).toHaveLength(1);
+    expect(publishedEvents[0]).toMatchObject({
+      type: 'classroom.session.archived',
+      source: 'classroom.session',
+      payload: { sessionId, lessonId, classId },
+    });
+  });
+
+  it('archiveSession 对不存在的会话抛出 404', () => {
+    let error: unknown;
+    try {
+      service.archiveSession('cs_missing', 't1');
+    } catch (e) {
+      error = e;
+    }
+    expect((error as { status?: number } | undefined)?.status).toBe(404);
+  });
+
+  it('deleteSessionCascade 在单事务内清理子表并返回删除统计', () => {
+    const now = Date.now();
+    db.prepare(
+      `INSERT INTO classroom_quick_polls (id, session_id, lesson_id, question_type, options_json, created_at)
+       VALUES ('poll_sess', ?, ?, 'SINGLE', '["A","B"]', ?)`,
+    ).run(sessionId, lessonId, now);
+    db.prepare(
+      `INSERT INTO classroom_poll_votes (id, poll_id, student_id, selected_option, voted_at)
+       VALUES ('vote_sess', 'poll_sess', 'stu_1', 'A', ?)`,
+    ).run(now);
+    db.prepare(
+      `INSERT INTO classroom_feed (id, session_id, lesson_id, type, message, created_at)
+       VALUES ('feed_sess', ?, ?, 'info', '测试', ?)`,
+    ).run(sessionId, lessonId, now);
+
+    const result = service.deleteSessionCascade(sessionId, 't1');
+
+    expect(result.deletedId).toBe(sessionId);
+    expect(result.deleted).toMatchObject({
+      classroom_poll_votes: 1,
+      classroom_quick_polls: 1,
+      classroom_feed: 1,
+      classroom_buzzers: 0,
+      classroom_sessions: 1,
+    });
+    expect(db.prepare('SELECT id FROM classroom_sessions WHERE id = ?').get(sessionId)).toBeUndefined();
+    expect(db.prepare('SELECT id FROM classroom_poll_votes WHERE poll_id = ?').get('poll_sess')).toBeUndefined();
+
+    expect(closedLessons).toEqual([lessonId]);
+    const deletedEvent = emittedEvents.find((e) => e.event === 'classroom:session_deleted');
+    expect(deletedEvent?.payload).toEqual({ sessionId, lessonId });
+  });
+
+  it('deleteSessionCascade 失败时整体回滚且不触发运行态清理', () => {
+    const now = Date.now();
+    db.prepare(
+      `INSERT INTO classroom_feed (id, session_id, lesson_id, type, message, created_at)
+       VALUES ('feed_rollback', ?, ?, 'info', '回滚', ?)`,
+    ).run(sessionId, lessonId, now);
+    db.exec(`
+      CREATE TRIGGER trg_service_fail_delete
+      BEFORE DELETE ON classroom_sessions
+      WHEN OLD.id = '${sessionId}'
+      BEGIN
+        SELECT RAISE(ABORT, 'forced delete failure');
+      END;
+    `);
+
+    try {
+      expect(() => service.deleteSessionCascade(sessionId, 't1')).toThrow(/forced delete failure/);
+    } finally {
+      db.exec('DROP TRIGGER IF EXISTS trg_service_fail_delete');
+    }
+
+    expect(db.prepare('SELECT id FROM classroom_sessions WHERE id = ?').get(sessionId)).toBeTruthy();
+    expect(db.prepare('SELECT id FROM classroom_feed WHERE session_id = ?').get(sessionId)).toBeTruthy();
+    expect(closedLessons).toEqual([]);
+    expect(emittedEvents).toEqual([]);
+  });
+
+  it('cleanupLessonRuntimeIfNoActiveSession：无活动会话时清空四个 Map 并解除学生锁定', () => {
+    db.prepare('UPDATE classroom_sessions SET stage = ? WHERE id = ?').run('ARCHIVED_REPORT', sessionId);
+    db.prepare(
+      "INSERT INTO students (id, student_number, name, created_at, locked_lesson_id) VALUES ('stu_lock', 'S001', '学生', 1000, ?)",
+    ).run(lessonId);
+
+    lessonActiveSegments.set(lessonId, 'seg_1');
+    activeCountdowns.set(lessonId, { lessonId } as never);
+    lessonTilingStates.set(lessonId, {} as never);
+    lessonPresenters.set(lessonId, {} as never);
+
+    cleanupLessonRuntimeIfNoActiveSession(db, lessonId);
+
+    expect(lessonActiveSegments.has(lessonId)).toBe(false);
+    expect(activeCountdowns.has(lessonId)).toBe(false);
+    expect(lessonTilingStates.has(lessonId)).toBe(false);
+    expect(lessonPresenters.has(lessonId)).toBe(false);
+    const student = db.prepare("SELECT locked_lesson_id FROM students WHERE id = 'stu_lock'").get() as {
+      locked_lesson_id: string | null;
+    };
+    expect(student.locked_lesson_id).toBeNull();
+  });
+
+  it('cleanupLessonRuntimeIfNoActiveSession：仍有活动会话时保留运行态与锁定', () => {
+    db.prepare(
+      "INSERT INTO students (id, student_number, name, created_at, locked_lesson_id) VALUES ('stu_keep', 'S002', '学生', 1000, ?)",
+    ).run(lessonId);
+
+    lessonActiveSegments.set(lessonId, 'seg_1');
+    activeCountdowns.set(lessonId, { lessonId } as never);
+
+    cleanupLessonRuntimeIfNoActiveSession(db, lessonId);
+
+    expect(lessonActiveSegments.has(lessonId)).toBe(true);
+    expect(activeCountdowns.has(lessonId)).toBe(true);
+    const student = db.prepare("SELECT locked_lesson_id FROM students WHERE id = 'stu_keep'").get() as {
+      locked_lesson_id: string | null;
+    };
+    expect(student.locked_lesson_id).toBe(lessonId);
   });
 });

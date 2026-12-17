@@ -296,6 +296,55 @@ describe('课堂会话管理 API (Classroom Session Management)', () => {
       expect(res.status).toBe(404);
     });
 
+    it('删除事务失败时整体回滚，不留下被部分清理的子表数据 (500)', async () => {
+      const now = Date.now();
+      const failSessionId = 'cs_sm_test_tx_fail';
+
+      db.prepare(
+        `
+        INSERT OR REPLACE INTO classroom_sessions
+          (id, lesson_id, class_id, teacher_id, stage, created_at)
+        VALUES (?, ?, ?, ?, ?, ?)
+      `,
+      ).run(failSessionId, lessonId1, classId1, teacherId, 'PRE_CLASS_READY', now);
+      db.prepare(
+        `
+        INSERT OR REPLACE INTO classroom_quick_polls (id, session_id, lesson_id, question_type, options_json, created_at)
+        VALUES (?, ?, ?, ?, ?, ?)
+      `,
+      ).run('poll-sm-txfail', failSessionId, lessonId1, 'SINGLE', '["A","B"]', now);
+      db.prepare(
+        `
+        INSERT OR REPLACE INTO classroom_feed (id, session_id, lesson_id, type, message, created_at)
+        VALUES (?, ?, ?, ?, ?, ?)
+      `,
+      ).run('feed-sm-txfail', failSessionId, lessonId1, 'info', '事务回滚验证', now);
+
+      // 在最后一步 DELETE classroom_sessions 上强制失败，验证事务体已删除的子表数据会回滚
+      db.exec(`
+        CREATE TRIGGER trg_sm_fail_session_delete
+        BEFORE DELETE ON classroom_sessions
+        WHEN OLD.id = '${failSessionId}'
+        BEGIN
+          SELECT RAISE(ABORT, 'forced delete failure');
+        END;
+      `);
+
+      try {
+        const res = await call('DELETE', `/api/classroom/sessions/${failSessionId}`, teacherToken);
+        expect(res.status).toBe(500);
+
+        expect(db.prepare('SELECT id FROM classroom_sessions WHERE id = ?').get(failSessionId)).toBeTruthy();
+        expect(db.prepare('SELECT id FROM classroom_quick_polls WHERE session_id = ?').get(failSessionId)).toBeTruthy();
+        expect(db.prepare('SELECT id FROM classroom_feed WHERE session_id = ?').get(failSessionId)).toBeTruthy();
+      } finally {
+        db.exec('DROP TRIGGER IF EXISTS trg_sm_fail_session_delete');
+        db.prepare('DELETE FROM classroom_quick_polls WHERE session_id = ?').run(failSessionId);
+        db.prepare('DELETE FROM classroom_feed WHERE session_id = ?').run(failSessionId);
+        db.prepare('DELETE FROM classroom_sessions WHERE id = ?').run(failSessionId);
+      }
+    });
+
     it('成功删除会话，并级联清理关联的 polls、votes、exit tickets、feed', async () => {
       const res = await call('DELETE', `/api/classroom/sessions/${sessionToDeleteId}`, teacherToken);
       expect(res.status).toBe(200);

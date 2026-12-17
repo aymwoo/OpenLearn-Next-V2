@@ -36,6 +36,7 @@ import { IClassroomMessageServiceToken, type IClassroomMessageService } from './
 import { startSideEffectWorker } from './packages/core/di/side-effect-worker.js';
 import { startRewardFulfillmentWorker } from './packages/core/di/reward-fulfillment.js';
 import { ClassroomRuntimeService } from './server/services/classroom-runtime-service.js';
+import { cleanupLessonRuntimeIfNoActiveSession } from './server/utils/classroom-runtime-cleanup.js';
 import { ClassroomFeedService, attachClassroomFeedService } from './server/services/classroom-feed-service.js';
 import { bindAIContextRegistry } from './server/ai-context-registry.js';
 import { bindAIPersonaRegistry, initAIPersonaPersistence } from './server/ai-persona-registry.js';
@@ -496,7 +497,10 @@ async function startServer() {
   // 四阶段课堂生命周期与教学环节门槛分开：
   // transitionStage 只跑本服务 registerStageGuard 的生命周期守卫。
   // timeline.gates 由 SegmentGateService 在学生进入环节、教师广播环节时判定。
-  const classroomRuntimeService = new ClassroomRuntimeService(kernelContainer.db, io);
+  const classroomRuntimeService = new ClassroomRuntimeService(kernelContainer.db, io, {
+    eventBus: kernelContainer.eventBus,
+    closeSessionRuntime: (lessonId) => cleanupLessonRuntimeIfNoActiveSession(kernelContainer.db, lessonId),
+  });
   await kernelContainer.serviceRegistry.register(IClassroomLifecycleServiceToken, classroomRuntimeService);
   await kernelContainer.serviceRegistry.register(IClassroomActivityCatalogToken, classroomRuntimeService);
   await kernelContainer.serviceRegistry.register(IInteractionRuntimeServiceToken, classroomRuntimeService);

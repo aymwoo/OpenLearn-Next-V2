@@ -17,6 +17,7 @@ import ts from 'typescript';
 import { requireAuth } from '../middleware/auth.js';
 import { requireScopedAuth } from '../middleware/data-scope.js';
 import { auditRouteScopes, assertRouteDataScopes, collectAuthRoutes, type DataScope } from '../security/route-scope.js';
+import { registerHealthRoutes } from '../routes/health.js';
 import { kernelContainer } from '../../packages/core/kernel/index.js';
 import { PluginHttpRouter } from '../../packages/core/plugin-host/http-router.js';
 
@@ -160,47 +161,103 @@ describe('路由栈审计', () => {
       ]),
     );
   });
+
+  it('/metrics 的内联认证在运行期审计中可见且声明为 admin', () => {
+    const app = express();
+    registerHealthRoutes(app, { metricsToken: 'test-metrics-token' });
+
+    const audit = auditRouteScopes(app);
+    expect(audit.declared).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ method: 'GET', path: '/metrics', scope: 'admin', roles: ['administrator'] }),
+      ]),
+    );
+  });
 });
 
 describe('源码静态扫描（CI 门禁）', () => {
   const routesDir = path.resolve(process.cwd(), 'server/routes');
+  const baselineFile = path.resolve(process.cwd(), 'server/security/authorization-baseline.json');
 
-  function scanRouteFiles() {
+  function loadBaseline(): Set<string> {
+    const parsed = JSON.parse(fs.readFileSync(baselineFile, 'utf8')) as {
+      legacyRoutes: Array<{ method: string; path: string }>;
+    };
+    return new Set(parsed.legacyRoutes.map((route) => `${route.method.toUpperCase()} ${route.path}`));
+  }
+
+  function renderRoutePath(node: ts.Node | undefined, sf: ts.SourceFile): string {
+    if (!node) return '（未提供路径）';
+    if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) return node.text;
+    if (ts.isTemplateExpression(node)) {
+      const spans = node.templateSpans.map((span) => `\${${span.expression.getText(sf)}}${span.literal.text}`).join('');
+      return `${node.head.text}${spans}`;
+    }
+    return node.getText(sf).replace(/\s+/g, ' ');
+  }
+
+  function scanSource(file: string, src: string, baseline: Set<string>) {
     const findings: { file: string; line: number; kind: string; text: string }[] = [];
-    for (const file of fs.readdirSync(routesDir).filter((f) => f.endsWith('.ts'))) {
-      const full = path.join(routesDir, file);
-      const src = fs.readFileSync(full, 'utf8');
-      const sf = ts.createSourceFile(full, src, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
-      const routeMethods = new Set(['get', 'post', 'put', 'delete', 'patch', 'all']);
+    const sf = ts.createSourceFile(file, src, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+    const routeMethods = new Set(['get', 'post', 'put', 'delete', 'patch', 'all']);
 
-      const visit = (node: ts.Node) => {
-        if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)) {
-          const obj = node.expression.expression;
-          const method = node.expression.name.text;
-          if (obj && ts.isIdentifier(obj) && obj.text === 'app' && routeMethods.has(method)) {
-            for (const arg of node.arguments) {
-              if (ts.isCallExpression(arg) && ts.isIdentifier(arg.expression)) {
-                const line = sf.getLineAndCharacterOfPosition(arg.getStart(sf)).line + 1;
-                if (arg.expression.text === 'requireAuth' && arg.arguments.length === 0) {
-                  findings.push({ file, line, kind: 'bare-requireAuth', text: arg.getText(sf) });
-                }
-                if (arg.expression.text === 'requireScopedAuth') {
-                  const scopeArg = arg.arguments[0];
-                  const scope = scopeArg && ts.isStringLiteral(scopeArg) ? scopeArg.text : '';
-                  if (!VALID_SCOPES.includes(scope as DataScope)) {
-                    findings.push({ file, line, kind: 'invalid-scope', text: arg.getText(sf) });
-                  }
+    const visit = (node: ts.Node) => {
+      if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)) {
+        const obj = node.expression.expression;
+        const method = node.expression.name.text;
+        if (obj && ts.isIdentifier(obj) && obj.text === 'app' && routeMethods.has(method)) {
+          const args = node.arguments;
+          const middlewares = args.slice(1, -1);
+          const middlewareText = middlewares.map((arg) => arg.getText(sf)).join(' ');
+          const hasScope = /(?:requireScopedAuth|declareDataScope)\(/.test(middlewareText);
+          const hasAuth = /(^|[^\w.])requireAuth\(/.test(middlewareText);
+
+          for (const arg of middlewares) {
+            if (ts.isCallExpression(arg) && ts.isIdentifier(arg.expression)) {
+              const line = sf.getLineAndCharacterOfPosition(arg.getStart(sf)).line + 1;
+              if (arg.expression.text === 'requireAuth' && arg.arguments.length === 0) {
+                findings.push({ file, line, kind: 'bare-requireAuth', text: arg.getText(sf) });
+              }
+              if (arg.expression.text === 'requireScopedAuth') {
+                const scopeArg = arg.arguments[0];
+                const scope = scopeArg && ts.isStringLiteral(scopeArg) ? scopeArg.text : '';
+                if (!VALID_SCOPES.includes(scope as DataScope)) {
+                  findings.push({ file, line, kind: 'invalid-scope', text: arg.getText(sf) });
                 }
               }
             }
           }
-        }
-        ts.forEachChild(node, visit);
-      };
 
-      visit(sf);
-    }
+          if (!hasScope && middlewares.length > 0) {
+            const routePath = renderRoutePath(args[0], sf);
+            const key = `${method.toUpperCase()} ${routePath}`;
+            if (!baseline.has(key)) {
+              const line = sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1;
+              findings.push({
+                file,
+                line,
+                kind: hasAuth ? 'unscoped-role-route' : 'unscoped-custom-route',
+                text: `${method.toUpperCase()} ${routePath}`,
+              });
+            }
+          }
+        }
+      }
+      ts.forEachChild(node, visit);
+    };
+
+    visit(sf);
     return findings;
+  }
+
+  function scanRouteFiles() {
+    const baseline = loadBaseline();
+    const files = fs
+      .readdirSync(routesDir)
+      .filter((file) => file.endsWith('.ts'))
+      .map((file) => path.join(routesDir, file));
+    files.push(path.resolve(process.cwd(), 'server.ts'));
+    return files.flatMap((file) => scanSource(file, fs.readFileSync(file, 'utf8'), baseline));
   }
 
   it('server/routes 中不存在零参数 requireAuth() 路由', () => {
@@ -218,6 +275,33 @@ describe('源码静态扫描（CI 门禁）', () => {
 
   it('合法 scope 集合与文档一致', () => {
     expect(VALID_SCOPES).toEqual(['public', 'authenticated', 'self', 'class-member', 'class-staff', 'admin']);
+  });
+
+  it('新增未声明 scope 的路由必须同步授权基线，否则失败（P2-4）', () => {
+    const baseline = loadBaseline();
+    const synthetic = `
+      app.get('/api/new-role-route', requireAuth('teacher'), (_req, res) => res.end());
+      app.get('/api/new-declared-route', requireAuth('teacher'), declareDataScope('self'), (_req, res) => res.end());
+      app.get('/api/new-public-route', (_req, res) => res.end());
+    `;
+    const findings = scanSource('synthetic.ts', synthetic, baseline);
+
+    expect(findings).toEqual([
+      expect.objectContaining({
+        kind: 'unscoped-role-route',
+        text: 'GET /api/new-role-route',
+      }),
+    ]);
+  });
+
+  it('现有未声明 scope 的路由均已登记在授权基线中', () => {
+    const unscoped = scanRouteFiles().filter(
+      (f) => f.kind === 'unscoped-role-route' || f.kind === 'unscoped-custom-route',
+    );
+    expect(
+      unscoped.map((f) => `${f.file}:${f.line} ${f.text}`),
+      '新增路由必须使用 requireScopedAuth 或 declareDataScope；若确需豁免，请运行 node scripts/gen-authz-inventory.mjs 更新基线并在评审中说明',
+    ).toEqual([]);
   });
 });
 

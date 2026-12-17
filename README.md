@@ -75,7 +75,7 @@ npm update -g openlearn-next    # 更新
 ### 方式 C：源码本地开发
 
 ```bash
-# 1. 克隆仓库并安装依赖（建议 Node 24 + pnpm）
+# 1. 克隆仓库并安装依赖（建议 Node 24 + pnpm 10.33.4；版本钉在 .nvmrc 与 packageManager）
 git clone https://gitee.com/aymwoo/openlearn-next.git openlearnv2
 # GitHub 归档副本（内容一致，CI 徽章指向此处）：
 # git clone https://github.com/aymwoo/OpenLearn-Next-V2.git openlearnv2

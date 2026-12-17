@@ -85,6 +85,14 @@ jobs:
       - name: i18n hardcode check
         run: pnpm lint:i18n
 
+      # P2-1：授权矩阵与基线必须与路由代码一致；新增/删除端点后需重新生成。
+      # 先校验 P0-4 端点清单，再校验基于它的授权矩阵（两者行号与注册点数量联动）。
+      - name: Route inventory check
+        run: node scripts/gen-route-inventory.mjs --check
+
+      - name: Authorization inventory check
+        run: node scripts/gen-authz-inventory.mjs --check
+
       - name: Run tests
         run: pnpm test
 
@@ -165,6 +173,46 @@ jobs:
 
       - name: Node runtime guard unit tests
         run: pnpm vitest run scripts/__tests__/node-runtime-guard.test.ts
+
+  # ═══════════════════════════════════════════════════════════════════════════
+  # 启动冒烟（P0-2 / P0-3）：ROUTE_SCOPE_ENFORCE=true 下服务必须能起来
+  # ═══════════════════════════════════════════════════════════════════════════
+  #
+  # 为什么单开一个 job：typecheck / test 都不启动 Express，路由注册阶段的
+  # `assertRouteDataScopes`、迁移、内核 bootstrap、健康探针都不在单测覆盖内。
+  # 本 job 用 `scripts/smoke-server.mjs` 起一次真实服务（临时数据目录 + 随机
+  # 端口 + 优雅退出）：
+  #   · 出现「已认证但未声明数据范围」的路由 → enforce 模式直接抛错，job 红；
+  #   · 迁移 / 内核 / /health/ready 坏掉 → 就绪轮询超时，job 红。
+  # 当前基线：已声明 231 条、角色门禁 238 条、未声明 0 条（启动日志可核对）。
+  smoke-server:
+    name: Startup smoke (route scope enforced)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      ROUTE_SCOPE_ENFORCE: 'true'
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: 'pnpm'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # prepare 已在 install 时构建 SDK；这里显式再跑一次，避免缓存层跳过
+      # lifecycle 时服务启动缺 @openlearn/plugin-sdk。
+      - name: Build plugin SDK
+        run: node scripts/build-plugin-sdk.mjs
+
+      - name: Startup smoke (dev target)
+        run: node scripts/smoke-server.mjs --target=dev
 
   # ═══════════════════════════════════════════════════════════════════════════
   # 格式门禁（Issue #236；2026-10-25 改为全仓基线棘轮）

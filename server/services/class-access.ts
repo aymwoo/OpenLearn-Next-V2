@@ -166,6 +166,40 @@ export function authorizeClass(
   return { ok: false, status: 403, error: 'Forbidden' };
 }
 
+/**
+ * 课堂会话绑定 / 切换班级时的 staff 归属校验（P2-2）。
+ *
+ * 课堂域历史口径与 {@link authorizeClass} 有一处差异：**owner_user_id 为空的历史
+ * 班级跳过归属校验**（否则老数据会把课堂锁死）。本 helper 把这条例外收敛到一处，
+ * 避免各路由内联 `SELECT owner_user_id FROM classes` 后各写一遍判断。
+ *
+ * 规则：
+ * - 管理员：放行；
+ * - owner 非空：走 `authorizeClass(..., 'staff')`，非归属教师 403；
+ * - owner 为空/纯空白：放行（保留旧行为，见 P2-2 风险表）；
+ * - 班级行不存在：`missingClass: 'not-found'` 时 404，否则放行（课堂域旧行为）。
+ */
+export function authorizeClassroomClassBinding(
+  db: Database.Database,
+  session: AccessSession | null | undefined,
+  classId: string,
+  options: { missingClass?: 'allow' | 'not-found' } = {},
+): AccessDecision {
+  if (!session) return { ok: false, status: 403, error: 'Forbidden' };
+  if (!classId) return { ok: false, status: 404, error: 'Class not found' };
+  if (isAdministrator(session)) return { ok: true, level: 'admin' };
+
+  const cls = loadClassOwner(db, classId);
+  if (!cls) {
+    if (options.missingClass === 'not-found') return { ok: false, status: 404, error: 'Class not found' };
+    return { ok: true, level: isTeacher(session) ? 'teacher' : 'student' };
+  }
+  if (!cls.owner_user_id || !cls.owner_user_id.trim()) {
+    return { ok: true, level: isTeacher(session) ? 'teacher' : 'student' };
+  }
+  return authorizeClass(db, session, classId, 'staff');
+}
+
 export function authorizeAssignment(
   db: Database.Database,
   session: AccessSession | null | undefined,

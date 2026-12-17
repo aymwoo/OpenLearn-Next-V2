@@ -37,6 +37,8 @@ architecture/security-permissions
 architecture/student-ui-policy
 architecture/database-and-migrations
 architecture/adr-001-tenant-and-db-abstraction
+architecture/adr-002-admin-ai-tool-bypass
+architecture/capability-table-externalization-proposal
 architecture/theming-system
 architecture/service-registry
 architecture/whiteboard-subsystems
@@ -303,6 +305,14 @@ reference/classroom-flow-server
 reference/capability-provider-framework
 reference/plugin-host-shared-deps
 reference/plugin-update-distribution
+```
+
+```{toctree}
+:maxdepth: 2
+:caption: 🗺️ 平台参考 (Platform Reference)
+
+reference/route-inventory
+reference/authorization-matrix
 ```
 
 ```{toctree}

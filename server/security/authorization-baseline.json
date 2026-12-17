@@ -1,0 +1,1247 @@
+{
+  "generatedBy": "scripts/gen-authz-inventory.mjs",
+  "note": "P2-4 基线：存量未声明 scope 的路由。新增路由必须使用 requireScopedAuth 或 declareDataScope，否则测试失败。",
+  "totalRegistrationPoints": 509,
+  "legacyRoutes": [
+    {
+      "method": "DELETE",
+      "path": "/api/admin/skills/:id/bindings",
+      "status": "legacy-role"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/assessments/:id",
+      "status": "legacy-role"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/classes/:classId/schedules/:scheduleId",
+      "status": "legacy-role"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/classes/:classId/students/:studentId",
+      "status": "legacy-role"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/classes/:id",
+      "status": "legacy-role"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/classes/:id/groups/:groupId",
+      "status": "legacy-role"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/classroom/sessions/:lessonId/segment-overrides",
+      "status": "legacy-role"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/classroom/sessions/:sessionId",
+      "status": "legacy-role"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/classroom/teaching-modes/:id",
+      "status": "legacy-role"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/courseware/:id",
+      "status": "legacy-role"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/labs/:id",
+      "status": "legacy-role"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/lessons/:id",
+      "status": "legacy-role"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/lessons/:id/whiteboard",
+      "status": "legacy-custom"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/lessons/:id/whiteboard/:elementId",
+      "status": "legacy-custom"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/lessons/:lessonId/preset-polls/:id",
+      "status": "legacy-role"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/plugins/:id(*)",
+      "status": "legacy-role"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/plugins/:id(*)/network-grants",
+      "status": "legacy-role"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/plugins/:id(*)/snapshots/:snapshotId",
+      "status": "legacy-role"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/plugins/orphan-data/:key(*)",
+      "status": "legacy-role"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/question-bank/:id",
+      "status": "legacy-role"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/resources/:id",
+      "status": "legacy-role"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/students/:id",
+      "status": "legacy-role"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/students/:id/gdpr-delete",
+      "status": "legacy-role"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/themes/:id",
+      "status": "legacy-role"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/users/:id",
+      "status": "legacy-role"
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/logs",
+      "status": "legacy-role"
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/registrations",
+      "status": "legacy-role"
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/runtime-policies",
+      "status": "legacy-role"
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/skill-runs",
+      "status": "legacy-role"
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/skills",
+      "status": "legacy-role"
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/skills/:id/bindings",
+      "status": "legacy-role"
+    },
+    {
+      "method": "GET",
+      "path": "/api/approvals",
+      "status": "legacy-role"
+    },
+    {
+      "method": "GET",
+      "path": "/api/assessment-assignments/:id/attempts",
+      "status": "legacy-role"
+    },
+    {
+      "method": "GET",
+      "path": "/api/assessment-assignments/:id/export",
+      "status": "legacy-role"
+    },
+    {
+      "method": "GET",
+      "path": "/api/assessment-assignments/:id/item-analysis",
+      "status": "legacy-role"
+    },
+    {
+      "method": "GET",
+      "path": "/api/assessment-assignments/:id/item-analysis/export",
+      "status": "legacy-role"
+    },
+    {
+      "method": "GET",
+      "path": "/api/assessment-assignments/:id/progress",
+      "status": "legacy-role"
+    },
+    {
+      "method": "GET",
+      "path": "/api/assessment-assignments/:id/stats",
+      "status": "legacy-role"
+    },
+    {
+      "method": "GET",
+      "path": "/api/assessment-attempts/:id/result",
+      "status": "legacy-role"
+    },
+    {
+      "method": "GET",
+      "path": "/api/assessment-attempts/:id/teacher-view",
+      "status": "legacy-role"
+    },
+    {
+      "method": "GET",
+      "path": "/api/assessments",
+      "status": "legacy-role"
+    },
+    {
+      "method": "GET",
+      "path": "/api/assessments/:id",
+      "status": "legacy-role"
+    },
+    {
+      "method": "GET",
+      "path": "/api/assessments/:id/assignments",
+      "status": "legacy-role"
+    },
+    {
+      "method": "GET",
+      "path": "/api/assessments/:id/paper/export",
+      "status": "legacy-role"
+    },
+    {
+      "method": "GET",
+      "path": "/api/auth/student-lookup",
+      "status": "legacy-custom"
+    },
+    {
+      "method": "GET",
+      "path": "/api/classes/:id/passcode",
+      "status": "legacy-role"
+    },
+    {
+      "method": "GET",
+      "path": "/api/classes/:id/passcode-setting",
+      "status": "legacy-role"
+    },
+    {
+      "method": "GET",
+      "path": "/api/classroom/active-sessions",
+      "status": "legacy-role"
+    },
+    {
+      "method": "GET",
+      "path": "/api/classroom/sessions",
+      "status": "legacy-role"
+    },
+    {
+      "method": "GET",
+      "path": "/api/classroom/sessions/:lessonId",
+      "status": "legacy-role"
+    },
+    {
+      "method": "GET",
+      "path": "/api/classroom/sessions/:lessonId/activity-catalog",
+      "status": "legacy-role"
+    },
+    {
+      "method": "GET",
+      "path": "/api/classroom/sessions/:lessonId/assessment-progress",
+      "status": "legacy-role"
+    },
+    {
+      "method": "GET",
+      "path": "/api/classroom/sessions/:lessonId/collab-whiteboard",
+      "status": "legacy-role"
+    },
+    {
+      "method": "GET",
+      "path": "/api/classroom/sessions/:lessonId/countdown",
+      "status": "legacy-role"
+    },
+    {
+      "method": "GET",
+      "path": "/api/classroom/sessions/:lessonId/exit-ticket-summary",
+      "status": "legacy-role"
+    },
+    {
+      "method": "GET",
+      "path": "/api/classroom/sessions/:lessonId/mood-tracker",
+      "status": "legacy-role"
+    },
+    {
+      "method": "GET",
+      "path": "/api/classroom/sessions/:lessonId/open-state",
+      "status": "legacy-role"
+    },
+    {
+      "method": "GET",
+      "path": "/api/classroom/sessions/:lessonId/pacing-summary",
+      "status": "legacy-role"
+    },
+    {
+      "method": "GET",
+      "path": "/api/classroom/sessions/:lessonId/panoramic-report",
+      "status": "legacy-role"
+    },
+    {
+      "method": "GET",
+      "path": "/api/classroom/sessions/:lessonId/peer-review",
+      "status": "legacy-role"
+    },
+    {
+      "method": "GET",
+      "path": "/api/classroom/sessions/:lessonId/showcase-works",
+      "status": "legacy-role"
+    },
+    {
+      "method": "GET",
+      "path": "/api/classroom/sessions/:lessonId/top-performers",
+      "status": "legacy-role"
+    },
+    {
+      "method": "GET",
+      "path": "/api/classroom/top-performers",
+      "status": "legacy-role"
+    },
+    {
+      "method": "GET",
+      "path": "/api/course-packages/template",
+      "status": "legacy-role"
+    },
+    {
+      "method": "GET",
+      "path": "/api/db-status",
+      "status": "legacy-role"
+    },
+    {
+      "method": "GET",
+      "path": "/api/demo-data/status",
+      "status": "legacy-role"
+    },
+    {
+      "method": "GET",
+      "path": "/api/events",
+      "status": "legacy-role"
+    },
+    {
+      "method": "GET",
+      "path": "/api/lessons/:id/export-package",
+      "status": "legacy-role"
+    },
+    {
+      "method": "GET",
+      "path": "/api/lessons/:id/quiz-submissions",
+      "status": "legacy-role"
+    },
+    {
+      "method": "GET",
+      "path": "/api/lessons/:lessonId/eval-grades",
+      "status": "legacy-role"
+    },
+    {
+      "method": "GET",
+      "path": "/api/lessons/:lessonId/preset-polls",
+      "status": "legacy-role"
+    },
+    {
+      "method": "GET",
+      "path": "/api/lessons/:lessonId/rollcall-counts",
+      "status": "legacy-role"
+    },
+    {
+      "method": "GET",
+      "path": "/api/me/assessments",
+      "status": "legacy-role"
+    },
+    {
+      "method": "GET",
+      "path": "/api/plugins/:id(*)/config",
+      "status": "legacy-role"
+    },
+    {
+      "method": "GET",
+      "path": "/api/plugins/:id(*)/network-grants",
+      "status": "legacy-role"
+    },
+    {
+      "method": "GET",
+      "path": "/api/plugins/:id(*)/snapshots",
+      "status": "legacy-role"
+    },
+    {
+      "method": "GET",
+      "path": "/api/plugins/isolation-policy",
+      "status": "legacy-role"
+    },
+    {
+      "method": "GET",
+      "path": "/api/plugins/orphan-data",
+      "status": "legacy-role"
+    },
+    {
+      "method": "GET",
+      "path": "/api/plugins/orphan-data/:key(*)/archive",
+      "status": "legacy-role"
+    },
+    {
+      "method": "GET",
+      "path": "/api/plugins/platform-compat",
+      "status": "legacy-role"
+    },
+    {
+      "method": "GET",
+      "path": "/api/presence",
+      "status": "legacy-role"
+    },
+    {
+      "method": "GET",
+      "path": "/api/processes",
+      "status": "legacy-role"
+    },
+    {
+      "method": "GET",
+      "path": "/api/processes/:id/logs",
+      "status": "legacy-role"
+    },
+    {
+      "method": "GET",
+      "path": "/api/question-bank",
+      "status": "legacy-role"
+    },
+    {
+      "method": "GET",
+      "path": "/api/question-bank/:id",
+      "status": "legacy-role"
+    },
+    {
+      "method": "GET",
+      "path": "/api/question-bank/batch/template",
+      "status": "legacy-role"
+    },
+    {
+      "method": "GET",
+      "path": "/api/resources/:id",
+      "status": "legacy-custom"
+    },
+    {
+      "method": "GET",
+      "path": "/api/resources/:id/*",
+      "status": "legacy-custom"
+    },
+    {
+      "method": "GET",
+      "path": "/api/student/active-session",
+      "status": "legacy-role"
+    },
+    {
+      "method": "GET",
+      "path": "/api/students",
+      "status": "legacy-role"
+    },
+    {
+      "method": "GET",
+      "path": "/api/students/:id/export",
+      "status": "legacy-role"
+    },
+    {
+      "method": "GET",
+      "path": "/api/system/check-upgrade",
+      "status": "legacy-role"
+    },
+    {
+      "method": "GET",
+      "path": "/api/system/encryption-status",
+      "status": "legacy-role"
+    },
+    {
+      "method": "GET",
+      "path": "/api/users",
+      "status": "legacy-role"
+    },
+    {
+      "method": "GET",
+      "path": "/api/vfs",
+      "status": "legacy-role"
+    },
+    {
+      "method": "GET",
+      "path": "/files/*",
+      "status": "legacy-role"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/admin/skills/:id",
+      "status": "legacy-role"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/courseware/:id/policy",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/admin/registrations/:id/approve",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/admin/registrations/:id/reject",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/admin/seed-demo",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/admin/skill-runs/:runId/rollback",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/approvals/:id/approve",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/approvals/:id/reject",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/assessment-assignments/:id/attempts",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/assessment-assignments/:id/close",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/assessment-assignments/:id/release",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/assessment-assignments/:id/sync-gradebook",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/assessment-attempts/:id/answers/:itemId/ai-suggest",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/assessment-attempts/:id/regrade",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/assessment-attempts/:id/reveal-identity",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/assessment-attempts/:id/submit",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/assessments",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/assessments/:id/publish",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/assessments/paper/import",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/assignments",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/assignments/:assignmentId/assign-peer-reviews",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/assignments/:id/submissions/:studentId/grade",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/auth/login",
+      "status": "legacy-custom"
+    },
+    {
+      "method": "POST",
+      "path": "/api/auth/register",
+      "status": "legacy-custom"
+    },
+    {
+      "method": "POST",
+      "path": "/api/classes",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/classes/:classId/assignments/create-suggested-quiz",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/classes/:classId/assignments/generate",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/classes/:classId/assignments/suggest",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/classes/:classId/exams",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/classes/:classId/grade-weights",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/classes/:classId/lock_lesson",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/classes/:classId/schedules",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/classes/:classId/schedules/batch",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/classes/:classId/seats",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/classes/:classId/semester-reports/archive",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/classes/:classId/students/:studentId/semester-ai-evaluation",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/classes/:classId/unlock_lesson",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/classes/:id/groups",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/classes/:id/groups/auto",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/classes/:id/students",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/classes/:id/students/bulk-enroll",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/classes/import",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/classroom/:lessonId/parent-notification",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/classroom/:lessonId/predict-mastery",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/classroom/sessions/:lessonId/activity-runs",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/classroom/sessions/:lessonId/activity-runs/:runId/curate",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/classroom/sessions/:lessonId/activity-runs/:runId/finish",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/classroom/sessions/:lessonId/assessment",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/classroom/sessions/:lessonId/buzzer",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/classroom/sessions/:lessonId/buzzer/:buzzerId/buzz",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/classroom/sessions/:lessonId/buzzer/:buzzerId/reset",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/classroom/sessions/:lessonId/checkin",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/classroom/sessions/:lessonId/countdown",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/classroom/sessions/:lessonId/danmaku",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/classroom/sessions/:lessonId/exit-ticket",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/classroom/sessions/:lessonId/exit-ticket/complete",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/classroom/sessions/:lessonId/init",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/classroom/sessions/:lessonId/open-state",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/classroom/sessions/:lessonId/open-state/bulk",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/classroom/sessions/:lessonId/open-state/reset",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/classroom/sessions/:lessonId/pacing",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/classroom/sessions/:lessonId/peer-review/auto-assign",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/classroom/sessions/:lessonId/peer-review/badges",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/classroom/sessions/:lessonId/peer-review/nominations",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/classroom/sessions/:lessonId/peer-review/tasks/:taskId/submit",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/classroom/sessions/:lessonId/pulse-check",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/classroom/sessions/:lessonId/quick-poll",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/classroom/sessions/:lessonId/quick-poll/:pollId/close",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/classroom/sessions/:lessonId/quick-poll/:pollId/vote",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/classroom/sessions/:lessonId/segment",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/classroom/sessions/:lessonId/segment-overrides",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/classroom/sessions/:lessonId/simulate-quiz-responses",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/classroom/sessions/:lessonId/stage",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/classroom/sessions/:lessonId/view-state",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/classroom/sessions/:sessionId/archive",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/classroom/teaching-modes",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/commands",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/course-packages/import",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/courseware/attempts/:attemptId/promote",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/courseware/attempts/auto-record",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/courseware/attempts/mark-absent",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/courseware/confirm",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/courseware/inline",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/courseware/policies/batch",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/courseware/upload",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/demo-data/cleanup",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/demo-data/seed",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/exams/:examId/scores",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/grade-sync",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/labs",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/lessons",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/lessons/:id/ai-tutor",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/lessons/:id/clone",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/lessons/:id/quiz-submit",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/lessons/:id/segment-access",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/lessons/:id/stage-access",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/lessons/:id/whiteboard",
+      "status": "legacy-custom"
+    },
+    {
+      "method": "POST",
+      "path": "/api/lessons/:id/whiteboard/reset",
+      "status": "legacy-custom"
+    },
+    {
+      "method": "POST",
+      "path": "/api/lessons/:lessonId/preset-polls",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/lessons/generate-outline",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/plugins",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/plugins/:id(*)/config",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/plugins/:id(*)/network-grants",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/plugins/:id(*)/one-click-update",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/plugins/:id(*)/public-routes",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/plugins/:id(*)/rollback",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/plugins/:id(*)/toggle",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/plugins/:id(*)/update-zip-raw",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/plugins/install-from-url",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/plugins/orphan-data/:key(*)/export",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/plugins/upload-zip",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/plugins/upload-zip-raw",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/question-bank",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/question-bank/batch",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/question-bank/batch/parse",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/resources",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/rollcalls/evaluate",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/schedules/:scheduleId/attendance",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/skills/:id/apply-card",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/skills/:id/apply-config",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/skills/:id/run",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/students",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/students/:studentId/points",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/students/import",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/themes/:id/disable",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/themes/:id/enable",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/timetable/ocr",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/upload",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/uploads/image",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/users",
+      "status": "legacy-role"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/admin/runtime-policies",
+      "status": "legacy-role"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/admin/skills/:id/bindings",
+      "status": "legacy-role"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/assessment-attempts/:id/answers/:itemId",
+      "status": "legacy-role"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/assessment-attempts/:id/answers/:itemId/grade",
+      "status": "legacy-role"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/assessment-attempts/:id/proctor",
+      "status": "legacy-role"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/assessments/:id",
+      "status": "legacy-role"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/assessments/:id/items",
+      "status": "legacy-role"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/classes/:classId/schedules/:scheduleId",
+      "status": "legacy-role"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/classes/:id",
+      "status": "legacy-role"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/classes/:id/groups/:groupId",
+      "status": "legacy-role"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/classroom/sessions/:lessonId/collab-whiteboard",
+      "status": "legacy-role"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/classroom/sessions/:lessonId/teaching-mode",
+      "status": "legacy-role"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/classroom/teaching-modes/:id",
+      "status": "legacy-role"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/labs/:id",
+      "status": "legacy-role"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/lessons/:id/default-lock-mode",
+      "status": "legacy-role"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/lessons/:id/progress-mode",
+      "status": "legacy-role"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/lessons/:id/timeline",
+      "status": "legacy-role"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/lessons/:id/whiteboard/:elementId",
+      "status": "legacy-custom"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/lessons/:lessonId/preset-polls/:id",
+      "status": "legacy-role"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/site-settings",
+      "status": "legacy-role"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/students/:id",
+      "status": "legacy-role"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/users/:id",
+      "status": "legacy-role"
+    }
+  ]
+}

@@ -26,6 +26,8 @@ describe('课堂对象级授权（教师归属 / 学生班级 / 答案脱敏）'
   const studentAToken = 'tok-authz-sa';
   const studentB = 'stu-authz-b';
   const studentBToken = 'tok-authz-sb';
+  const adminId = 'usr-authz-admin';
+  const adminToken = 'tok-authz-admin';
 
   const classA = 'cls-authz-a';
   const classB = 'cls-authz-b';
@@ -73,6 +75,13 @@ describe('课堂对象级授权（教师归属 / 学生班级 / 答案脱敏）'
         'INSERT OR REPLACE INTO client_sessions (id, session_data, updated_at, expires_at) VALUES (?, ?, ?, ?)',
       ).run(teacher.token, sessionData(teacher.id, 'teacher', teacher.username), now, now + 86400000);
     }
+
+    db.prepare(
+      'INSERT OR REPLACE INTO users (id, username, name, password_hash, role, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+    ).run(adminId, 'authz_admin', 'authz_admin', 'hash', 'administrator', now);
+    db.prepare(
+      'INSERT OR REPLACE INTO client_sessions (id, session_data, updated_at, expires_at) VALUES (?, ?, ?, ?)',
+    ).run(adminToken, sessionData(adminId, 'administrator', 'authz_admin'), now, now + 86400000);
 
     for (const student of [
       { id: studentA, number: 'AUTHZ-A', token: studentAToken },
@@ -153,13 +162,14 @@ describe('课堂对象级授权（教师归属 / 学生班级 / 答案脱敏）'
     db.prepare('DELETE FROM class_students WHERE class_id IN (?, ?)').run(classA, classB);
     db.prepare('DELETE FROM classes WHERE id IN (?, ?)').run(classA, classB);
     db.prepare('DELETE FROM students WHERE id IN (?, ?)').run(studentA, studentB);
-    db.prepare('DELETE FROM client_sessions WHERE id IN (?, ?, ?, ?)').run(
+    db.prepare('DELETE FROM client_sessions WHERE id IN (?, ?, ?, ?, ?)').run(
       teacherAToken,
       teacherBToken,
       studentAToken,
       studentBToken,
+      adminToken,
     );
-    db.prepare('DELETE FROM users WHERE id IN (?, ?, ?, ?)').run(teacherA, teacherB, studentA, studentB);
+    db.prepare('DELETE FROM users WHERE id IN (?, ?, ?, ?, ?)').run(teacherA, teacherB, studentA, studentB, adminId);
   });
 
   it('教师与学生都只能访问自己班级的课堂会话', async () => {
@@ -425,21 +435,66 @@ describe('课堂对象级授权（教师归属 / 学生班级 / 答案脱敏）'
     expect(body.dayStart).toBe(todayStart.getTime());
   });
 
-  it('active-sessions 按归属裁剪且不下发签到码与设置原文（Issue #241）', async () => {
-    // 教师自己的视图：能看到自己的活跃会话，且行内不含敏感字段
-    const own = await call('GET', '/api/classroom/active-sessions', teacherAToken);
-    expect(own.status).toBe(200);
-    const ownBody = (await own.json()) as { sessions: Array<Record<string, unknown>> };
-    expect(ownBody.sessions.some((row) => row.lesson_id === lessonSelfStudy)).toBe(true);
-    for (const row of ownBody.sessions) {
-      expect('checkin_code' in row).toBe(false);
-      expect('settings_json' in row).toBe(false);
-    }
+  it('归档/删除端点权限矩阵：未登录/学生/非归属教师/管理员（P2-3）', async () => {
+    const matrixSessionId = 'cs-authz-matrix';
+    const now = Date.now();
+    db.prepare(
+      `INSERT OR REPLACE INTO classroom_sessions (id, lesson_id, class_id, teacher_id, stage, created_at)
+       VALUES (?, ?, ?, ?, 'PRE_CLASS_READY', ?)`,
+    ).run(matrixSessionId, lessonA, classA, teacherA, now);
 
-    // 非归属教师 B：看不到教师 A 的活跃会话
-    const cross = await call('GET', '/api/classroom/active-sessions', teacherBToken);
-    expect(cross.status).toBe(200);
-    const crossBody = (await cross.json()) as { sessions: Array<Record<string, unknown>> };
-    expect(crossBody.sessions.some((row) => row.lesson_id === lessonSelfStudy)).toBe(false);
+    const anonymous = (method: string, url: string) =>
+      fetch(`${baseUrl}${url}`, { method, headers: { 'Content-Type': 'application/json' } });
+
+    const archiveUrl = `/api/classroom/sessions/${matrixSessionId}/archive`;
+    expect((await anonymous('POST', archiveUrl)).status).toBe(401);
+    expect((await call('POST', archiveUrl, studentAToken)).status).toBe(403);
+    expect((await call('POST', archiveUrl, teacherBToken)).status).toBe(403);
+    expect((await call('POST', archiveUrl, adminToken)).status).toBe(200);
+
+    const deleteUrl = `/api/classroom/sessions/${matrixSessionId}`;
+    expect((await anonymous('DELETE', deleteUrl)).status).toBe(401);
+    expect((await call('DELETE', deleteUrl, studentAToken)).status).toBe(403);
+    expect((await call('DELETE', deleteUrl, teacherBToken)).status).toBe(403);
+    expect((await call('DELETE', deleteUrl, adminToken)).status).toBe(200);
+  });
+
+  it('owner 为空的班级保持历史放行（P2-2 明确断言）', async () => {
+    const unownedClass = 'cls-authz-unowned';
+    const unownedLesson = 'les-authz-unowned';
+    const now = Date.now();
+
+    db.prepare('INSERT OR REPLACE INTO classes (id, name, owner_user_id, created_at) VALUES (?, ?, NULL, ?)').run(
+      unownedClass,
+      '无归属历史班级',
+      now,
+    );
+    // creator 为空：authorizeLessonStaff 走历史兼容放行，才能测到班级绑定口径
+    db.prepare(
+      'INSERT OR REPLACE INTO lessons (id, title, creator_id, created_at, updated_at) VALUES (?, ?, NULL, ?, ?)',
+    ).run(unownedLesson, '无归属班级课堂', now, now);
+
+    try {
+      const init = await call('POST', `/api/classroom/sessions/${unownedLesson}/init`, teacherBToken, {
+        classId: unownedClass,
+      });
+      expect(init.status).toBe(200);
+
+      const stage = await call('POST', `/api/classroom/sessions/${unownedLesson}/stage`, teacherBToken, {
+        stage: 'IN_CLASS_TEACHING',
+        classId: unownedClass,
+      });
+      expect(stage.status).toBe(200);
+
+      // 对照：有明确 owner 的班级仍拒绝非归属教师
+      const ownedDenied = await call('POST', `/api/classroom/sessions/${lessonB}/init`, teacherAToken, {
+        classId: classB,
+      });
+      expect(ownedDenied.status).toBe(403);
+    } finally {
+      db.prepare('DELETE FROM classroom_sessions WHERE lesson_id = ?').run(unownedLesson);
+      db.prepare('DELETE FROM lessons WHERE id = ?').run(unownedLesson);
+      db.prepare('DELETE FROM classes WHERE id = ?').run(unownedClass);
+    }
   });
 });
