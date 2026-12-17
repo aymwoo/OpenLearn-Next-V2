@@ -69,6 +69,59 @@ export function verifySchemaAgainstGolden(db: Database.Database, golden: SchemaG
   return drifts;
 }
 
+/**
+ * 实际库中「金样未声明」的表（P5-6）。
+ *
+ * 与 `verifySchemaAgainstGolden` 的缺表/缺列方向相反：那边问「库比代码少了什么」，
+ * 这边问「库比代码多了什么」。多出来的表**不阻断启动** —— 插件运行时自建表、
+ * 历史遗留表、扩展期过渡表都可能合法存在。但它必须**可见**：否则一张早已无人读写的
+ * 表会一直躺在生产库里占据备份体积、干扰容量判断，而没有任何信号。
+ *
+ * 默认排除 `plugin_*`（插件私有表）与 `_*`（平台内部台账，如 `_migrations`）。
+ */
+export interface SchemaExtraTable {
+  table: string;
+  columns: string[];
+}
+
+export function findExtraTables(
+  db: Database.Database,
+  golden: SchemaGolden,
+  options: { ignorePrefixes?: string[] } = {},
+): SchemaExtraTable[] {
+  const ignore = options.ignorePrefixes ?? ['plugin_', '_'];
+  return Object.entries(extractSchemaSnapshot(db))
+    .filter(([table]) => !(table in golden.tables))
+    .filter(([table]) => !ignore.some((prefix) => table.startsWith(prefix)))
+    .map(([table, columns]) => ({ table, columns }))
+    .sort((a, b) => a.table.localeCompare(b.table));
+}
+
+/**
+ * 启动期「多余表」告警（非阻断）。
+ *
+ * 只打印一次汇总与表名，不逐表展开列 —— 启动日志不该被结构性噪音淹没。
+ * 完整清单由 `pnpm db:schema-drift` 生成到 `docs/ops/schema-drift.md`。
+ */
+export function warnSchemaExtraTables(db: Database.Database, migrationsDir: string): SchemaExtraTable[] {
+  let golden: SchemaGolden;
+  try {
+    golden = loadSchemaGolden(migrationsDir);
+  } catch {
+    // 金样缺失已由 assertSchemaMatchesGolden 负责报错；这里不重复抛。
+    return [];
+  }
+  const extras = findExtraTables(db, golden);
+  if (extras.length > 0) {
+    console.warn(
+      `[SchemaGolden] 实际库有 ${extras.length} 张金样未声明的表（不阻断启动；插件私有表与 _ 前缀已排除）：` +
+        `${extras.map((item) => item.table).join(', ')}\n` +
+        `  核对/处置：pnpm db:schema-drift（输出 docs/ops/schema-drift.md）。`,
+    );
+  }
+  return extras;
+}
+
 export function formatSchemaGoldenDrifts(drifts: SchemaGoldenDrift[]): string {
   return drifts
     .map((d) =>

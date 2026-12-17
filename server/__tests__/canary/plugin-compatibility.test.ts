@@ -26,6 +26,7 @@ import {
   IPointsLedgerServiceToken,
   IProcessServiceToken,
   ISemesterGradeServiceToken,
+  IStageGuardServiceToken,
   IStorageServiceToken,
 } from '../../../packages/core/di/interfaces.js';
 
@@ -126,6 +127,15 @@ function createMockServices() {
       getStudentDimensionSummary: vi.fn().mockResolvedValue({}),
     },
     semesterGrade: { saveSemesterGrade: vi.fn().mockResolvedValue(undefined) },
+    // 停用路径会批量注销插件的舞台守卫；不注册该 token 时 lifecycle 会吞掉
+    // 「No provider registered」并打一条 stderr 噪音，掩盖真实失败信号。
+    stageGuard: {
+      registerGuard: vi.fn(() => () => undefined),
+      unregisterGuard: vi.fn(),
+      unregisterByOwner: vi.fn().mockReturnValue(0),
+      listGuards: vi.fn().mockReturnValue([]),
+      checkAccess: vi.fn().mockResolvedValue({ allowed: true }),
+    },
   };
 
   return { services, registeredHandlers };
@@ -238,4 +248,129 @@ describe.skipIf(!FIXTURE_DIRECTORY)('第三方插件平台兼容性', () => {
     },
     120_000,
   );
+});
+
+/**
+ * P4-4：三档隔离 canary。
+ *
+ * 三档 fixture 都用同一份最小插件源码，只改 `manifest.executionMode` 与安装时
+ * 覆盖参数，避免「测的是插件逻辑差异」而不是「隔离路径差异」。inline 走真实
+ * ESM 加载；worker/process 注入 WorkerManager mock，只观测宿主的分派决策
+ * （真实线程/子进程原语由 `packages/core/worker-runtime/__tests__/` 覆盖）。
+ *
+ * 「重启恢复」用「停用后重新激活」表达：状态必须回到 ACTIVE，且隔离模式从
+ * DB 的 execution_mode 恢复，不能静默降级为 inline。
+ */
+describe('三档隔离 canary（P4-4）', () => {
+  const MODES = ['inline', 'worker', 'process'] as const;
+
+  let db: Database.Database;
+  let host: PluginHost;
+  let pluginsDirectory: string;
+  let originalNodeEnv: string | undefined;
+
+  async function buildModeFixture(mode: (typeof MODES)[number]): Promise<Buffer> {
+    const manifest = {
+      id: `ext-canary-${mode}`,
+      name: `Canary ${mode}`,
+      version: '1.0.0',
+      main: 'index.js',
+      executionMode: mode,
+    };
+    const zip = new JSZip();
+    zip.file('manifest.json', JSON.stringify(manifest));
+    zip.file(
+      'index.js',
+      `export default { manifest: ${JSON.stringify(manifest)}, activate: async () => {}, deactivate: async () => {} };`,
+    );
+    return zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
+  }
+
+  function createWorkerManagerMock() {
+    let seq = 0;
+    return {
+      createWorker: vi.fn().mockImplementation(async () => {
+        seq += 1;
+        return {
+          transport: {},
+          serviceHost: {
+            dispatchHttpRequest: vi.fn(async () => ({ status: 200, body: { seq } })),
+          },
+        };
+      }),
+      terminateWorker: vi.fn().mockResolvedValue(undefined),
+    };
+  }
+
+  beforeEach(async () => {
+    originalNodeEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'production';
+
+    db = createTestDb();
+    const serviceRegistry = new ServiceRegistry();
+    const { services } = createMockServices();
+    await serviceRegistry.register(ICommandBusServiceToken, services.commandBus as never);
+    await serviceRegistry.register(IEventBusServiceToken, services.eventBus as never);
+    await serviceRegistry.register(IActionRegistryServiceToken, services.actionRegistry as never);
+    await serviceRegistry.register(ICapabilityServiceToken, services.capability as never);
+    await serviceRegistry.register(IProcessServiceToken, services.processManager as never);
+    await serviceRegistry.register(IStorageServiceToken, services.storage as never);
+    await serviceRegistry.register(IAIServiceToken, services.ai as never);
+    await serviceRegistry.register(IPointsDimensionRegistryToken, services.pointsDimension as never);
+    await serviceRegistry.register(IPointsLedgerServiceToken, services.pointsLedger as never);
+    await serviceRegistry.register(ISemesterGradeServiceToken, services.semesterGrade as never);
+    await serviceRegistry.register(IStageGuardServiceToken, services.stageGuard as never);
+    await serviceRegistry.register(IDatabaseToken, db);
+
+    pluginsDirectory = fs.mkdtempSync(path.resolve(__dirname, '.tmp-modes-'));
+    host = new PluginHost(serviceRegistry, new NodeEsmLoader(), db, pluginsDirectory);
+    await bootstrapSharedModules();
+  });
+
+  afterEach(async () => {
+    db?.close();
+    if (pluginsDirectory) fs.rmSync(pluginsDirectory, { recursive: true, force: true });
+    if (originalNodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = originalNodeEnv;
+  });
+
+  it.each(MODES)('%s 模式可安装、激活、停用并重启恢复', async (mode) => {
+    const zipBuffer = await buildModeFixture(mode);
+    const manifest = await host.installPluginFromZip(tmpZipPath(zipBuffer), mode);
+    const pluginId = host.resolvePluginUuid(manifest.id);
+    const workerManager = createWorkerManagerMock();
+    host.setWorkerManager(workerManager as never);
+
+    const row = db.prepare('SELECT execution_mode FROM plugins WHERE id = ?').get(pluginId) as {
+      execution_mode: string;
+    };
+    expect(row.execution_mode).toBe(mode);
+
+    await host.activatePlugin(pluginId, { mode });
+    expect(host.getPluginState(pluginId)).toBe(PluginState.ACTIVE);
+    if (mode === 'inline') {
+      expect(workerManager.createWorker).not.toHaveBeenCalled();
+    } else {
+      expect(workerManager.createWorker).toHaveBeenCalledTimes(1);
+      expect(workerManager.createWorker.mock.calls[0][7]).toEqual({
+        isolateKind: mode === 'process' ? 'process' : 'thread',
+      });
+    }
+
+    await host.deactivatePlugin(pluginId);
+    expect(host.getPluginState(pluginId)).toBe(PluginState.INACTIVE);
+    if (mode !== 'inline') {
+      expect(workerManager.terminateWorker).toHaveBeenCalledWith(pluginId);
+    }
+
+    // 重启恢复：不重新声明 mode，宿主必须从 DB 的 execution_mode 恢复隔离路径。
+    await host.activatePlugin(pluginId);
+    expect(host.getPluginState(pluginId)).toBe(PluginState.ACTIVE);
+    if (mode !== 'inline') {
+      expect(workerManager.createWorker).toHaveBeenCalledTimes(2);
+      const lastCall = workerManager.createWorker.mock.calls[1];
+      expect(lastCall[7]).toEqual({ isolateKind: mode === 'process' ? 'process' : 'thread' });
+    }
+    await host.deactivatePlugin(pluginId);
+  });
 });

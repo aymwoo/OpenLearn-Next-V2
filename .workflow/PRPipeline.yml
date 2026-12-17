@@ -41,10 +41,12 @@ stages:
           - bash audit-tools/run.sh
       - step: build@nodejs
         name: doc_version
-        displayName: 文档版本与槽位契约一致性
+        displayName: 文档版本 / 槽位契约 / 启动 DDL 一致性
         nodeVersion: 24.22.1
         commands:
           - node scripts/check-doc-version.mjs
           - corepack enable && corepack prepare pnpm@10.33.4 --activate
           - pnpm install --frozen-lockfile --ignore-scripts
           - node scripts/generate-slot-contracts.mjs --check
+          - node scripts/gen-slot-inventory.mjs --check
+          - node scripts/check-startup-ddl.mjs

@@ -7,7 +7,7 @@ import crypto from 'crypto';
 import { writeFileSync } from 'fs';
 import bcrypt from 'bcryptjs';
 import { loadMigrationsFromDirectory, runMigrations, getDefaultMigrationsDir } from './migrator.js';
-import { assertSchemaMatchesGolden } from './schema-golden.js';
+import { assertSchemaMatchesGolden, warnSchemaExtraTables } from './schema-golden.js';
 import { applyStartupDataMigrations } from './class-passcode-crypto.js';
 import { purgeExpiredEvents } from './event-retention.js';
 import { purgeAllExpiredData } from './retention-policy.js';
@@ -290,6 +290,8 @@ export function initializeDatabase(instance: Database.Database): void {
     } else {
       assertSchemaMatchesGolden(instance, migrationsDir);
     }
+    // P5-6：多余表只告警、不阻断（插件私有表与 _ 前缀已在实现里排除）。
+    warnSchemaExtraTables(instance, migrationsDir);
     applyStartupDataMigrations(instance);
     // 结构迁移完成、对外提供解密之前：把历史明文 API Key 密封。
     // 逐行提交，崩溃后下次启动会补上剩余明文。

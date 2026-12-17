@@ -1,5 +1,7 @@
 # 内置范例插件拆解指南 (Existing Built-in Plugins Guide)
 
+<!-- doc-version: sdk=3.8.0 platform=0.8.1 -->
+
 OpenLearn V2 在 `packages/plugins/` 目录中内置了 7 个带 `manifest` 的生产级插件。它们遵循标准的 API 契约与三件套（Action -> Command -> Event）模式，是开发者理解平台命令边界的最佳参考实现。
 
 | 插件                                   | 文件                                     | 定位                                                          |

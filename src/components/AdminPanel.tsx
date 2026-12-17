@@ -171,6 +171,9 @@ export function AdminPanel({
 
   // 管理后台模块注册表：内置模块 + 插件 nav.item（group: 'admin'）贡献
   const adminExtensions = usePluginHostStore((s) => s.extensionPoints).get('nav.item' as any) || [];
+  // P4-1：`global.setting` 此前只有 manifest 声明、没有宿主消费点；站点设置页
+  // 是该槽位的自然落点。无插件贡献时不渲染空卡片，保持页面与改造前一致。
+  const globalSettingExtensions = usePluginHostStore((s) => s.extensionPoints).get('global.setting') || [];
   const adminContributions = useMemo<NavItemContribution[]>(
     () =>
       adminExtensions.map((ext) => {
@@ -1874,6 +1877,25 @@ export function AdminPanel({
                   </div>
                 </form>
               </div>
+
+              {globalSettingExtensions.length > 0 && (
+                <div className="bg-white border border-gray-200 rounded-xl shadow-3xs overflow-hidden max-w-3xl mt-4">
+                  <div className="p-4 sm:p-5 border-b border-gray-100 bg-gray-50/60">
+                    <h3 className="font-bold text-gray-800 flex items-center gap-2 text-sm sm:text-base">
+                      <Settings size={18} className="text-indigo-600" />
+                      {lang === 'zh' ? '插件设置扩展' : 'Plugin Settings Extensions'}
+                    </h3>
+                    <p className="text-xs text-gray-400 mt-0.5">
+                      {lang === 'zh'
+                        ? '由已启用插件贡献的全局设置项。'
+                        : 'Global settings contributed by enabled plugins.'}
+                    </p>
+                  </div>
+                  <div className="p-5">
+                    <ExtensionPointRenderer slot="global.setting" slotProps={{ lang }} />
+                  </div>
+                </div>
+              )}
 
               {/* 运行时策略：遥测 / 访问日志 / 未签名插件（仅管理员） */}
               {isAdmin && <AdminRuntimePoliciesPanel lang={lang} />}

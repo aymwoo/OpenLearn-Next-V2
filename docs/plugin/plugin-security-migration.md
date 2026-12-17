@@ -1,5 +1,7 @@
 # 插件安全边界迁移（PL-01 至 PL-08）
 
+<!-- doc-version: sdk=3.8.0 platform=0.8.1 -->
+
 这次改的是第三方插件和宿主之间的信任边界。内置插件仍由内核 `registerPreloadedPlugin` 预加载，在宿主进程里激活，不经过 ZIP 安装路径。Vitest 在未设置 `OPENLEARN_ENFORCE_PLUGIN_ISOLATION=1` 时仍把夹具视为可进程内执行，第三方兼容测试因此继续走 inline。
 
 ## 身份

@@ -93,6 +93,15 @@ jobs:
       - name: Authorization inventory check
         run: node scripts/gen-authz-inventory.mjs --check
 
+      # P4-1/P4-2：扩展槽位清单必须与 ExtensionSlot 联合类型一致；新增/删除槽位
+      # 后需运行 `node scripts/gen-slot-inventory.mjs` 重新生成清单。
+      - name: Extension slot inventory check
+        run: node scripts/gen-slot-inventory.mjs --check
+
+      # P5-1：启动路径不得再改 schema（建表/加列一律走 migrations/）。
+      - name: Startup DDL check
+        run: node scripts/check-startup-ddl.mjs
+
       - name: Run tests
         run: pnpm test
 

@@ -38,6 +38,7 @@ architecture/student-ui-policy
 architecture/database-and-migrations
 architecture/adr-001-tenant-and-db-abstraction
 architecture/adr-002-admin-ai-tool-bypass
+architecture/adr-003-extension-slot-freeze
 architecture/capability-table-externalization-proposal
 frontend/appdata-split-plan
 frontend/whiteboard-split-plan
@@ -83,6 +84,7 @@ plugin/plugin-security-migration
 sdk/plugin-sdk
 sdk/plugin-test-kit
 sdk/scaffold-cli
+sdk/compatibility-matrix
 ```
 
 ```{toctree}
@@ -135,6 +137,8 @@ deployment/production-guide
 deployment/docker-nginx
 deployment/multi-school
 ops/sqlite-capacity
+ops/schema-drift
+ops/legacy-tables
 ops/refactor-baseline
 ops/gitee-github-main-sync
 ops/gitee-mirror-sync-verification
@@ -316,6 +320,7 @@ reference/plugin-update-distribution
 
 reference/route-inventory
 reference/authorization-matrix
+reference/extension-slot-inventory
 ```
 
 ```{toctree}

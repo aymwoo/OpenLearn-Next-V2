@@ -1,5 +1,7 @@
 # OpenLearnV2 插件开发完全指南
 
+<!-- doc-version: sdk=3.8.0 platform=0.8.1 -->
+
 > 📅 **最后更新**：2026-12-04（§2.8 改为以 `openlearn-next-skill` 合集为官方入口：部署 + 插件开发 + 贡献三合一）
 >
 > 本文档描述 Worker Thread / 子进程隔离模式与 Inline 模式的 API 差异。第三方 ZIP 插件会被强制落到 `process` 模式，请务必阅读 [§8.1.1 Inline 与隔离模式 API 差异](#inline-mode-api)。

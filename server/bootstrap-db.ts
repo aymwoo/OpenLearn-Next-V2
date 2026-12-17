@@ -1,11 +1,15 @@
 // server/bootstrap-db.ts
 //
-// Startup DB migrations, default-plugin upgrade, and SEC-AUTH-03 session
-// cleanup. Extracted VERBATIM from server.ts (the boot block inside
-// startServer(), between ServerBootstrapAdapter.bootstrap and
-// kernelContainer.ready). Behavior is unchanged: every kernelContainer.db
-// reference became the injected `db` parameter, all try/catch blocks, log
-// calls, and the totalDeleted counting logic are preserved.
+// 启动期数据维护。**这里不允许出现任何 DDL**（CREATE TABLE / ALTER TABLE 等）：
+// P5 起 schema 变更只有 `migrations/` 一个入口，历史遗留的启动建表/加列已收进
+// `migrations/099_legacy_startup_schema_alignment.sql`，并由
+// `scripts/check-startup-ddl.mjs` 在 CI 里守住（新增 DDL 直接失败）。
+//
+// 剩余的职责全部是**数据**维护，且都是幂等 DML：
+//   1. 旧默认插件的升级删除（P5-4 起搬进 `migrations/100_legacy_default_plugin_upgrade.sql`，
+//      这里只保留注释说明去向）；
+//   2. SEC-AUTH-03 过期/闲置会话清理；
+//   3. 课件入口自愈（system_resources → courseware）。
 //
 // Characterization test: server/__tests__/bootstrap-db.test.ts
 
@@ -18,112 +22,6 @@ export interface MigrationDb {
 }
 
 export async function runStartupMigrations(db: MigrationDb): Promise<void> {
-  try {
-    const existingQuiz = db
-      .prepare('SELECT id, manifest, source_code FROM plugins WHERE name = ?')
-      .get('Quiz Component Plugin') as any;
-    if (
-      existingQuiz &&
-      (!existingQuiz.manifest ||
-        !existingQuiz.manifest.includes('classroomTools') ||
-        !existingQuiz.source_code.includes('actorId:'))
-    ) {
-      console.log('Upgrading old Quiz Component Plugin to add classroomTools and fix Actor...');
-      db.prepare('DELETE FROM plugins WHERE id = ?').run(existingQuiz.id);
-    }
-    const existingRollCall = db
-      .prepare('SELECT id, manifest FROM plugins WHERE name = ?')
-      .get('Random Student Picker (随机点名小工具)') as any;
-    if (existingRollCall && (!existingRollCall.manifest || !existingRollCall.manifest.includes('classroomTools'))) {
-      console.log('Upgrading old Random Student Picker Plugin to add classroomTools...');
-      db.prepare('DELETE FROM plugins WHERE id = ?').run(existingRollCall.id);
-    }
-  } catch (e) {
-    console.error('Error upgrading old default plugins:', e);
-  }
-
-  try {
-    db.exec(`
-      CREATE TABLE IF NOT EXISTS student_rollcalls (
-        id TEXT PRIMARY KEY,
-        student_id TEXT NOT NULL,
-        class_id TEXT,
-        lesson_id TEXT,
-        picked_time INTEGER NOT NULL,
-        rating TEXT,
-        score INTEGER DEFAULT 0,
-        reward_coins INTEGER DEFAULT 0,
-        difficulty TEXT
-      );
-    `);
-    const safeAddColumn = (sql: string) => {
-      try {
-        db.exec(sql);
-      } catch (err: any) {
-        // SQLite throws duplicate column error if column already exists
-        if (!err?.message?.includes('duplicate column')) {
-          // ignore expected column-exists error
-        }
-      }
-    };
-    safeAddColumn('ALTER TABLE student_rollcalls ADD COLUMN rating TEXT;');
-    safeAddColumn('ALTER TABLE student_rollcalls ADD COLUMN score INTEGER DEFAULT 0;');
-    safeAddColumn('ALTER TABLE student_rollcalls ADD COLUMN reward_coins INTEGER DEFAULT 0;');
-    safeAddColumn('ALTER TABLE student_rollcalls ADD COLUMN difficulty TEXT;');
-    console.log('student_rollcalls table successfully ensured.');
-
-    // 确保 classroom_exit_tickets 表结构具备自适应梯级字段
-    safeAddColumn('ALTER TABLE classroom_exit_tickets ADD COLUMN core_answer TEXT;');
-    safeAddColumn('ALTER TABLE classroom_exit_tickets ADD COLUMN is_correct INTEGER DEFAULT 0;');
-    safeAddColumn('ALTER TABLE classroom_exit_tickets ADD COLUMN tier_level TEXT DEFAULT "passed";');
-    safeAddColumn('ALTER TABLE classroom_exit_tickets ADD COLUMN challenge_answer TEXT;');
-
-    // 确保 classroom_pacing_signals 表具备教学环节字段
-    safeAddColumn('ALTER TABLE classroom_pacing_signals ADD COLUMN segment_id TEXT;');
-  } catch (e) {
-    console.error('Error ensuring student_rollcalls or classroom_exit_tickets table:', e);
-  }
-
-  // 站点信息设置表（站点名称、口号、Logo）
-  try {
-    db.exec(`
-      CREATE TABLE IF NOT EXISTS site_settings (
-        id TEXT PRIMARY KEY,
-        site_name TEXT,
-        slogan TEXT,
-        logo_url TEXT
-      );
-    `);
-    console.log('site_settings table successfully ensured.');
-  } catch (e) {
-    console.error('Error creating site_settings table:', e);
-  }
-
-  // 内核助手对话记忆表（按 用户+课程 维度持久化对话历史）
-  try {
-    db.exec(`
-      CREATE TABLE IF NOT EXISTS agent_conversations (
-        id TEXT PRIMARY KEY,
-        conv_key TEXT NOT NULL,
-        role TEXT NOT NULL,
-        content TEXT NOT NULL,
-        created_at INTEGER NOT NULL
-      );
-    `);
-    db.exec(`CREATE INDEX IF NOT EXISTS idx_agent_conv_key ON agent_conversations(conv_key, created_at);`);
-    console.log('agent_conversations table successfully ensured.');
-  } catch (e) {
-    console.error('Error creating agent_conversations table:', e);
-  }
-
-  // SEC-AUTH-03: client_sessions 添加 expires_at 列
-  try {
-    db.exec(`ALTER TABLE client_sessions ADD COLUMN expires_at INTEGER`);
-    console.log('client_sessions.expires_at column ensured.');
-  } catch {
-    /* 列已存在 */
-  }
-
   // SEC-AUTH-03: 启动时清理过期 session
   try {
     const now = Date.now();

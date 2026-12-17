@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import Database from 'better-sqlite3';
 import path from 'node:path';
 import fs from 'node:fs';
@@ -10,6 +10,8 @@ import {
   verifySchemaAgainstGolden,
   loadSchemaGolden,
   assertSchemaMatchesGolden,
+  findExtraTables,
+  warnSchemaExtraTables,
   SCHEMA_GOLDEN_FILENAME,
 } from '../../packages/core/db/schema-golden.js';
 
@@ -82,6 +84,25 @@ describe('Schema Golden（启动期结构终检）', () => {
     db.exec('ALTER TABLE lessons ADD COLUMN expand_contract_tmp TEXT;');
     expect(verifySchemaAgainstGolden(db, loadSchemaGolden(MIGRATIONS_DIR))).toEqual([]);
     expect(() => assertSchemaMatchesGolden(db, MIGRATIONS_DIR)).not.toThrow();
+  });
+
+  it('多余表可见但不阻断启动（排除 plugin_* 与 _ 前缀）', () => {
+    db.exec('CREATE TABLE legacy_orphan_table (id TEXT PRIMARY KEY, note TEXT);');
+    db.exec('CREATE TABLE plugin_private_table (id TEXT PRIMARY KEY);');
+
+    const extras = findExtraTables(db, loadSchemaGolden(MIGRATIONS_DIR));
+    expect(extras.map((item) => item.table)).toContain('legacy_orphan_table');
+    expect(extras.map((item) => item.table)).not.toContain('plugin_private_table');
+    expect(extras.find((item) => item.table === 'legacy_orphan_table')?.columns).toEqual(['id', 'note']);
+
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      expect(() => assertSchemaMatchesGolden(db, MIGRATIONS_DIR)).not.toThrow();
+      expect(warnSchemaExtraTables(db, MIGRATIONS_DIR).map((item) => item.table)).toEqual(['legacy_orphan_table']);
+      expect(warnSpy.mock.calls.some((call) => String(call[0]).includes('legacy_orphan_table'))).toBe(true);
+    } finally {
+      warnSpy.mockRestore();
+    }
   });
 
   it('金样文件缺失时报 packaging 级 FATAL（不静默跳过终检）', () => {

@@ -2,9 +2,12 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { runStartupMigrations } from '../bootstrap-db.js';
 
 /**
- * Characterization test for the startup DB migrations extracted from server.ts.
- * Pins the exact queries/execs the boot path issues today so a future refactor
- * cannot silently change schema-upgrade or session-cleanup behavior.
+ * Characterization test for the startup DB maintenance extracted from server.ts.
+ *
+ * P5-3 起启动路径**只允许 DML**：建表/加列已全部收进 `migrations/099`，
+ * 旧默认插件的升级删除已收进 `migrations/100`。因此这里除了钉住剩余的
+ * 会话清理与课件自愈行为，还显式断言「启动路径没有任何 DDL」—— 结构性
+ * 回归不应只靠 `scripts/check-startup-ddl.mjs` 的静态扫描兜底。
  *
  * The mock `prepare` returns a fresh statement per call; we record every
  * statement (with its SQL) so assertions can find `run` calls for a given SQL
@@ -26,66 +29,33 @@ describe('runStartupMigrations', () => {
 
   function buildMocks() {
     const executed: string[] = [];
-    const prepared: { sql: string; get: any; run: any }[] = [];
-    const seededGet = new Map<string, unknown>();
+    const prepared: { sql: string; get: ReturnType<typeof vi.fn>; run: ReturnType<typeof vi.fn> }[] = [];
     const seededChanges = new Map<string, number>();
     const throwOnExec = new Set<string>();
 
     const db = {
       exec: (sql: string) => {
-        if (throwOnExec.has(sql)) throw new Error('simulated: column already exists');
+        if (throwOnExec.has(sql)) throw new Error('simulated: table missing');
         executed.push(sql);
       },
       prepare: (sql: string) => {
-        const get = vi.fn((...args: unknown[]) => seededGet.get(sql));
-        const run = vi.fn((...args: unknown[]) => ({ changes: seededChanges.get(sql) ?? 0 }));
+        const get = vi.fn(() => undefined);
+        const run = vi.fn(() => ({ changes: seededChanges.get(sql) ?? 0 }));
         prepared.push({ sql, get, run });
         return { get, run };
       },
-    } as any;
+    };
 
     const runCallsFor = (sql: string) => prepared.filter((p) => p.sql === sql).flatMap((p) => p.run.mock.calls);
 
-    return { db, executed, prepared, seededGet, seededChanges, throwOnExec, runCallsFor };
+    return { db, executed, prepared, seededChanges, throwOnExec, runCallsFor };
   }
 
-  it('deletes an outdated Quiz Component Plugin', async () => {
-    const m = buildMocks();
-    m.seededGet.set('SELECT id, manifest, source_code FROM plugins WHERE name = ?', {
-      id: 'q1',
-      manifest: '{}',
-      source_code: 'x',
-    });
-    await runStartupMigrations(m.db);
-    expect(m.runCallsFor('DELETE FROM plugins WHERE id = ?')).toEqual([['q1']]);
-  });
-
-  it('does NOT delete an up-to-date Quiz Component Plugin', async () => {
-    const m = buildMocks();
-    m.seededGet.set('SELECT id, manifest, source_code FROM plugins WHERE name = ?', {
-      id: 'q1',
-      manifest: '{"classroomTools":1}',
-      source_code: 'actorId:1',
-    });
-    await runStartupMigrations(m.db);
-    expect(m.runCallsFor('DELETE FROM plugins WHERE id = ?')).toEqual([]);
-  });
-
-  it('deletes an outdated Random Student Picker plugin', async () => {
-    const m = buildMocks();
-    m.seededGet.set('SELECT id, manifest FROM plugins WHERE name = ?', { id: 'r1', manifest: '{}' });
-    await runStartupMigrations(m.db);
-    expect(m.runCallsFor('DELETE FROM plugins WHERE id = ?')).toEqual([['r1']]);
-  });
-
-  it('ensures rollcall/site_settings/agent_conversations tables, index, and expires_at column', async () => {
+  it('启动路径不再执行任何 DDL（建表/加列全部由 migrations 承担）', async () => {
     const m = buildMocks();
     await runStartupMigrations(m.db);
-    expect(m.executed.some((s) => s.includes('CREATE TABLE IF NOT EXISTS student_rollcalls'))).toBe(true);
-    expect(m.executed.some((s) => s.includes('CREATE TABLE IF NOT EXISTS site_settings'))).toBe(true);
-    expect(m.executed.some((s) => s.includes('CREATE TABLE IF NOT EXISTS agent_conversations'))).toBe(true);
-    expect(m.executed.some((s) => s.includes('idx_agent_conv_key'))).toBe(true);
-    expect(m.executed.some((s) => s.includes('ADD COLUMN expires_at'))).toBe(true);
+    const ddl = m.executed.filter((sql) => /\b(CREATE|ALTER|DROP)\s+(TABLE|INDEX|TRIGGER)\b/i.test(sql));
+    expect(ddl).toEqual([]);
   });
 
   it('counts cleaned-up sessions and logs the total', async () => {
@@ -106,10 +76,25 @@ describe('runStartupMigrations', () => {
     expect(logged).toBe(true);
   });
 
-  it('swallows a failing ALTER (column already exists) and still resolves', async () => {
+  it('自愈课件入口：同步 system_resources 并纠正误写的 index.html', async () => {
     const m = buildMocks();
-    m.throwOnExec.add('ALTER TABLE client_sessions ADD COLUMN expires_at INTEGER');
-    await expect(runStartupMigrations(m.db)).resolves.toBeUndefined();
+    await runStartupMigrations(m.db);
+    expect(m.executed.some((sql) => sql.includes('INSERT OR IGNORE INTO courseware'))).toBe(true);
+    expect(m.executed.some((sql) => sql.includes('UPDATE courseware'))).toBe(true);
+  });
+
+  it('会话清理失败只告警，不阻断启动', async () => {
+    const m = buildMocks();
+    m.seededChanges.set('DELETE FROM client_sessions WHERE expires_at IS NOT NULL AND expires_at < ?', 0);
+    const db = {
+      ...m.db,
+      prepare: (sql: string) => {
+        if (sql.includes('DELETE FROM client_sessions')) throw new Error('simulated: no such table');
+        return m.db.prepare(sql);
+      },
+    };
+    await expect(runStartupMigrations(db)).resolves.toBeUndefined();
+    expect(warnSpy).toHaveBeenCalled();
   });
 
   it('resolves without throwing on a clean run', async () => {

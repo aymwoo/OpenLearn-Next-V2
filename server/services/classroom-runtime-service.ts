@@ -16,6 +16,11 @@ import type {
   QuickActivityDescriptor,
   StageGuardResult,
 } from '../../packages/core/di/interfaces.js';
+import {
+  SqliteClassroomSessionRepository,
+  type ClassroomSessionRepository,
+  type ClassroomSessionRow,
+} from '../repositories/classroom-session-repository.js';
 
 /** 已归档会话阶段：getOrCreateSession/动态流等按「活动会话」查询时排除此阶段 */
 export const ARCHIVED_REPORT_STAGE = 'ARCHIVED_REPORT';
@@ -118,6 +123,8 @@ async function runClassroomGuard(
 
 export class ClassroomRuntimeService implements IClassroomLifecycleService, IClassroomActivityCatalog {
   private db: Database.Database;
+  /** P5-5：`classroom_sessions` 的唯一 SQL 入口；单测可注入内存实现。 */
+  private readonly sessions: ClassroomSessionRepository;
   private io?: Server;
   private stageGuards = new Map<string, ClassroomStageGuard>();
   private activityProviders = new Map<string, QuickActivityDescriptor>();
@@ -148,9 +155,15 @@ export class ClassroomRuntimeService implements IClassroomLifecycleService, ICla
       eventBus?: ClassroomServiceEventBus;
       /** 会话归档/删除后，若课节已无活动会话则清理运行态（内存 Map/演示/学生锁定）。 */
       closeSessionRuntime?: (lessonId: string) => void;
+      /**
+       * `classroom_sessions` 仓储（P5-5）。默认使用 SQLite 实现；
+       * 单测注入内存实现即可在不建库的情况下验证会话读写。
+       */
+      sessionRepository?: ClassroomSessionRepository;
     },
   ) {
     this.db = db;
+    this.sessions = options?.sessionRepository ?? new SqliteClassroomSessionRepository(db);
     this.io = io;
     this.guardPolicy = options?.guardPolicy ?? 'fail-close';
     this.eventBus = options?.eventBus;
@@ -164,37 +177,34 @@ export class ClassroomRuntimeService implements IClassroomLifecycleService, ICla
   // ── IClassroomLifecycleService Implementation ───────────────────────────
 
   public async getStage(lessonId: string): Promise<ClassroomLifecycleStage> {
-    const row = this.db
-      .prepare('SELECT stage FROM classroom_sessions WHERE lesson_id = ? ORDER BY created_at DESC LIMIT 1')
-      .get(lessonId) as { stage: ClassroomLifecycleStage } | undefined;
-
-    return row?.stage || 'PRE_CLASS_READY';
+    const stage = this.sessions.findLatestStage(lessonId);
+    return (stage as ClassroomLifecycleStage | null) || 'PRE_CLASS_READY';
   }
 
-  public async getOrCreateSession(lessonId: string, teacherId: string, classId?: string): Promise<any> {
-    let session = this.db
-      .prepare('SELECT * FROM classroom_sessions WHERE lesson_id = ? AND stage != ? ORDER BY created_at DESC LIMIT 1')
-      .get(lessonId, ARCHIVED_REPORT_STAGE) as any;
+  public async getOrCreateSession(lessonId: string, teacherId: string, classId?: string): Promise<ClassroomSessionRow> {
+    let session = this.sessions.findLatestActive(lessonId, ARCHIVED_REPORT_STAGE);
 
     if (!session) {
       const id = randomId('cs_');
       const checkinCode = Math.floor(1000 + Math.random() * 9000).toString();
       const now = Date.now();
-      this.db
-        .prepare(
-          `
-          INSERT INTO classroom_sessions (id, lesson_id, class_id, teacher_id, stage, checkin_code, created_at, academic_year)
-          VALUES (?, ?, ?, ?, 'PRE_CLASS_READY', ?, ?, ?)
-        `,
-        )
-        .run(id, lessonId, classId || null, teacherId, checkinCode, now, deriveAcademicYear(now));
+      this.sessions.create({
+        id,
+        lessonId,
+        classId: classId || null,
+        teacherId,
+        checkinCode,
+        createdAt: now,
+        academicYear: deriveAcademicYear(now),
+      });
 
-      session = this.db.prepare('SELECT * FROM classroom_sessions WHERE id = ?').get(id);
+      // 刚插入的行必然存在：这里用断言只是把「插入后回读」的契约写明。
+      session = this.sessions.findById(id)!;
     } else if (classId && session.class_id !== classId) {
       // 授课中 / 结课通票阶段班级已锁定。课前准备仍允许起始门户重选。
       assertSessionClassChangeAllowed(session, classId);
-      this.db.prepare('UPDATE classroom_sessions SET class_id = ? WHERE id = ?').run(classId, session.id);
-      session = this.db.prepare('SELECT * FROM classroom_sessions WHERE id = ?').get(session.id);
+      this.sessions.updateClassId(session.id, classId);
+      session = this.sessions.findById(session.id)!;
     }
     return session;
   }
@@ -215,9 +225,7 @@ export class ClassroomRuntimeService implements IClassroomLifecycleService, ICla
   ): Promise<{ success: boolean; stage: ClassroomLifecycleStage; reason?: string }> {
     const currentStage = await this.getStage(lessonId);
 
-    const existing = this.db
-      .prepare('SELECT class_id, stage FROM classroom_sessions WHERE lesson_id = ? ORDER BY created_at DESC LIMIT 1')
-      .get(lessonId) as { class_id?: string | null; stage?: string | null } | undefined;
+    const existing = this.sessions.findLatest(lessonId);
     if (
       existing &&
       classId &&
@@ -259,9 +267,7 @@ export class ClassroomRuntimeService implements IClassroomLifecycleService, ICla
     }
 
     const now = Date.now();
-    let session = this.db
-      .prepare('SELECT * FROM classroom_sessions WHERE lesson_id = ? ORDER BY created_at DESC LIMIT 1')
-      .get(lessonId) as any;
+    let session = this.sessions.findLatest(lessonId);
 
     if (!session) {
       session = await this.getOrCreateSession(lessonId, actorId, classId);
@@ -270,15 +276,12 @@ export class ClassroomRuntimeService implements IClassroomLifecycleService, ICla
     const startedAt = toStage === 'IN_CLASS_TEACHING' && !session.started_at ? now : session.started_at;
     const endedAt = toStage === 'ARCHIVED_REPORT' ? now : session.ended_at;
 
-    this.db
-      .prepare(
-        `
-        UPDATE classroom_sessions
-        SET stage = ?, class_id = coalesce(?, class_id), started_at = ?, ended_at = ?
-        WHERE id = ?
-      `,
-      )
-      .run(toStage, classId || null, startedAt, endedAt, session.id);
+    this.sessions.updateLifecycle(session.id, {
+      stage: toStage,
+      classId: classId || null,
+      startedAt: (startedAt as number | null | undefined) ?? null,
+      endedAt: (endedAt as number | null | undefined) ?? null,
+    });
 
     // Broadcast stage transition to the lesson and class socket rooms (union delivery)
     if (this.io) {
@@ -312,17 +315,13 @@ export class ClassroomRuntimeService implements IClassroomLifecycleService, ICla
   ): { sessionId: string; stage: typeof ARCHIVED_REPORT_STAGE; endedAt: number } {
     // actor 预留给 P2 授权/审计收口；当前归档事件载荷保持不变。
     void actor;
-    const session = this.db
-      .prepare('SELECT lesson_id, class_id, ended_at FROM classroom_sessions WHERE id = ?')
-      .get(sessionId) as { lesson_id: string; class_id: string | null; ended_at: number | null } | undefined;
+    const session = this.sessions.findById(sessionId);
     if (!session) throw sessionNotFound(sessionId);
 
     const now = Date.now();
-    const endedAt = session.ended_at || now;
+    const endedAt = (session.ended_at as number | null) || now;
 
-    this.db
-      .prepare('UPDATE classroom_sessions SET stage = ?, ended_at = ? WHERE id = ?')
-      .run(ARCHIVED_REPORT_STAGE, endedAt, sessionId);
+    this.sessions.setStageAndEndedAt(sessionId, ARCHIVED_REPORT_STAGE, endedAt);
 
     this.closeSessionRuntime?.(session.lesson_id);
 
@@ -367,9 +366,7 @@ export class ClassroomRuntimeService implements IClassroomLifecycleService, ICla
   ): { deletedId: string; deleted: Record<string, number> } {
     // actor 预留给 P2 授权/审计收口；当前广播载荷保持不变。
     void actor;
-    const session = this.db
-      .prepare('SELECT lesson_id, class_id FROM classroom_sessions WHERE id = ?')
-      .get(sessionId) as { lesson_id: string; class_id: string | null } | undefined;
+    const session = this.sessions.findById(sessionId);
     if (!session) throw sessionNotFound(sessionId);
 
     const deleted: Record<string, number> = {};
@@ -433,9 +430,7 @@ export class ClassroomRuntimeService implements IClassroomLifecycleService, ICla
         .run(sessionId).changes;
 
       // 8. 最后删除 classroom_sessions 本身
-      deleted.classroom_sessions = this.db
-        .prepare('DELETE FROM classroom_sessions WHERE id = ?')
-        .run(sessionId).changes;
+      deleted.classroom_sessions = this.sessions.deleteById(sessionId);
     });
 
     deleteTransaction();

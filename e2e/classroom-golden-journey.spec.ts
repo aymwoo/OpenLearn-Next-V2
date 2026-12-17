@@ -274,14 +274,25 @@ test.describe('师生双端一镜到底课堂全生命周期黄金旅程 E2E 测
       // Issue #91：首屏是「进行中的课堂会话」列表 —— 回到起始门户再走选班开课流程。
       await enterEntryPortal(teacherPage);
 
-      // 开课门户：等待并选择班级，点击「开始上课」
-      const classSelectBtn = teacherPage.getByRole('button', { name: new RegExp(className) }).first();
-      await expect(classSelectBtn).toBeVisible({ timeout: 15_000 });
-      await classSelectBtn.click();
+      // 开课门户：班级已改为 `quick-class-select` 下拉（旧「班级按钮」已随门户改版移除）。
+      // 按下拉 value（= classId）选择，避免同名班级 / 后缀匹配选错；课程由 URL 的
+      // `lessonId` 预选，若为空再显式补选。
+      //
+      // Stage 1 是课前准备，所以走「课前检查」（`quick-preclass` → target: 'pre-class'）。
+      // `quick-start` 在当前门户直接进授课视图（本课已有 PRE_CLASS 会话时文案变「继续准备」），
+      // 会跳过 `#pre-class-ready-view`，与黄金旅程的 Stage 1 断言不符。
+      const classSelect = teacherPage.getByTestId('quick-class-select');
+      await expect(classSelect).toBeVisible({ timeout: 15_000 });
+      await classSelect.selectOption(classId);
 
-      const startClassBtn = teacherPage.getByRole('button', { name: /开始上课/ });
-      await expect(startClassBtn).toBeEnabled({ timeout: 10_000 });
-      await startClassBtn.click();
+      const lessonSelect = teacherPage.getByTestId('quick-lesson-select');
+      if (!(await lessonSelect.inputValue())) {
+        await lessonSelect.selectOption(lessonId);
+      }
+
+      const preClassBtn = teacherPage.getByTestId('quick-preclass');
+      await expect(preClassBtn).toBeEnabled({ timeout: 10_000 });
+      await preClassBtn.click();
 
       await expect(teacherPage.locator('#pre-class-ready-view')).toBeVisible({ timeout: 20_000 });
       await expect(teacherPage.locator('#pre-class-ready-view').getByText(lessonTitle)).toBeVisible();
