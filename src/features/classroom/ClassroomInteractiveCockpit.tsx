@@ -34,6 +34,7 @@ import { isTerminalResourceStatus } from '../../utils/polling-guard';
 import { ClassroomAttributionModal } from './ClassroomAttributionModal';
 import { ClassroomLeaderboardModal } from './ClassroomLeaderboardModal';
 import { getOptionalSocket } from '../../services/socket-service';
+import { useClassroomSessionSnapshot, type ClassroomSessionSnapshot } from '../../hooks/useClassroomSessionSnapshot';
 import { useClassroomToolbarVisibility } from './classroomToolbarVisibility';
 
 /** 课堂活动运行实例在 Cockpit 的精简视图（Issue IL1C2T）。 */
@@ -146,6 +147,17 @@ export function getStageTransitionBlockReason(
   return null;
 }
 
+/**
+ * P3-3 回退开关：`?classroomPolling=legacy` 恢复改造前的 3 秒全量轮询。
+ *
+ * 默认走事件驱动快照（`useClassroomSessionSnapshot`）。保留开关是为了课堂现场
+ * 出问题时能不改代码切回旧行为。
+ */
+export function isLegacyClassroomPollingEnabled(search?: string): boolean {
+  const query = search ?? (typeof window !== 'undefined' ? window.location.search : '');
+  return new URLSearchParams(query).get('classroomPolling') === 'legacy';
+}
+
 export function ClassroomInteractiveCockpit({
   lessonId,
   lessonTitle,
@@ -221,8 +233,25 @@ export function ClassroomInteractiveCockpit({
   const [onlineCount, setOnlineCount] = useState(0);
 
   // 轮询课堂阶段与实时数据
+  // P3-3：默认改用事件驱动快照；`?classroomPolling=legacy` 保留旧 3 秒轮询。
+  const [legacyPolling] = useState(() => isLegacyClassroomPollingEnabled());
+  const snapshot: ClassroomSessionSnapshot = useClassroomSessionSnapshot(lessonId, { enabled: !legacyPolling });
+
   useEffect(() => {
-    if (!lessonId) return;
+    if (legacyPolling) return;
+    if (snapshot.stage && snapshot.stage !== currentStage) setStage(snapshot.stage);
+    if (snapshot.session?.current_segment_id) {
+      setActiveSegmentId(snapshot.session.current_segment_id);
+    }
+    setActivePoll(snapshot.activePoll);
+    setActiveBuzzer(snapshot.activeBuzzer);
+    setActiveActivityRun(snapshot.activeActivityRun);
+    setPacingSignals(snapshot.pacing);
+    setOnlineCount(snapshot.onlineCount);
+  }, [legacyPolling, snapshot, currentStage]);
+
+  useEffect(() => {
+    if (!lessonId || !legacyPolling) return;
 
     let mounted = true;
     let stopped = false;
@@ -284,7 +313,7 @@ export function ClassroomInteractiveCockpit({
       mounted = false;
       stopPolling();
     };
-  }, [lessonId]);
+  }, [lessonId, legacyPolling]);
 
   // 加载课节环节名称字典
   useEffect(() => {

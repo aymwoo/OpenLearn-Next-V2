@@ -39,6 +39,8 @@ architecture/database-and-migrations
 architecture/adr-001-tenant-and-db-abstraction
 architecture/adr-002-admin-ai-tool-bypass
 architecture/capability-table-externalization-proposal
+frontend/appdata-split-plan
+frontend/whiteboard-split-plan
 architecture/theming-system
 architecture/service-registry
 architecture/whiteboard-subsystems
@@ -133,6 +135,7 @@ deployment/production-guide
 deployment/docker-nginx
 deployment/multi-school
 ops/sqlite-capacity
+ops/refactor-baseline
 ops/gitee-github-main-sync
 ops/gitee-mirror-sync-verification
 ops/gitee-pr-merge-gates

@@ -121,7 +121,8 @@ export async function enterTeachingView(page: Page): Promise<void> {
  * 「回到门户开新课，不影响其它进行中的会话」），让门户路径的用例可稳定执行。
  */
 export async function enterEntryPortal(page: Page): Promise<void> {
-  const portalCourseDeck = page.getByText('选择授课课程');
+  // 起始门户的稳定锚点是 data-testid=classroom-home（旧文案「选择授课课程」已移除）。
+  const portalCourseDeck = page.getByTestId('classroom-home');
   if (await portalCourseDeck.isVisible().catch(() => false)) return;
 
   await clickIfVisible(page.getByRole('button', { name: /开始一节新课|Start a new lesson/ }).first(), 10_000);

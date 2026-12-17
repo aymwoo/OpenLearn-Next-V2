@@ -52,8 +52,9 @@ import {
  * 撞限流会返回 429，很容易被误读成「同步失败」，所以绝不能每用例登录一次。
  */
 const TOUR_KEY = 'edu_os_tour_completed';
-/** 课表卡片上的「进入课堂」按钮（中英文两种文案） */
-const JOIN_LESSON = 'button:has-text("进入课堂"), button:has-text("Join Class")';
+/** 课表/仪表盘卡片上的「进入课节」按钮（中英文两种文案） */
+const JOIN_LESSON =
+  'button:has-text("进入课节"), button:has-text("Open lesson"), button:has-text("进入课堂"), button:has-text("Join Class")';
 /** 全屏抽中弹窗上的答到确认按钮 */
 const ACK_PICK = 'button:has-text("我已准备好")';
 /** 全屏抽中弹窗的标题 */

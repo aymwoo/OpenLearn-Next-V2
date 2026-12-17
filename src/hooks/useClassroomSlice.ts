@@ -175,6 +175,7 @@ export function useClassroomSlice(params: ClassroomSliceParams) {
     setActiveStudentLessons,
   } = classroomLiveData;
   const liveClassSelectedClassId = useAppStore((s) => s.liveClassSelectedClassId);
+  const teacherTab = useAppStore((s) => s.teacherTab);
   const setLiveClassSelectedClassId = useAppStore((s) => s.setLiveClassSelectedClassId);
   const liveClassIsActive = useAppStore((s) => s.liveClassIsActive);
   const setLiveClassIsActive = useAppStore((s) => s.setLiveClassIsActive);
@@ -428,6 +429,8 @@ export function useClassroomSlice(params: ClassroomSliceParams) {
     selectedLesson,
     selectedAssignment,
     expandedClassId,
+    // P3-5：课堂页停拉管理域，课节/名册域降频。
+    activeTab: teacherTab,
     fetchLessons,
     fetchPlugins,
     fetchRegisteredCommands,
