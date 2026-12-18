@@ -503,6 +503,64 @@ describe('PoC: 内核命令拦截器信任调用方自报的 actor', () => {
   });
 });
 
+describe('ADR-002：管理员直通写入 approval.bypassed 审计事件', () => {
+  it('管理员高危命令放行且事件落库；插件伪造 approved 仍被拒且不产生直通记录', async () => {
+    const { Kernel } = await import('../../kernel/index.js');
+    const pluginsDir = makeTmpDir('adr002-kernel-');
+    const kernel = new Kernel({ pluginsDir });
+    await kernel.ready;
+    // 生产由 kernelContainer 单例调用 initAuditLog；直接 new Kernel 的测试要自己挂审计订阅，
+    // 否则 events 表不会有任何行，这条断言就没有意义。
+    kernel.initAuditLog();
+
+    const type = `adr002.highrisk.${Date.now()}`;
+    kernel.actionRegistry.register({
+      id: type,
+      commandType: type,
+      description: 'adr002 high risk',
+      inputSchema: { type: 'OBJECT', properties: {}, required: [] },
+      capabilityRequired: 'site:destroy',
+      isHighRisk: true,
+    });
+    kernel.commandBus.registerHandler(type, { execute: async () => 'ran' });
+
+    const adminCommand = kernel.commandBus.createCommand(type, {}, 'user:admin-1:administrator');
+    const spoofed = kernel.commandBus.createCommand(type, {}, 'plugin:ext-adr002', { approved: true });
+
+    try {
+      await expect(kernel.commandBus.execute(adminCommand)).resolves.toBe('ran');
+
+      const bypassEvent = kernel.db
+        .prepare("SELECT type, source, payload FROM events WHERE correlationId = ? AND type = 'approval.bypassed'")
+        .get(adminCommand.id) as { type: string; source: string; payload: string } | undefined;
+      expect(bypassEvent, '管理员直通必须写 approval.bypassed，而不是只打日志').toBeDefined();
+      expect(bypassEvent!.source).toBe('kernel.security');
+      expect(JSON.parse(bypassEvent!.payload)).toEqual({
+        commandId: adminCommand.id,
+        commandType: type,
+        actorId: 'user:admin-1:administrator',
+      });
+
+      // 直通分支的另一半：插件拿自己的能力 + 自报 approved 也不能走到直通。
+      kernel.capabilityGuard.grant('plugin:ext-adr002', 'site:destroy');
+      await expect(kernel.commandBus.execute(spoofed)).rejects.toThrow(/requires human approval/);
+
+      const spoofedBypass = kernel.db
+        .prepare("SELECT COUNT(*) AS n FROM events WHERE correlationId = ? AND type = 'approval.bypassed'")
+        .get(spoofed.id) as { n: number };
+      expect(spoofedBypass.n).toBe(0);
+      const pending = kernel.db.prepare('SELECT COUNT(*) AS n FROM pending_commands WHERE id = ?').get(spoofed.id) as {
+        n: number;
+      };
+      expect(pending.n, '被拒路径仍应进入人工审批待办').toBe(1);
+    } finally {
+      kernel.db.prepare('DELETE FROM events WHERE correlationId IN (?, ?)').run(adminCommand.id, spoofed.id);
+      kernel.db.prepare('DELETE FROM pending_commands WHERE id = ?').run(spoofed.id);
+      removeTmpDir(pluginsDir);
+    }
+  });
+});
+
 describe('PoC: 信任展示、公开路由与卸载前缀', () => {
   it('社区注册表条目始终被视为官方安全并显示为已认证', () => {
     const entry = normalizeCommunityEntry({

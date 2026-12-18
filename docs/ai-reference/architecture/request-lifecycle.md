@@ -108,6 +108,7 @@ const result = await Promise.race([
 ④ action.isHighRisk 且未获批准 → 写 pending_commands + publish approval.requested + 抛错
    └─ 抛 [Security] Command ... requires human approval（无 status/code → 500）
       插件 actor（plugin: 前缀）不能自带 metadata.approved 绕过（L344-346）
+      管理员（非 plugin: actor）不进队列：publish approval.bypassed 落 events 表后放行（ADR-002）
 ```
 
 管理员判定（L315-328）：`command.actorId` 为 `role:administrator` / `admin` / `usr_admin` / `admin-demo`，

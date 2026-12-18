@@ -145,7 +145,7 @@ kernel 的 interceptor 是 default-deny（`packages/core/kernel/index.ts` L372-4
 | 白板       | `whiteboard.*`              | `whiteboard.element_drawn`、`whiteboard.batch_drawn`            |
 | 学生侧     | `student.*`                 | `student.progress_updated`、`student.notification_acknowledged` |
 | 积分       | `points.*`                  | `points.awarded`                                                |
-| 系统       | `process.*` / `approval.*`  | `process.spawned`、`approval.requested`                         |
+| 系统       | `process.*` / `approval.*`  | `process.spawned`、`approval.requested`、`approval.bypassed`    |
 | 插件自定义 | `<plugin_ns>.*`             | `lab_seat.student_checked_in`                                   |
 
 **命名约束**：过去时（`created` 而非 `create`），点分命名空间。这条与命令的现在时（`create`）刻意区分。
@@ -169,6 +169,7 @@ lesson.created / lesson.timeline_updated      → 前端靠 HTTP 重新拉取
 courseware.uploaded / courseware.confirmed    → 前端靠上传响应
 process.spawned                                → 管理后台靠 /api/processes 轮询
 approval.requested                             → 管理后台靠 /api/approvals 轮询
+approval.bypassed                              → 管理员高危命令直通（ADR-002），落 events 表，/api/events 可见
 ```
 
 **推论**：前端「不刷新」不一定是 bug —— 先确认该事件是否本就设计为 HTTP 拉取。

@@ -491,9 +491,21 @@ export class Kernel {
         const pluginSuppliedApproval = typeof command.actorId === 'string' && command.actorId.startsWith('plugin:');
         if (action.isHighRisk && (command.metadata?.approved !== true || pluginSuppliedApproval)) {
           if (isAdmin && !pluginSuppliedApproval) {
-            console.log(
-              `[Security] Command ${command.type} initiated by Administrator (${command.actorId}). Bypassing human approval.`,
-            );
+            // ADR-002（Accepted）：管理员直通是已知风险，接受的前提是「直通必须可审计」。
+            // 此前只打一行 console.log，重启后无从追溯；这里落 events 表，
+            // 审计查询侧（/api/events）按类型即可筛出所有直通记录。
+            await this.eventBus.publish({
+              id: uuidv7(),
+              type: 'approval.bypassed',
+              source: 'kernel.security',
+              payload: {
+                commandId: command.id,
+                commandType: command.type,
+                actorId: command.actorId,
+              },
+              timestamp: Date.now(),
+              correlationId: command.id,
+            });
           } else {
             const stmt = this.db.prepare(
               'INSERT INTO pending_commands (id, command_type, payload, actor_id, created_at) VALUES (?, ?, ?, ?, ?)',

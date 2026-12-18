@@ -13,7 +13,7 @@
 
 1. `action.capabilityRequired && !isAdmin` 时才检查能力表 —— 管理员跳过能力检查。
 2. `action.isHighRisk && metadata.approved !== true` 时：
-   - `isAdmin === true`：打印一行 `Bypassing human approval` 日志后**直接放行**；
+   - `isAdmin === true`：发布 `approval.bypassed` 事件（落 `events` 表）后**直接放行**；
    - 其他 actor：写入 `pending_commands`、发布 `approval.requested` 并拒绝本次执行。
 
 管理员判定只接受用户形态 actor（`user:<id>:<role>` 且 role 为 administrator/admin）或历史固定 actor（`role:administrator` / `admin` / `usr_admin` / `admin-demo`）。插件 actor（`plugin:`）即使伪造 `metadata.approved` 也不能免审批。
@@ -23,7 +23,7 @@
 | 风险                 | 说明                                                                                                                                           |
 | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
 | 提示注入直达高危操作 | 管理员让 AI 读取课件的不可信内容时，注入文本可诱导模型调用 `lesson.delete`、批量改成绩、插件安装等高危命令；免审批意味着没有第二个人工确认点。 |
-| 审计强度不足         | 当前只写 `console.log`，不落 `events` 表、不产生待办记录；事后追溯只能靠日志留存策略。                                                         |
+| 审计强度不足         | 决策前只写 `console.log`，不落 `events` 表、不产生待办记录，事后追溯只能靠日志留存策略（已于 §5 补强为 `approval.bypassed` 事件）。            |
 | 角色判定面扩大       | 固定 actor 白名单（`admin` / `usr_admin` / `admin-demo`）属于历史兼容；任何能自声明这些 actor 的内部调用点都继承直通能力。                     |
 | 误操作不可逆         | 删除课堂会话、回滚插件、批量发布等命令没有软删除；免审批把「模型幻觉」直接变成数据损失。                                                       |
 
@@ -52,15 +52,16 @@
 1. **接受「管理员 AI 高危命令免审批」作为已知风险继续保留**。理由：管理端 AI 工具直通是当前运维效率的实际依赖，提示注入的暴露面限定在已持有 administrator 会话的调用路径上，收紧为审批会让管理员日常操作退化为两次确认。
 2. **不收紧，方案 B / C 暂不实施**。若后续出现可归因于直通的误操作或注入事件，再以新 ADR 重新评估（届时优先方案 C 的 allowlist 形态）。
 3. **固定 actor 白名单（`admin` / `usr_admin` / `admin-demo`）保留**。它属于历史兼容面，收敛需要先枚举内部调用点，不在本次决策范围。
-4. **接受的硬条件：直通必须落事件表**。当前 `packages/core/kernel/index.ts:492-496` 只打印 `console.log`，不写 `events`、不产生待办，事后无法量化直通次数与影响面 —— 这一项从「建议」升级为接受后的必做实施项，范围见 §5。
+4. **接受的硬条件：直通必须落事件表**。决策前该分支只打印 `console.log`，不写 `events`、不产生待办，事后无法量化直通次数与影响面 —— 该项作为接受的必做条件，已于 §5 落地。
 
-## 5. 接受后的实施范围（本次仅登记，未改代码）
+## 5. 实施记录（2026-12-18 已落地）
 
-| 位置                                                       | 需要做的事                                                                                                                               |
-| ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `packages/core/kernel/index.ts:492-496`                    | 管理员直通分支由 `console.log` 改为 `eventBus.publish({ type: 'approval.bypassed', … })`，payload 带 `commandId / commandType / actorId` |
-| 事件类型登记                                               | 确认 `events` 表写入路径与既有事件命名一致（过去式），必要时补类型声明与查询侧枚举                                                       |
-| `packages/core/kernel/__tests__/`                          | 补一条用例：管理员执行 `isHighRisk` 命令被放行，且 `approval.bypassed` 事件落库；插件 actor 伪造 approved 仍被拒                         |
-| `docs/architecture/security-permissions.md` 等审批口径文档 | 若文档描述「直通无审计」，改为「直通写 `approval.bypassed`」                                                                             |
+| 位置                                                                                      | 落地情况                                                                                                                                      |
+| ----------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `packages/core/kernel/index.ts` 管理员直通分支                                            | `console.log` 换为 `eventBus.publish({ type: 'approval.bypassed', source: 'kernel.security', payload: { commandId, commandType, actorId } })` |
+| 事件类型「登记」                                                                          | EventBus 事件类型是字符串、无白名单枚举，无需注册；`events` 表由 `initAuditLog` 的通配订阅统一落库，`approval.bypassed` 自动入库              |
+| 审计查询侧                                                                                | `GET /api/events` 与 `usePluginManagement` 均按行透传、不按类型过滤，新事件无需前端改动                                                       |
+| `packages/core/plugin-host/__tests__/plugin-audit-poc.test.ts`                            | 新增用例：管理员高危命令放行且 `approval.bypassed` 落库（含 payload）；插件伪造 `metadata.approved` 仍被拒、不产生直通记录、进待办            |
+| `docs/architecture/security-permissions.md` 等审批口径文档（实际落在 ai-reference/agent） | `request-lifecycle`、`commands-and-events`、`plugin-capability-matrix`、`command-and-event`、`capabilities` 已同步为「直通写事件」            |
 
-> 本 ADR 只更新了决策状态与实施范围，未修改任何代码。审计补强按上表单独排期。
+> 直通审计已落地；若未来收紧审批，按 §4 第 2 条另起新 ADR。

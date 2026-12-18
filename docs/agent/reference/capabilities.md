@@ -52,7 +52,7 @@ commandBus.execute(cmd)
             └─ capabilityGuard.check(actorId, cap) === false
                  → throw 403 COMMAND_CAPABILITY_DENIED
        5. isHighRisk && (metadata.approved !== true || pluginSuppliedApproval)
-            ├─ isAdmin && !pluginSuppliedApproval → console.log 绕过
+            ├─ isAdmin && !pluginSuppliedApproval → publish approval.bypassed + 放行（ADR-002）
             └─ else → INSERT pending_commands + publish approval.requested
                       + throw [Security] ... requires human approval
 ```

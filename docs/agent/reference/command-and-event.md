@@ -225,8 +225,7 @@ descriptor 缺失 ⇒ 没有任何可执行的授权意图 ⇒ 不能推定为�
    │   4. capabilityRequired && !isAdmin → CapabilityGuard.check
    │        失败 → Error, status=403, code='COMMAND_CAPABILITY_DENIED'
    │   5. isHighRisk && (metadata.approved !== true || actor 以 'plugin:' 开头)
-   │        ├─ isAdmin && !pluginSuppliedApproval → 放行并打日志
-   │        │   "Command <type> initiated by Administrator (<actor>). Bypassing human approval."
+   │        ├─ isAdmin && !pluginSuppliedApproval → 发布 approval.bypassed 事件并放行（ADR-002）
    │        └─ 否则：写入 pending_commands 表 + 发布 approval.requested 事件 + 抛
    │            "[Security] Command <type> requires human approval. It has been queued to pending actions."
    └─ 未命中 ──────────────────────────────────────────
@@ -256,7 +255,7 @@ const isAdmin =
 管理员也**不能**绕过 descriptor 缺失。`isAdmin` 只影响能力检查与高危审批两处。
 ```
 
-管理员 actor 跳过高危审批属于已知风险，已由 [ADR-002](../../architecture/adr-002-admin-ai-tool-bypass.md) 于 2026-12-18 接受；直通写入 `approval.bypassed` 事件的审计补强尚待实施（当前只有 `console.log`）。
+管理员 actor 跳过高危审批属于已知风险，已由 [ADR-002](../../architecture/adr-002-admin-ai-tool-bypass.md) 于 2026-12-18 接受；每次直通都会发布 `approval.bypassed` 事件落 `events` 表（`/api/events` 可查）。
 
 ### 4.2 HTTP 表现
 
@@ -401,6 +400,8 @@ subscribe(eventType: string, handler: EventSubscriber): () => void;   // Phase B
 1. 写入 `pending_commands(id, command_type, payload, actor_id, created_at)`
 2. 发布事件 `{ type: 'approval.requested', source: 'kernel.security', payload: { commandId, commandType }, correlationId: command.id }`
 3. 抛错终止本次派发
+
+管理员（非 `plugin:` actor）不进队列：发布 `{ type: 'approval.bypassed', source: 'kernel.security', payload: { commandId, commandType, actorId }, correlationId: command.id }` 后直接放行，`events` 表留痕可查（ADR-002）。
 
 审批入口是 `/api/approvals`（管理端）。宿主审批路由与 AI 管理员路径使用 `user:` / `agent-system-0` 等**非 `plugin:` actor**。
 

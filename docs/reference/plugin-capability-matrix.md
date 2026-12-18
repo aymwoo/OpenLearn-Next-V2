@@ -284,7 +284,7 @@ throw err;
 const pluginSuppliedApproval = command.actorId.startsWith('plugin:');
 if (action.isHighRisk && (command.metadata?.approved !== true || pluginSuppliedApproval)) {
   if (isAdmin && !pluginSuppliedApproval) {
-    // 管理员直接绕过人工审批（仅 console.log 记录）
+    // 管理员直接绕过人工审批；发布 approval.bypassed 落 events 表（ADR-002）
   } else {
     // INSERT INTO pending_commands (id, command_type, payload, actor_id, created_at)
     // eventBus.publish({ type: 'approval.requested', source: 'kernel.security', ... })
@@ -295,7 +295,7 @@ if (action.isHighRisk && (command.metadata?.approved !== true || pluginSuppliedA
 }
 ```
 
-即：非管理员、或 actor 以 `plugin:` 开头（即使 `metadata.approved === true`），高危动作都会被写入 `pending_commands` 表、发布 `approval.requested` 事件并抛出异常；只有非插件 actor 的管理员能直接绕过队列。插件 actor **不能**自己带 `metadata.approved` 跳过人工审批。
+即：非管理员、或 actor 以 `plugin:` 开头（即使 `metadata.approved === true`），高危动作都会被写入 `pending_commands` 表、发布 `approval.requested` 事件并抛出异常；只有非插件 actor 的管理员能直接绕过队列，且每次绕过都会发布 `approval.bypassed` 事件落 `events` 表（ADR-002）。插件 actor **不能**自己带 `metadata.approved` 跳过人工审批。
 
 拦截器内 `isAdmin` 的判定（`packages/core/kernel/index.ts` 内联，非委托 `CapabilityGuard`）：
 
