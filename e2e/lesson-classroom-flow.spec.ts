@@ -216,18 +216,34 @@ test.describe('课程管理与课堂工作流 E2E 测试', () => {
       await page.locator('button:has-text("互动课堂")').first().click();
       // Issue #91：首屏是「进行中的课堂会话」列表 —— 回到起始门户再开课。
       await enterEntryPortal(page);
-      await expect(page.getByText('选择授课课程')).toBeVisible();
-      await page.getByRole('button', { name: new RegExp(courseTitle) }).click();
 
-      // 班级检索框只在班级数 > 2 时渲染，而且是 input[type=search]。
-      // 班级按钮始终在列表里，按名称点选即可，不依赖检索框。
-      const classSearch = page.locator('input[aria-label="搜索班级"]');
-      if (await classSearch.isVisible()) {
-        await classSearch.fill(className);
+      // 当前开课门户是三个下拉 + 「课前检查」按钮（旧「选择授课课程」文案、班级按钮、
+      // 讲授式单选已随门户改版移除）。班级按下拉 value（= classId）选，课程由 URL 的
+      // `lessonId` 预选。
+      const classSelect = page.getByTestId('quick-class-select');
+      await expect(classSelect).toBeVisible({ timeout: 15_000 });
+      await classSelect.selectOption(classData.id);
+
+      const lessonSelect = page.getByTestId('quick-lesson-select');
+      if (!(await lessonSelect.inputValue())) {
+        await lessonSelect.selectOption(lessonId!);
       }
-      await page.getByRole('button', { name: new RegExp(className) }).click();
-      await page.getByRole('radio', { name: /讲授式/ }).click();
-      await page.getByRole('button', { name: /开始上课/ }).click();
+
+      // 教学模式不硬编码 id：从运行库真实数据（内置 + 管理员自定义，服务端合并后返回）
+      // 里取，优先匹配「讲授式 / lecture」字样，找不到就取第一个，断言与选中值一致。
+      const modesResponse = await request.get('/api/classroom/teaching-modes');
+      expect(modesResponse.ok(), `teaching-modes 接口应可用：HTTP ${modesResponse.status()}`).toBe(true);
+      const { modes } = (await modesResponse.json()) as {
+        modes: { id: string; name: string; nameEn: string | null }[];
+      };
+      expect(modes.length, '运行库应至少有一个教学模式').toBeGreaterThan(0);
+      const teachingMode = modes.find((mode) => /讲授|lecture/i.test(`${mode.name} ${mode.nameEn ?? ''}`)) ?? modes[0];
+
+      const modeSelect = page.getByTestId('quick-mode-select');
+      await expect(modeSelect).toBeVisible();
+      await modeSelect.selectOption(teachingMode.id);
+
+      await page.getByTestId('quick-preclass').click();
       await expect(page.locator('#pre-class-ready-view')).toBeVisible();
 
       await expect
@@ -246,7 +262,7 @@ test.describe('课程管理与课堂工作流 E2E 测试', () => {
         .toEqual({
           lesson_id: lessonId,
           class_id: classData.id,
-          teaching_mode_id: 'lecture',
+          teaching_mode_id: teachingMode.id,
           stage: 'PRE_CLASS_READY',
         });
     } finally {
