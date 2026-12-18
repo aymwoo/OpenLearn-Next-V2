@@ -130,6 +130,49 @@ PYTHONPATH=$HOME/.cache/pylibs bash scripts/build-docs.sh $HOME/.cache/docs-buil
 
 与门禁相关的本地环境差异（`/tmp` 为 tmpfs、内网 Sphinx 镜像、`TMPDIR`/`PYTHONPATH` 设定）仍按本文第 4 节处理。
 
+## 6. 扩展槽位变更规范（ADR-003）
+
+`src/plugin-host/types.ts` 的 `ExtensionSlot` 是与第三方插件之间最难回退的契约。冻结与变更策略见 [ADR-003](../architecture/adr-003-extension-slot-freeze.md)；以下是合入前必须满足的条款。
+
+### 6.1 冻结与配额
+
+- **patch 版本不发新槽位**；新槽位最早进入下一个 minor。
+- 每个 minor 新增固定槽位**不超过 10 个**，超出需维护者在 PR 中单独评审并记录理由。
+- `anchor:*` 不受此冻结限制，但宿主必须公布锚点 id 并写入 [anchor-slots.md](../plugin/anchor-slots.md)。
+
+### 6.2 新增槽位的最低材料（同一 PR 内）
+
+| 材料     | 要求                                                                                 |
+| -------- | ------------------------------------------------------------------------------------ |
+| 消费方   | 指明宿主哪个文件、哪个符号渲染或读取；纯声明式槽位需指明注册表/服务                  |
+| 默认行为 | 没有插件贡献时页面与新增前一致，不得留下空白区域或报错                               |
+| 兼容窗口 | 该槽位承诺保留的版本区间，默认「至少两个 minor」                                     |
+| 文档     | 更新 `docs/reference/plugin-ui-extension-slots.md` 的 props/用法，并重新生成槽位清单 |
+| 测试     | 至少一个「有贡献 / 无贡献」的渲染或消费用例                                          |
+
+### 6.3 废弃槽位
+
+1. 在 `types.ts` 成员上标 `@deprecated`，注明替代槽位与计划移除版本；**两个 minor 的窗口从该标注所在提交算起**。
+2. 窗口期内槽位继续保留在清单中，插件中心对使用该槽位的插件给出弃用提示。
+3. 移除时同步更新槽位清单、`plugin-ui-extension-slots.md`、SDK 契约与 canary；门禁测试会强制清单同步。
+
+### 6.4 快速通道（仅限紧急安全修复）
+
+可以跳过「两个 minor」窗口，但必须同时满足：
+
+- 由维护者在 PR 中显式批准；
+- 在 `docs/architecture/` 记录豁免原因与影响范围；
+- 保留兼容垫片（旧槽位继续渲染、内部转发到新槽位）直到下一个 minor。
+
+### 6.5 门禁
+
+```bash
+node scripts/gen-slot-inventory.mjs --check        # 槽位清单与 types.ts 一致
+pnpm exec vitest run server/__tests__/plugin-slot-contract.test.ts
+```
+
+清单中的「待补消费点」必须在下一个 minor 前清零，否则该槽位视为可移除候选。
+
 ---
 
-> 最后更新：2026-11-27
+> 最后更新：2026-12-18

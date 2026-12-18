@@ -4,6 +4,7 @@
 > 校验：`node scripts/gen-slot-inventory.mjs --check`（CI 与 `server/__tests__/plugin-slot-contract.test.ts` 共用本清单）。
 > 扫描口径：`src/plugin-host/types.ts` 的 `ExtensionSlot` 联合类型；`anchor:*` 是开放命名空间，不计入固定槽位。
 > 引入版本：优先取源码注释里的 `vX.Y.Z`；未标注的历史槽位记为 `0.8.1*`（本次清单化登记，历史版本未在源码标注，未做推测）。
+> 变更规则（新增 / 废弃槽位）见 `docs/architecture/adr-003-extension-slot-freeze.md` 与贡献者指南 §6。
 
 ## 汇总
 

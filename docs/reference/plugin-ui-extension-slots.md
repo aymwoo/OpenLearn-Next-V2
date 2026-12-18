@@ -16,6 +16,8 @@
 > 权威口径由 `python3 audit-tools/extract_slots.py --repo .` 生成（写入 `audit-tools/reports/slots_inventory.json`），本页清单再与之比对：`python3 audit-tools/slots_coverage.py --repo .`。两个脚本都已接入 `bash audit-tools/run.sh`，新增槽位若没写进本页，门禁会直接报错。
 >
 > 旧文档写 55 个、且把 `palette.item` 列为合法槽位名——**`palette.item` 不是合法槽位名**。备课画板组件扩展的真实槽位名是 **`editor.palette_item`**，已于 `SegmentEditorCard` 与 `LessonPalette` 中完整挂载并与 `paletteItemRegistry` 协同。
+>
+> **新增 / 废弃槽位前先读** [ADR-003 槽位冻结策略](../architecture/adr-003-extension-slot-freeze.md) 与[贡献者指南 §6](../contributing/contributing.md#6-扩展槽位变更规范adr-003)：patch 不发新槽位，minor 限量并有最低材料要求。
 
 ```typescript
 export type ExtensionSlot =

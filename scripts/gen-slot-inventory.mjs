@@ -172,8 +172,10 @@ function buildMarkdown() {
     '> 扫描口径：`src/plugin-host/types.ts` 的 `ExtensionSlot` 联合类型；`anchor:*` 是开放命名空间，不计入固定槽位。',
   );
   lines.push(
-    `> 引入版本：优先取源码注释里的 \`vX.Y.Z\`；未标注的历史槽位记为 \`${PLATFORM_VERSION}*\`（本次清单化登记，历史版本未在源码标注，未做推测）。`,
+    '> 引入版本：优先取源码注释里的 `vX.Y.Z`；未标注的历史槽位记为 \`' +
+      `${PLATFORM_VERSION}*\`（本次清单化登记，历史版本未在源码标注，未做推测）。`,
   );
+  lines.push('> 变更规则（新增 / 废弃槽位）见 `docs/architecture/adr-003-extension-slot-freeze.md` 与贡献者指南 §6。');
   lines.push('');
   lines.push('## 汇总');
   lines.push('');
