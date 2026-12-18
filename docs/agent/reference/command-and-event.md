@@ -256,6 +256,8 @@ const isAdmin =
 管理员也**不能**绕过 descriptor 缺失。`isAdmin` 只影响能力检查与高危审批两处。
 ```
 
+管理员 actor 跳过高危审批属于已知风险，已由 [ADR-002](../../architecture/adr-002-admin-ai-tool-bypass.md) 于 2026-12-18 接受；直通写入 `approval.bypassed` 事件的审计补强尚待实施（当前只有 `console.log`）。
+
 ### 4.2 HTTP 表现
 
 经 `/api/commands` 派发被拒时返回 **HTTP 403**（不是 500）：
