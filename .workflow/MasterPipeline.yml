@@ -1,13 +1,17 @@
-# main 门禁 · 文档一致性（与 PRPipeline.yml 同一检查集，含 Node 版本标记校验）。
+# main 门禁 · 文档一致性 + 静态质量门禁（与 PRPipeline.yml 同一检查集，
+# 另加依赖漏洞审计）。
 #
 # 覆盖直推 main 的提交：PR 流水线只盯 PR，历史上 !46 的 docs-only 直推
 # 未经任何检查落进主干，本流水线保证主干上的同类提交也立刻可见。
 #
 # 槽位契约检查（Issue IKZWW7 · P0-3）依赖 prettier / typescript，必须在 node
 # 步骤先装依赖；python 容器里 `audit-tools/run.sh` 的同名检查会显式跳过并告警。
+#
+# 与 GitHub ci.yml 的口径对齐范围同 PRPipeline.yml；未迁移项（单测 / 冒烟 /
+# Playwright / 外部插件兼容 / Windows / 覆盖率）的原因见该文件末尾说明。
 version: '1.0'
 name: main-docs-gate
-displayName: main门禁-文档一致性
+displayName: main门禁-文档一致性与静态质量
 
 triggers:
   push:
@@ -28,14 +32,34 @@ stages:
         commands:
           - python3 scripts/check-docs-toctree.py
           - bash audit-tools/run.sh
+  - stage: static_gate
+    displayName: 静态质量门禁
+    strategy: fast
+    trigger: auto
+    steps:
       - step: build@nodejs
-        name: doc_version
-        displayName: 文档版本 / 槽位契约 / 启动 DDL 一致性
+        name: static_gates
+        displayName: 类型 / Lint 预算 / 格式 / i18n / 清单一致性
         nodeVersion: 24.22.1
         commands:
-          - node scripts/check-doc-version.mjs
           - corepack enable && corepack prepare pnpm@10.33.4 --activate
           - pnpm install --frozen-lockfile --ignore-scripts
+          - node scripts/build-plugin-sdk.mjs
+          - node scripts/check-doc-version.mjs
+          - pnpm lint
+          - pnpm lint:encoding
+          - node scripts/check-lint-budget.mjs
+          - pnpm lint:i18n
+          - node scripts/check-format-budget.mjs
+          - node scripts/gen-route-inventory.mjs --check
+          - node scripts/gen-authz-inventory.mjs --check
           - node scripts/generate-slot-contracts.mjs --check
           - node scripts/gen-slot-inventory.mjs --check
           - node scripts/check-startup-ddl.mjs
+
+# ── 未迁移：`pnpm audit`（GitHub security-audit）──────────────────────────
+#
+# 2026-12-18 本地实测 `pnpm audit --audit-level high --registry https://registry.npmjs.org/`
+# 退出码 1：1 critical（vite 开发服务器）+ 1 high（exceljs > unzipper）。这是主干
+# 既有依赖问题，不是本次迁移引入；先接进来只会让每次推 main 都因存量漏洞变红，
+# 且与本次改动无关。建议顺序：升级 / 替换依赖 → 让该命令在本地转绿 → 再接门禁。

@@ -1,4 +1,4 @@
-# PR 门禁 · 文档一致性（最小流水线）。
+# PR 门禁 · 文档一致性 + 静态质量门禁。
 #
 # 背景：Gitee 侧没有 CI 时，docs-only 提交（无论直推 main 还是并行 PR 合并）
 # 曾连续弄红文档严格构建而无人发现（!46 / !49 / !48，见 IKYPCC / IKYPDW）。
@@ -13,12 +13,19 @@
 # doc-version 校验与槽位契约校验会被跳过（历史假绿灯）。因此单独增加
 # build@nodejs 步骤：跑 doc-version，装依赖后再跑槽位契约检查。
 #
+# 与 GitHub `.github/workflows/ci.yml` 的口径对齐（静态类门禁）：
+#   类型检查 / 源码编码 / ESLint 告警预算 / i18n 硬编码 / 格式预算 /
+#   路由清单 / 授权矩阵 / 槽位契约与清单 / 启动 DDL。
+# 未迁移的（原生模块、浏览器、外部仓库、Windows runner）见文件末尾说明。
+#
 # 槽位契约检查（Issue IKZWW7 · P0-3）依赖 prettier / typescript，必须先在
 # node 步骤装依赖 —— 否则会以 ERR_MODULE_NOT_FOUND 失败（!104 起每个 PR 都红在这里）。
-# `--ignore-scripts` 跳过 prepare 里的插件构建，本检查只需 TS AST 与 prettier。
+# `--ignore-scripts` 跳过 prepare 里的插件构建，本检查只需 TS AST 与 prettier；
+# 但 `pnpm lint`（tsc）需要 @openlearn/plugin-sdk 的 dist 与 generated.d.ts，
+# 所以随后显式跑一次 `node scripts/build-plugin-sdk.mjs`。
 version: '1.0'
 name: pr-docs-gate
-displayName: PR门禁-文档一致性
+displayName: PR门禁-文档一致性与静态质量
 
 triggers:
   pr:
@@ -39,14 +46,54 @@ stages:
         commands:
           - python3 scripts/check-docs-toctree.py
           - bash audit-tools/run.sh
+  - stage: static_gate
+    displayName: 静态质量门禁
+    strategy: fast
+    trigger: auto
+    steps:
       - step: build@nodejs
-        name: doc_version
-        displayName: 文档版本 / 槽位契约 / 启动 DDL 一致性
+        name: static_gates
+        displayName: 类型 / Lint 预算 / 格式 / i18n / 清单一致性
         nodeVersion: 24.22.1
         commands:
-          - node scripts/check-doc-version.mjs
           - corepack enable && corepack prepare pnpm@10.33.4 --activate
           - pnpm install --frozen-lockfile --ignore-scripts
+          - node scripts/build-plugin-sdk.mjs
+          - node scripts/check-doc-version.mjs
+          # 与 GitHub 的 `pnpm lint` 一致；`lint:strict` 与之等价（AGENTS §3），不重复跑。
+          - pnpm lint
+          # Issue #130：U+FFFD / 非法 UTF-8 会静默损坏中文文案，必须在门禁里拦。
+          - pnpm lint:encoding
+          # Issue #231：ESLint 告警预算棘轮，超过 config/lint-budget.json 即红。
+          - node scripts/check-lint-budget.mjs
+          # Issue #231：中文硬编码检查。
+          - pnpm lint:i18n
+          # Issue #236：全仓格式预算棘轮（基线清单见 config/format-budget.json）。
+          - node scripts/check-format-budget.mjs
+          # P0-4 / P2-1：端点清单与授权矩阵必须与路由代码一致。
+          - node scripts/gen-route-inventory.mjs --check
+          - node scripts/gen-authz-inventory.mjs --check
+          # P4-1 / P4-2：槽位 props 契约与槽位清单。
           - node scripts/generate-slot-contracts.mjs --check
           - node scripts/gen-slot-inventory.mjs --check
+          # P5-1：启动路径不得再改 schema（建表/加列一律走 migrations/）。
           - node scripts/check-startup-ddl.mjs
+
+# ── 未迁移到 Gitee Go 的门禁（与 GitHub ci.yml 的差异，均已评估）───────────
+#
+# 1. `pnpm test` / 覆盖率：`better-sqlite3` 是原生模块，`--ignore-scripts` 安装
+#    没有编译产物；托管 runner 也不保证 build-essential / python3 可用。
+#    建议：自托管 runner（预装编译工具链与 pnpm store）再迁，或只挑不依赖
+#    SQLite 的纯逻辑用例另立小门禁。
+# 2. `smoke-server`（ROUTE_SCOPE_ENFORCE 启动冒烟）：同上，需要原生模块 + 起
+#    真实服务与端口。当前 ROUTE_SCOPE 声明只能靠本地 `node scripts/smoke-server.mjs`
+#    与 GitHub smoke-server job 兜底。
+# 3. Playwright 系列（browser-workflow-e2e / e2e-full-coverage / public-beta-journey
+#    / feature-sweep）：需要浏览器与 X/无头依赖（`playwright install --with-deps`），
+#    Gitee Go 托管镜像未提供，且耗时 20–45 分钟。
+# 4. plugin-compatibility：需要 checkout 三个外部插件仓库并各自构建（npm/pnpm），
+#    依赖外网 GitHub 可达性。
+# 5. windows-platform-probe：需要 windows runner。
+# 6. `pnpm audit`（security-audit）：2026-12-18 实测该命令在主干上即退出码 1
+#    （1 critical：vite 开发服务器；1 high：exceljs > unzipper）。存量依赖问题，
+#    接入只会让每次 PR 因无关漏洞变红。待升级/替换依赖、本地转绿后再迁。
