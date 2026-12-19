@@ -60,3 +60,6 @@ overrides:
   'exceljs>uuid': '11.1.1'
   # @tailwindcss/typography 0.5.20 把 postcss-selector-parser 钉在 6.0.10，6.x 没有补丁（修复在 >=7.1.6）。
   '@tailwindcss/typography>postcss-selector-parser': '7.1.6'
+  # CVE-2026-59972 / GHSA-2756-j7rr-9464（Zip Slip：同级前缀路径校验绕过）。
+  # exceljs 4.4.0 仍声明 unzipper ^0.10.11，上游没有带修复的发布；只替换这一条边。
+  'exceljs>unzipper': '>=0.12.5'
