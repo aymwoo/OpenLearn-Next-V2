@@ -100,7 +100,7 @@
 |  78 | `classroom.post_class.widget`           | UI 渲染 | `src/features/classroom/PostClassWrapupView.tsx:360`                                                                                              | 0.8.1*   |
 |  79 | `courseware.viewer.toolbar`             | UI 渲染 | `src/features/courseware/InteractiveCoursewareViewer.tsx:135`                                                                                     | 0.8.1*   |
 |  80 | `courseware.viewer.overlay`             | UI 渲染 | `src/features/courseware/InteractiveCoursewareViewer.tsx:160`                                                                                     | 0.8.1*   |
-|  81 | `courseware.host`                       | 声明式  | `packages/core/plugin-host/contribution-registry.ts:458`<br>`server/services/courseware-host-catalog.ts:2`                                        | 0.8.1*   |
+|  81 | `courseware.host`                       | 声明式  | `packages/core/plugin-host/contribution-registry.ts:460`<br>`server/services/courseware-host-catalog.ts:2`                                        | 0.8.1*   |
 |  82 | `courseware.attempt.answer_details`     | UI 渲染 | `src/features/courseware/CoursewareAnswerDetailsPanel.tsx:197`<br>`packages/core/extension-registry/slot-contracts.generated.ts:702`              | 0.8.1*   |
 |  83 | `timetable.tab`                         | UI 渲染 | `src/components/TimetableManager.tsx:1496`<br>`src/plugin-host/extension-point-renderer.tsx:796`                                                  | 0.8.1*   |
 |  84 | `admin.tab`                             | UI 渲染 | `src/components/AdminPanel.tsx:734`<br>`src/features/navigation/admin-modules.ts:58` 等 3 处                                                      | 0.8.1*   |

@@ -29,6 +29,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Fixes
 
+- **修复 `editor.header.action` 的 `view` 被 manifest schema 静默剔除、声明式头部动作不渲染（Issue IKWCBJ）**：该槽位的 zod schema 只声明了 `id / label / icon / commandType`，而 zod 的 `z.object` 默认 strip 未声明键 —— 插件在 manifest 里写 `view: "storage/xxx.html"` 时，安装期校验能通过、入库后 `view` 已消失；条目既没有组件也没有 `commandType` 可退化成按钮，渲染器只能 `return null`，表现为「顶栏动作声明成功但界面空白，且日志无任何报错」，与 `class.tab` 在 0.8.1 修掉的是同一类问题。
+  - `manifest-schema.ts` 的 `editorHeaderActionSchema` 补 `view: z.string().min(1).optional()`（空字符串仍被拒，避免拼错路径静默关掉沙箱）；`contribution-registry.ts` 的 `EditorHeaderActionConfig` 同步声明 `view?: string`，SDK 的 `generated.d.ts` 随 `scripts/build-plugin-sdk.mjs` 重新生成。
+  - 测试：`manifest-schema.test.ts` 的「view 不被 strip」用例补 `class.tab` 与 `editor.header.action` 两行；`lesson-editor-header-action-extension.test.tsx` 新增两条渲染用例 —— 只有 `commandType` 的声明式条目渲染为行内按钮并走 `/api/plugins/execute-command`，声明 `view` 的条目渲染为 `/plugins/<id>/<view>` 的沙箱 iframe。
+
 - **修复 dev 下模块解析失败被吞成无原因 404、日志与前端报错无法定位（Issue IL1XYX）**：前端模块里出现无法解析的裸模块导入时，Vite 以 `middlewareMode: true` 挂载的 `errorMiddleware` 只把 `Failed to resolve import ...` 打到终端，然后 `next()`（不写响应、不把 error 交回 Express），请求最终落到 Express 默认 404：访问日志只有 `status:404`，`captureError` 不触发，浏览器只报父级 lazy 模块加载失败。
   - **dev 模块失败可诊断**：在 `vite.middlewares` 之后新增兜底中间件 `server/dev/module-failure.ts`，仅对 GET/HEAD 的 `/src/`、`/@fs/`、`/@id/`、`/node_modules/`、`/.vite-cache/` 请求重新执行一次 `environments.client.transformRequest` 取回真实错误；解析 / transform 失败返回 **500**，响应体写明模块路径、失败 specifier 与「依赖未安装 / import 拼写错误」提示。文件确实不存在（`ERR_LOAD_URL`）仍保持 404，不改变语义。
   - **日志与上报可关联**：失败写入 `logs/openlearn.log` 的 `dev.module_transform_failed`（带 `requestId`、`module`、`detail`），并调用 `captureError`（同时置 `res.locals.errorCaptured` 防止访问层重复上报）；访问日志对 dev 模块 4xx/5xx 增加 `reason`（`dev-module-unresolved` / `dev-module-not-found`），可按 `x-request-id` 检索。响应与日志中的仓库绝对路径统一替换为 `<repo>`。

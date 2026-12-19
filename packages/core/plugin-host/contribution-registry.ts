@@ -422,6 +422,8 @@ export interface EditorHeaderActionConfig {
   label: string;
   icon?: string;
   commandType?: string;
+  /** 可视沙箱 HTML 相对路径；声明后由前端 ExtensionPointRenderer 渲染为沙箱动作（Issue IKWCBJ）。 */
+  view?: string;
 }
 
 /** A contribution to the classroom.post_class.widget slot. */
