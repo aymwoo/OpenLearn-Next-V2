@@ -15,6 +15,11 @@
  */
 import type Database from 'better-sqlite3';
 import { kernelContainer } from '../../packages/core/kernel/index.js';
+import {
+  SqliteClassroomSessionRepository,
+  type ClassroomSessionListRow,
+  type ClassroomSessionRepository,
+} from '../repositories/classroom-session-repository.js';
 import { getPresentStudentIds } from '../presence.js';
 import { normalizeAcademicYear } from '../utils/academic-year.js';
 import { randomId } from '../utils/id.js';
@@ -164,24 +169,6 @@ export interface ClassroomActiveSessionRow {
   class_name: string | null;
 }
 
-interface RawSessionRow {
-  id: string;
-  lesson_id: string;
-  class_id: string;
-  teacher_id: string | null;
-  stage: string;
-  current_segment_id: string | null;
-  checkin_code: string | null;
-  focus_mode: number | boolean;
-  started_at: number | null;
-  ended_at: number | null;
-  created_at: number;
-  teaching_mode_id: string | null;
-  academic_year: string | null;
-  lesson_title: string | null;
-  class_name: string | null;
-}
-
 /** 分页参数归一化：`all` 视为一次取 1000 条（管理端导出场景）。 */
 export function normalizeSessionPagination(
   page?: number,
@@ -239,8 +226,19 @@ function parsePollOptions(raw: unknown): string[] {
 }
 
 export class ClassroomSessionService {
-  /** 测试可注入独立库；生产用 kernelContainer 的进程级单例。 */
-  constructor(private readonly dbOverride?: Database.Database) {}
+  /** `classroom_sessions` 的唯一 SQL 入口；测试可注入内存实现。 */
+  private readonly sessions: ClassroomSessionRepository;
+
+  /**
+   * @param dbOverride 测试可注入独立库；生产用 kernelContainer 的进程级单例。
+   * @param sessionRepository 仓储实现；默认按上面的库构造 SQLite 实现。
+   */
+  constructor(
+    private readonly dbOverride?: Database.Database,
+    sessionRepository?: ClassroomSessionRepository,
+  ) {
+    this.sessions = sessionRepository ?? new SqliteClassroomSessionRepository(this.db);
+  }
 
   private get db(): Database.Database {
     return this.dbOverride ?? kernelContainer.db;
@@ -251,101 +249,34 @@ export class ClassroomSessionService {
     const filters = options.filters ?? {};
     const { page, pageSize, offset } = normalizeSessionPagination(options.page, options.pageSize);
 
-    const conditions: string[] = [];
-    const params: (string | number)[] = [];
+    // 无效学年值不追加条件（保持旧行为：返回全部而不是 500），归一化留在服务层。
+    const normalizedYear =
+      filters.academicYear && filters.academicYear.trim() ? normalizeAcademicYear(filters.academicYear) : null;
 
-    if (filters.classId && filters.classId.trim()) {
-      conditions.push('cs.class_id = ?');
-      params.push(filters.classId.trim());
-    }
-    if (filters.lessonId && filters.lessonId.trim()) {
-      conditions.push('cs.lesson_id = ?');
-      params.push(filters.lessonId.trim());
-    }
-
-    const stage = filters.stage && filters.stage !== 'all' ? filters.stage.trim() : '';
-    if (stage) {
-      conditions.push('cs.stage = ?');
-      params.push(stage);
-    } else if (filters.status === 'active') {
-      conditions.push('cs.stage != ?');
-      params.push(ARCHIVED_REPORT_STAGE);
-    } else if (filters.status === 'archived') {
-      conditions.push('cs.stage = ?');
-      params.push(ARCHIVED_REPORT_STAGE);
-    }
-
-    if (filters.search && filters.search.trim()) {
-      const keyword = `%${filters.search.trim()}%`;
-      conditions.push('(l.title LIKE ? OR c.name LIKE ? OR cs.id LIKE ?)');
-      params.push(keyword, keyword, keyword);
-    }
-
-    if (filters.academicYear && filters.academicYear.trim()) {
-      const normalized = normalizeAcademicYear(filters.academicYear);
-      // 无效值不追加条件（保持旧行为：返回全部而不是 500）。
-      if (normalized) {
-        conditions.push('cs.academic_year = ?');
-        params.push(normalized);
-      }
-    }
-
-    const ownership = buildSessionOwnershipClause(options.actor, 'cs');
-    if (ownership.clause) {
-      conditions.push(ownership.clause);
-      params.push(...ownership.params);
-    }
-
-    const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
-
-    const totalRow = this.db
-      .prepare(
-        `SELECT COUNT(*) AS total
-           FROM classroom_sessions cs
-           LEFT JOIN lessons l ON cs.lesson_id = l.id
-           LEFT JOIN classes c ON cs.class_id = c.id
-           ${whereClause}`,
-      )
-      .get(...params) as { total: number } | undefined;
-    const total = totalRow?.total ?? 0;
-
-    const rows = this.db
-      .prepare(
-        `SELECT
-            cs.id,
-            cs.lesson_id,
-            cs.class_id,
-            cs.teacher_id,
-            cs.stage,
-            cs.current_segment_id,
-            cs.checkin_code,
-            cs.focus_mode,
-            cs.started_at,
-            cs.ended_at,
-            cs.created_at,
-            cs.teaching_mode_id,
-            cs.academic_year,
-            l.title AS lesson_title,
-            c.name AS class_name
-          FROM classroom_sessions cs
-          LEFT JOIN lessons l ON cs.lesson_id = l.id
-          LEFT JOIN classes c ON cs.class_id = c.id
-          ${whereClause}
-          ORDER BY cs.created_at DESC
-          LIMIT ? OFFSET ?`,
-      )
-      .all(...params, pageSize, offset) as RawSessionRow[];
+    const { total, rows } = this.sessions.listPage({
+      classId: filters.classId,
+      lessonId: filters.lessonId,
+      stage: filters.stage,
+      status: filters.status === 'active' || filters.status === 'archived' ? filters.status : null,
+      search: filters.search,
+      academicYear: normalizedYear,
+      archivedStage: ARCHIVED_REPORT_STAGE,
+      ownership: buildSessionOwnershipClause(options.actor, 'cs'),
+      limit: pageSize,
+      offset,
+    });
 
     const statsMap = this.loadSessionStats(rows.map((row) => row.id));
 
-    const items = rows.map((row) => {
+    const items = rows.map((row: ClassroomSessionListRow) => {
       const stats = statsMap.get(row.id) ?? { pollCount: 0, exitTicketCount: 0, feedCount: 0 };
       const mode = row.teaching_mode_id ? BUILTIN_TEACHING_MODE_MAP.get(row.teaching_mode_id) : undefined;
       return {
         id: row.id,
         lessonId: row.lesson_id,
         lessonTitle: row.lesson_title || '未命名课程',
-        classId: row.class_id,
+        // 历史上该列可为 null，DTO 仍按既有契约下发（调用方按字符串处理）。
+        classId: row.class_id as string,
         className: row.class_name || '未绑定班级',
         teacherId: row.teacher_id,
         stage: row.stage,
@@ -377,48 +308,19 @@ export class ClassroomSessionService {
    * 投影为显式列，不下发 checkin_code / settings_json（Issue #241）。
    */
   listActiveSessions(actor: ClassroomActorScope, limit = 10): ClassroomActiveSessionRow[] {
-    const conditions: string[] = ['s.stage != ?'];
-    const params: (string | number)[] = [ARCHIVED_REPORT_STAGE];
-
-    const ownership = buildSessionOwnershipClause(actor, 's');
-    if (ownership.clause) {
-      conditions.push(ownership.clause);
-      params.push(...ownership.params);
-    }
-
-    return this.db
-      .prepare(
-        `SELECT
-            s.id,
-            s.lesson_id,
-            s.class_id,
-            s.teacher_id,
-            s.stage,
-            s.current_segment_id,
-            s.focus_mode,
-            s.started_at,
-            s.ended_at,
-            s.created_at,
-            s.teaching_mode_id,
-            s.academic_year,
-            l.title AS lesson_title,
-            c.name AS class_name
-          FROM classroom_sessions s
-          LEFT JOIN lessons l ON s.lesson_id = l.id
-          LEFT JOIN classes c ON s.class_id = c.id
-          WHERE ${conditions.join(' AND ')}
-          ORDER BY s.created_at DESC
-          LIMIT ?`,
-      )
-      .all(...params, limit) as ClassroomActiveSessionRow[];
+    // 仓储固定用 `cs` 别名，归属片段必须与之一致（列表与活跃会话共用同一份口径）。
+    const rows = this.sessions.listActive({
+      archivedStage: ARCHIVED_REPORT_STAGE,
+      ownership: buildSessionOwnershipClause(actor, 'cs'),
+      limit,
+    });
+    // 历史数据 class_id 可为 null，DTO 仍按既有契约按字符串下发（运行时行为不变）。
+    return rows as unknown as ClassroomActiveSessionRow[];
   }
 
   /** 读取某课节当前活动会话整行（`stage != ARCHIVED_REPORT`，取最新一条）。 */
   getActiveSessionForLesson(lessonId: string): Record<string, unknown> | null {
-    const row = this.db
-      .prepare('SELECT * FROM classroom_sessions WHERE lesson_id = ? AND stage != ? ORDER BY created_at DESC LIMIT 1')
-      .get(lessonId, ARCHIVED_REPORT_STAGE) as Record<string, unknown> | undefined;
-    return row ?? null;
+    return this.sessions.findLatestActive(lessonId, ARCHIVED_REPORT_STAGE);
   }
 
   /**
@@ -430,51 +332,34 @@ export class ClassroomSessionService {
    */
   updateViewState(sessionId: string, patch: SessionViewStatePatch): Record<string, unknown> | null {
     if (patch.currentPage !== undefined) {
-      this.db
-        .prepare(
-          `UPDATE classroom_sessions
-              SET settings_json = json_set(coalesce(settings_json, '{}'), '$.viewState.currentPage', ?)
-            WHERE id = ?`,
-        )
-        .run(Math.floor(patch.currentPage), sessionId);
+      this.sessions.setViewStatePage(sessionId, Math.floor(patch.currentPage));
     }
 
     if (patch.activeSegmentId !== undefined) {
       const segmentId = patch.activeSegmentId === null ? null : String(patch.activeSegmentId).slice(0, 128);
-      this.db.prepare('UPDATE classroom_sessions SET current_segment_id = ? WHERE id = ?').run(segmentId, sessionId);
+      this.sessions.setCurrentSegmentId(sessionId, segmentId);
     }
 
     // 学案活动指针与环节指针同属「教学光标」，但活动不是独立列：跟 currentPage 一样
     // 走 json_set 原子写，避免读整列回写覆盖掉并发的 countdown / 白板页。
     if (patch.activeActivityId !== undefined) {
       const activityId = patch.activeActivityId === null ? null : String(patch.activeActivityId).slice(0, 128);
-      this.db
-        .prepare(
-          `UPDATE classroom_sessions
-              SET settings_json = json_set(coalesce(settings_json, '{}'), '$.viewState.activeActivityId', ?)
-            WHERE id = ?`,
-        )
-        .run(activityId, sessionId);
+      this.sessions.setViewStateActivity(sessionId, activityId);
     }
 
     // Issue IL160Z：三态开放状态与 currentPage / activeActivityId 同走 json_set 原子写，
     // 避免读整列回写覆盖并发的 countdown / 白板页。null 表示恢复默认（全部 follow）。
     if (patch.openState !== undefined) {
-      const value = parseOpenState(patch.openState ?? EMPTY_OPEN_STATE);
-      this.db
-        .prepare(
-          `UPDATE classroom_sessions
-              SET settings_json = json_set(coalesce(settings_json, '{}'), '$.viewState.openState', json(?))
-            WHERE id = ?`,
-        )
-        .run(JSON.stringify(value), sessionId);
+      this.sessions.setViewStateOpenState(
+        sessionId,
+        JSON.stringify(parseOpenState(patch.openState ?? EMPTY_OPEN_STATE)),
+      );
     }
 
-    const fresh = this.db.prepare('SELECT settings_json FROM classroom_sessions WHERE id = ?').get(sessionId) as
-      { settings_json: string | null } | undefined;
+    const fresh = this.sessions.findById(sessionId);
     if (!fresh) return null;
     try {
-      const settings = JSON.parse(fresh.settings_json || '{}') as { viewState?: Record<string, unknown> };
+      const settings = JSON.parse(String(fresh.settings_json ?? '{}')) as { viewState?: Record<string, unknown> };
       return settings.viewState ?? {};
     } catch {
       return {};
@@ -488,9 +373,7 @@ export class ClassroomSessionService {
    * 答案字段（教师与学生的可见范围不同）。服务层只负责取数，不掺授权判定。
    */
   getSessionDetail(lessonId: string): ClassroomSessionDetail {
-    const session = this.db
-      .prepare('SELECT * FROM classroom_sessions WHERE lesson_id = ? ORDER BY created_at DESC LIMIT 1')
-      .get(lessonId) as Record<string, unknown> | undefined;
+    const session = this.sessions.findLatest(lessonId);
     if (!session) return { session: null, activePoll: null, activeBuzzer: null };
 
     const sessionId = String(session.id ?? '');
@@ -531,32 +414,7 @@ export class ClassroomSessionService {
    * 其次其他非归档阶段；同一班级可能并行多个课节，取最新创建的一个。
    */
   getStudentActiveSession(studentId: string): ClassroomStudentActiveSession | null {
-    const row = this.db
-      .prepare(
-        `SELECT cs.id AS session_id, cs.lesson_id, cs.class_id, cs.stage, cs.started_at, cs.created_at,
-                l.title AS lesson_title, c.name AS class_name
-           FROM classroom_sessions cs
-           INNER JOIN class_students cst ON cst.class_id = cs.class_id
-           LEFT JOIN lessons l ON l.id = cs.lesson_id
-           LEFT JOIN classes c ON c.id = cs.class_id
-          WHERE cst.student_id = ? AND cs.stage != ?
-          ORDER BY
-            CASE WHEN cs.stage IN ('IN_CLASS_TEACHING', 'WRAP_UP_EXIT_TICKET') THEN 0 ELSE 1 END,
-            cs.created_at DESC
-          LIMIT 1`,
-      )
-      .get(studentId, ARCHIVED_REPORT_STAGE) as
-      | {
-          session_id: string;
-          lesson_id: string;
-          class_id: string;
-          stage: string;
-          started_at: number | null;
-          created_at: number;
-          lesson_title: string | null;
-          class_name: string | null;
-        }
-      | undefined;
+    const row = this.sessions.findStudentActive(studentId, ARCHIVED_REPORT_STAGE);
 
     if (!row) return null;
     return {
