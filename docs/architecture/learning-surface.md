@@ -234,6 +234,18 @@ host → iframe: { channel: 'ol-plugin-view', type: 'state.patch', payload }
 `autoScore/maxScore` 非负；不接受插件传入的学生身份，attempt 归属由宿主会话决定。
 `sandbox` 渲染器不直接调用平台 API，也不接触 attempt id。
 
+沙箱渲染器需要知道自己渲染的是什么：`SandboxSurfaceRenderer` 把 `contentRef`
+（`rendererId` / `source.kind` / `source.id` / `config`）放进沙箱上下文，
+插件通过 `bridge.getContext().context.contentRef` 读取。媒体型来源（`courseware` / `resource`）
+的上下文预算放宽到 64KB，其它来源沿用 16KB，避免播放配置被预算截断导致整个 context 被丢弃。
+插件 iframe 与课件 iframe 权限对齐：`sandbox="allow-scripts allow-forms allow-downloads"` +
+`allow="autoplay; fullscreen"`（仍无 `allow-same-origin`）。
+
+私有视频场景下，`contentRef.config.assetId` 指向 `POST /api/uploads/video` 返回的资产；
+沙箱上下文额外带 `media = { assetId, refreshCommand: 'xuean.media_token.issue' }`。
+插件用 `ctx.invokeCommand(refreshCommand, { assetId })` 换取短时播放 URL（默认 10 分钟），
+过期后再调用一次即可刷新；宿主按当前会话绑定查看者，插件拿不到也无需持有 HMAC 密钥或 Cookie。
+
 ---
 
 ## 7. 宿主行为

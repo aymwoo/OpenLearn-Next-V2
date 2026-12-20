@@ -1,8 +1,18 @@
-import { useState } from 'react';
-import { PluginSandboxIframeView } from '../../../components/PluginSandboxIframeView';
-import type { SurfaceRenderer, SurfaceRendererProps } from '../types';
+import { useMemo, useState } from 'react';
+import {
+  DEFAULT_SANDBOX_CONTEXT_BYTES,
+  MEDIA_SANDBOX_CONTEXT_BYTES,
+  PluginSandboxIframeView,
+} from '../../../components/PluginSandboxIframeView';
+import type { LearningContentRef, SurfaceRenderer, SurfaceRendererProps } from '../types';
 
 const MAX_STATE_BYTES = 64 * 1024;
+
+/**
+ * 媒体型来源：内容本身是视频 / 音频载体（课件、资源库文件）。
+ * 这类来源的上下文放宽到 64KB，避免播放配置（字幕、分段等）被 16KB 预算整体丢弃。
+ */
+const MEDIA_SOURCE_KINDS = new Set<LearningContentRef['source']['kind']>(['courseware', 'resource']);
 
 function normalizeCompletion(value: unknown): number | undefined {
   if (typeof value !== 'number' || !Number.isFinite(value)) return undefined;
@@ -36,6 +46,32 @@ export function SandboxSurfaceRenderer({
   const [error, setError] = useState<string | null>(null);
   const pluginId = renderer.sandbox?.pluginId;
   const view = renderer.sandbox?.view;
+
+  // 插件渲染器拿不到 React props：把内容引用（source.kind / source.id / config）
+  // 通过沙箱上下文下发，插件侧用 `bridge.getContext().context.contentRef` 读取。
+  const sandboxContext = useMemo(
+    () => ({
+      contentRef: {
+        rendererId: contentRef.rendererId,
+        source: { kind: contentRef.source.kind, id: contentRef.source.id ?? null },
+        config: contentRef.config ?? null,
+      },
+      // 私有视频：只下发「向谁要播放地址」，不把长期凭证塞进沙箱。
+      // 插件用 bridge.invokeCommand(refreshCommand, { assetId }) 换短时 URL；过期再调一次即可。
+      ...(contentRef.config?.assetId
+        ? {
+            media: {
+              assetId: contentRef.config.assetId,
+              refreshCommand: 'xuean.media_token.issue',
+            },
+          }
+        : {}),
+    }),
+    [contentRef],
+  );
+  const maxContextBytes = MEDIA_SOURCE_KINDS.has(contentRef.source.kind)
+    ? MEDIA_SANDBOX_CONTEXT_BYTES
+    : DEFAULT_SANDBOX_CONTEXT_BYTES;
 
   if (!pluginId || !view) {
     return (
@@ -126,6 +162,8 @@ export function SandboxSurfaceRenderer({
           surfaceId={surfaceId}
           surfaceRendererId={contentRef.rendererId}
           surfaceStateJson={attempt?.state_json ?? undefined}
+          sandboxContext={sandboxContext}
+          maxContextBytes={maxContextBytes}
           onSurfaceEvent={handleEvent}
           className="w-full h-full"
         />

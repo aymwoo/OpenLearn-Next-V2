@@ -88,6 +88,45 @@ describe('PluginSandboxIframeView component', () => {
     expect(iframe).toBeTruthy();
     expect(iframe.getAttribute('src')).toBe(`/plugins/${PLUGIN_ID}/dashboard.html`);
     expect(iframe.getAttribute('sandbox')).toBe('allow-scripts allow-forms allow-downloads');
+    // 与课件 iframe 对齐：媒体播放 / 全屏需要显式 allow 授权
+    expect(iframe.getAttribute('allow')).toBe('autoplay; fullscreen');
+  });
+
+  it('把 contentRef 放进 init 的 context 下发给插件渲染器', async () => {
+    const sandboxContext = {
+      contentRef: { rendererId: 'plugin-renderer', source: { kind: 'resource', id: 'asset-1' }, config: null },
+    };
+    render(
+      <PluginSandboxIframeView
+        pluginId={PLUGIN_ID}
+        view="surface.html"
+        label="视频表面"
+        slot="learning.surface"
+        sandboxContext={sandboxContext}
+        maxContextBytes={64 * 1024}
+      />,
+    );
+
+    const iframe = screen.getByTitle('视频表面') as HTMLIFrameElement;
+    const postMessageSpy = vi.spyOn(iframe.contentWindow!, 'postMessage');
+
+    await act(async () => {
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          data: { channel: PLUGIN_VIEW_CHANNEL, type: 'ready' },
+          source: iframe.contentWindow,
+        }),
+      );
+    });
+
+    expect(postMessageSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        channel: PLUGIN_VIEW_CHANNEL,
+        type: 'init',
+        payload: expect.objectContaining({ context: sandboxContext }),
+      }),
+      '*',
+    );
   });
 
   it('默认使用 panel 容器（铺满父级，页面级槽位）', () => {

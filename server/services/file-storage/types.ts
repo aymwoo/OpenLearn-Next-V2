@@ -90,6 +90,27 @@ export interface StoreFileInput {
   skipDedup?: boolean;
 }
 
+/**
+ * 已落盘临时文件的入库输入（大文件上传用）。
+ *
+ * 调用方必须已经完成大小上限、magic bytes 校验，并流式计算好 `sha256` 与
+ * `sizeBytes`；本方法只负责写入后端与登记资产，不把文件读入 Buffer。
+ */
+export interface StoreFileFromPathInput {
+  filePath: string;
+  sizeBytes: number;
+  sha256: string;
+  originalName: string;
+  mime: string;
+  context: FileAssetContext;
+  assetId?: string;
+  aliases?: string[];
+  backendId?: string;
+  createdAt?: string;
+  skipDedup?: boolean;
+  metadata?: Record<string, unknown>;
+}
+
 export interface StoreFileResult {
   assetId: string;
   blobId: string;

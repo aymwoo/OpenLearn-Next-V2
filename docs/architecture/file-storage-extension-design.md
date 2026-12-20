@@ -161,7 +161,12 @@
    - `Content-Security-Policy: sandbox`；
    - 基于服务端数据库 `asset.mime`（按 `file-preview-policy.ts` 安全降级策略）输出，拒绝客户端声称 MIME 欺骗：`.html` / `.htm` 降级为 `text/plain; charset=utf-8` 防止脚本解释，`.svg` 强制 `Content-Disposition: attachment`；
    - `assignment` 作用域强制 `Cache-Control: private, no-store`；公开与普通登录资产支持 `ETag` / `If-None-Match`（`304 Not Modified`）。
-3. **异常兜底**：逻辑记录存在但物理文件失踪时返回干净 `404`，不泄漏底层堆栈。
+3. **字节范围请求（媒体拖动 / 断点续传）**：
+   - 所有读取响应带 `Accept-Ranges: bytes`；
+   - 单段 `Range: bytes=start-end`（含 `bytes=start-` 与 `bytes=-suffix`）经 `openReadStream(asset, range)` 由后端按范围读取，返回 `206 Partial Content` + `Content-Range: bytes start-end/total`；
+   - 起点越界 / 空文件返回 `416 Range Not Satisfiable` + `Content-Range: bytes */total`；
+   - 多段或语法非法的 Range 按完整 `200` 返回（不支持 multipart/byteranges，但不会误报 416）。
+4. **异常兜底**：逻辑记录存在但物理文件失踪时返回干净 `404`，不泄漏底层堆栈。
 
 ### 5.2 旧 `/uploads/*` 兼容性与收口
 
@@ -180,6 +185,47 @@
 - 前端管理界面：`src/features/admin/FileStoragePanel.tsx` 挂载于管理员「站点设置」页面，支持切换布局方案、自定义模板即时校验与路径预览、切换默认后端及启用/关闭 SHA-256 去重。
 
 ---
+
+### 5.4 视频上传与私有媒资播放
+
+**上传 `POST /api/uploads/video?filename=clip.mp4`**（教师 / 管理员）：
+
+- 只接受 `.mp4` / `.webm`，服务端按扩展名强制 MIME（不信任客户端 `Content-Type`）；
+- **扩展名 + magic bytes 双校验**：MP4 校验偏移 4 起 `ftyp`，WebM 校验 EBML `1A 45 DF A3`；
+  扩展名与内容不符直接 400；
+- **流式落盘**：请求体直接写临时文件并增量计算 `sha256`，全程只有一个 chunk 驻留内存，
+  不经过 base64 / 整段 Buffer；入库走 `FileStorageService.storeFromFile()`（本地后端优先
+  `rename`，跨设备回退 `copyFile`；其他后端优先 `putStream`）；
+- 上限 `OPENLEARN_VIDEO_MAX_MB`（默认 512，钳制 1–4096），按**实际收到字节**判定，
+  不信任 `Content-Length`；超限 413，空体 / 中断不会留下半成品；
+- 资产以 `purpose='video'`、`access_scope='authenticated'` 入库，返回
+  `assetId / fileUrl / mime / sizeBytes / sha256 / deduplicated` 等基础元信息。
+
+**私有媒资 token（不依赖 Cookie）**：
+
+- `POST /api/files/:assetId/media-token`（已登录父页面）与平台命令
+  `xuean.media_token.issue`（沙箱经 `ctx.invokeCommand`，能力 `media:read`）为**当前查看者本人**
+  铸造短时 token；请求体没有 userId，无法代他人签发。
+- token 格式 `m1.<base64url(claims)>.<HMAC>`，claims 绑定 `assetId + viewerId + 可选 lessonId + exp`，
+  与课件 `?ct=` token **使用独立密钥与格式**，不改变既有课件 token 语义。
+- 有效期 `OPENLEARN_MEDIA_TOKEN_TTL_SEC`（默认 600s，钳制 60–3600s）；过期后插件再次调用命令即可刷新。
+- `GET /api/files/:assetId?mt=<token>` 验签 + 校验 assetId / 课节绑定 / 过期；若请求同时带 Cookie，
+  还要求 Cookie 身份与 token 的 viewerId 一致，否则 403。assignment / question 作用域不接受 token 旁路。
+- 通过 token 访问仍复用同一 Range 逻辑：`Accept-Ranges: bytes`、`206 + Content-Range`、越界 `416`。
+
+**插件播放路径**：`LearningSurface` 的 `contentRef.config.assetId` 指向视频资产；沙箱上下文
+`context.media = { assetId, refreshCommand: 'xuean.media_token.issue' }`。插件拿到后：
+
+```js
+const { url, expiresAt } = await ctx.invokeCommand('xuean.media_token.issue', {
+  assetId: context.media.assetId,
+  lessonId: context.contentRef?.config?.lessonId,
+});
+video.src = url; // 相对地址，同源解析；token 已签在 query 上
+// expiresAt 前主动再调一次即可无缝刷新（宿主按当前会话重新签发）
+```
+
+插件不直接调用 `/api/files/:assetId/media-token` 这类 Cookie 鉴权路由，也不接触 HMAC 密钥。
 
 ## 6. 存量重整与站点备份
 

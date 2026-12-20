@@ -11,6 +11,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Features
 
+- **私有媒资播放能力 `media:read`**：`CAPABILITIES` / `KNOWN_CAPABILITIES` 新增 `media:read`，用于门禁平台命令 `xuean.media_token.issue`。插件在 manifest 声明并经管理员批准后，可为自己（当前会话查看者）换取私有视频的短时播放 URL；token 绑定 assetId + 查看者 + 可选 lessonId，默认 10 分钟，过期重复调用即可刷新。纯新增能力值，无签名破坏。
+
+- **本人活动进度写回能力 `progress:write`（平台视频链路补齐）**：`CAPABILITIES` / `KNOWN_CAPABILITIES` 新增 `progress:write`，用于门禁平台命令 `xuean.activity_progress.report`。插件在 manifest 声明该能力后，可上报**当前登录学生本人**的学案活动进度（`activityId` / `progressPercent` 必填，`status` 仅 `not_started` / `in_progress` / `submitted`）；`studentId` 由宿主从会话派生，传他人 ID 会被 403。纯新增能力值，无签名破坏；未声明时命令按默认拒绝返回 `403 COMMAND_CAPABILITY_DENIED`。
+
 - **进度只读服务（平台 Issue IKZHVA · P2–P5）**：新增导出 `IProgressReadService`、`IProgressReadServiceToken`、`LessonProgressView`、`ActivityProgressView`、`MyProgressView`、`AttemptProgressView`；`PluginContext.services` 新增 `progressRead`（inline 模式可能为 `null`、worker / process 模式下为 `undefined`，消费前请判空）。
 
   - `listLessonProgress` / `listActivityProgress` 给教师 / 管理员逐生明细（支持 `sinceRevision` 增量），`getMyProgress` 给学生本人汇总。

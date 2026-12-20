@@ -1997,6 +1997,15 @@ export interface FileStorageBackend {
   description?: string;
   capabilities?: FileStorageBackendCapabilities;
   put(key: string, data: Buffer, meta?: { contentType?: string }): Promise<void>;
+  /**
+   * 可选：把本地临时文件写入后端（大文件上传用）。
+   * 未实现时上传路由回退到流式读入 Buffer 再 `put`。
+   */
+  putFile?(key: string, sourcePath: string, meta?: { contentType?: string }): Promise<void>;
+  /**
+   * 可选：把可读流写入后端（不要求整段驻留内存）。
+   */
+  putStream?(key: string, stream: NodeJS.ReadableStream, meta?: { contentType?: string }): Promise<void>;
   exists(key: string): Promise<boolean>;
   stat(key: string): Promise<{ sizeBytes: number } | null>;
   readStream(

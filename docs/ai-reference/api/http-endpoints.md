@@ -23,47 +23,47 @@
 
 > 端点数按 `app.<method>(...)` 注册次数统计，包含兼容跳转与 `410` 占位端点。
 
-| 文件                               | 端点数      | 主前缀                                                                                                       | 说明                                                    |
-| ---------------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------- |
-| `roster.ts`                        | **57**      | `/api/classes`、`/api/students`、`/api/auth`、`/api/users`、`/api/labs`                                      | 班级/学生/账号/机房，最大的 CRUD 面                     |
-| `lesson-activities.ts`             | **51**      | `/api/lesson-activities`、`/api/lessons/:lessonId/*`、`/api/blocks`、`/api/courses`                          | 学案活动、内容块、课程编排与讨论                        |
-| `plugins.ts`                       | **44**      | `/api/plugins`、`/api/ai-providers`、`/api/site-settings`                                                    | 插件安装/启停/市场、AI provider、站点设置               |
-| `classroom.ts`                     | **37**      | `/api/classroom/sessions`                                                                                    | 课堂会话、倒计时、视图状态、点名、抢答                  |
-| `assessments.ts`                   | **35**      | `/api/assessments`、`/api/assessment-attempts`、`/api/question-bank`                                         | 测评全流程                                              |
-| `lessons.ts`                       | **30**      | `/api/lessons`                                                                                               | 课节 CRUD、时间轴、环节                                 |
-| `courseware.ts`                    | 17          | `/api/courseware`                                                                                            | 课件上传/确认/作答                                      |
-| `os.ts`                            | 17          | `/api/commands`、`/api/agent`、`/api/activities`（兼容别名）、`/api/upload`                                  | **命令入口**、AI Agent、旧活动别名                      |
-| `grading.ts`                       | 16          | `/api/classes/:id/*`、`/api/exams`、`/api/schedules`                                                         | 考勤汇总、成绩权重、考试                                |
-| `schedules.ts`                     | 9           | `/api/schedules`、`/api/timetable`                                                                           | 课表与冲突检测                                          |
-| `classroom-peer-review.ts`         | 7           | `/api/classroom/sessions/:id/peer-review`                                                                    | 同伴互评、展示作品、弹幕                                |
-| `assignment-read.ts`               | 12          | `/api/classes/:classId/learning-surface-assignments`、`/api/lessons/:lessonId/learning-surface-lesson-evals` | LearningSurface 作业 / 随堂评测读路径与旧班级读路径 410 |
-| `classroomflowserver.ts`           | 12          | `/api/classroomflowserver/*`                                                                                 | 课堂积分、兑换、消息与提交投影                          |
-| `learning-surface-assignments.ts`  | 12          | `/api/learning-surface-assignments`                                                                          | 作业定义、AI 生成、附件、提交、互评与评分写入           |
-| `learning-surfaces.ts`             | 12          | `/api/learning-surfaces`、`/api/learning-surface-attempts`、`/api/learning-surface-renderers`                | Surface 管理、attempt 状态与渲染器目录                  |
-| `themes.ts`                        | 12          | `/api/themes`                                                                                                | 第三方主题包安装/启停/偏好隔离                          |
-| `assignment-hub.ts`                | 6           | `/api/assignments`                                                                                           | 旧写端点 410 + 附件 GC；读路由见 `assignment-read.ts`   |
-| `assignments.ts`                   | 5           | `/api/classes/:id/assignments`、`/api/assignments/:id/submissions`                                           | 旧班级作业读路径 410 + 旧写端点 410                     |
-| `admin.ts`                         | 5           | `/api/system/*`、`/api/admin/*`                                                                              | 加密状态、升级检查、批量导入                            |
-| `files.ts`                         | 5           | `/api/files/:assetId`、`/api/admin/file-storage/*`                                                           | 统一文件读取网关与存储策略                              |
-| `processes.ts`                     | 5           | `/api/approvals`、`/api/processes`                                                                           | 高危命令审批、长任务日志                                |
-| `resources.ts`                     | 5           | `/api/resources`                                                                                             | 资源库                                                  |
-| `activity-providers.ts`            | 4           | `/api/activity-providers`、`/api/activity-runs`                                                              | 活动定义目录与运行生命周期（canonical）                 |
-| `classroom-extras.ts`              | 4           | `/api/classroom/:lessonId/*`                                                                                 | 家长通知、掌握度预测                                    |
-| `classroom-preset-polls.ts`        | 4           | `/api/lessons/:lessonId/preset-polls`                                                                        | 预设投票题 CRUD                                         |
-| `classroom-teaching-modes.ts`      | 4           | `/api/classroom/teaching-modes`                                                                              | 教学模式配置 CRUD                                       |
-| `runtime-policies.ts`              | 4           | `/api/admin/runtime-policies`、`/api/feature-flags`、`/api/bridge/hook-telemetry`                            | 运行时策略、站点功能开关、桥接遥测                      |
-| `student-ui-policy.ts`             | 4           | `/api/students/:id/ui-policy`、`/api/teacher/student-ui-policies`                                            | 学生端界面策略读取与教师端管理                          |
-| `workspace.ts`                     | 4           | `/api/events`、`/api/vfs`、`/api/diagnostics`                                                                | 事件流、虚拟文件系统、诊断                              |
-| `bridge.ts`                        | 3           | `/bridge.js`、`/runtime/:uuid`                                                                               | LMS 桥与运行时注入                                      |
-| `course-packages.ts`               | 3           | `/api/course-packages`                                                                                       | 课程包导入导出                                          |
-| `demo-data.ts`                     | 3           | `/api/demo-data`                                                                                             | 演示数据 seed/cleanup                                   |
-| `extension-points.ts`              | 3           | `/api/system/*`                                                                                              | 扩展点/活动完成/旧别名用量观测（管理员）                |
-| `health.ts`                        | 3           | `/health`、`/health/ready`、`/metrics`                                                                       | 探针与指标（**无 `/api` 前缀**）                        |
-| `learning-surface-lesson-evals.ts` | 2           | `/api/learning-surface-lesson-evals`                                                                         | 课时级随堂评测读路径                                    |
-| `client-errors.ts`                 | 1           | `/api/client-errors`                                                                                         | 前端错误上报                                            |
-| `mode-packs.ts`                    | 1           | `/api/mode-packs`                                                                                            | 内置与已激活插件模式包目录                              |
-| `plugin-api-gateway.ts`            | 0（中间件） | `/api/plugins/:id/*`                                                                                         | 插件 REST 网关，`plugins.ts` 挂载                       |
-| `shared.ts`                        | 0（工具）   | —                                                                                                            | 路由公共依赖                                            |
+| 文件                               | 端点数      | 主前缀                                                                                                       | 说明                                                      |
+| ---------------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------- |
+| `roster.ts`                        | **57**      | `/api/classes`、`/api/students`、`/api/auth`、`/api/users`、`/api/labs`                                      | 班级/学生/账号/机房，最大的 CRUD 面                       |
+| `lesson-activities.ts`             | **51**      | `/api/lesson-activities`、`/api/lessons/:lessonId/*`、`/api/blocks`、`/api/courses`                          | 学案活动、内容块、课程编排与讨论                          |
+| `plugins.ts`                       | **44**      | `/api/plugins`、`/api/ai-providers`、`/api/site-settings`                                                    | 插件安装/启停/市场、AI provider、站点设置                 |
+| `classroom.ts`                     | **37**      | `/api/classroom/sessions`                                                                                    | 课堂会话、倒计时、视图状态、点名、抢答                    |
+| `assessments.ts`                   | **35**      | `/api/assessments`、`/api/assessment-attempts`、`/api/question-bank`                                         | 测评全流程                                                |
+| `lessons.ts`                       | **30**      | `/api/lessons`                                                                                               | 课节 CRUD、时间轴、环节                                   |
+| `courseware.ts`                    | 17          | `/api/courseware`                                                                                            | 课件上传/确认/作答                                        |
+| `os.ts`                            | 17          | `/api/commands`、`/api/agent`、`/api/activities`（兼容别名）、`/api/upload`                                  | **命令入口**、AI Agent、旧活动别名                        |
+| `grading.ts`                       | 16          | `/api/classes/:id/*`、`/api/exams`、`/api/schedules`                                                         | 考勤汇总、成绩权重、考试                                  |
+| `schedules.ts`                     | 9           | `/api/schedules`、`/api/timetable`                                                                           | 课表与冲突检测                                            |
+| `classroom-peer-review.ts`         | 7           | `/api/classroom/sessions/:id/peer-review`                                                                    | 同伴互评、展示作品、弹幕                                  |
+| `assignment-read.ts`               | 12          | `/api/classes/:classId/learning-surface-assignments`、`/api/lessons/:lessonId/learning-surface-lesson-evals` | LearningSurface 作业 / 随堂评测读路径与旧班级读路径 410   |
+| `classroomflowserver.ts`           | 12          | `/api/classroomflowserver/*`                                                                                 | 课堂积分、兑换、消息与提交投影                            |
+| `learning-surface-assignments.ts`  | 12          | `/api/learning-surface-assignments`                                                                          | 作业定义、AI 生成、附件、提交、互评与评分写入             |
+| `learning-surfaces.ts`             | 12          | `/api/learning-surfaces`、`/api/learning-surface-attempts`、`/api/learning-surface-renderers`                | Surface 管理、attempt 状态与渲染器目录                    |
+| `themes.ts`                        | 12          | `/api/themes`                                                                                                | 第三方主题包安装/启停/偏好隔离                            |
+| `assignment-hub.ts`                | 6           | `/api/assignments`                                                                                           | 旧写端点 410 + 附件 GC；读路由见 `assignment-read.ts`     |
+| `assignments.ts`                   | 5           | `/api/classes/:id/assignments`、`/api/assignments/:id/submissions`                                           | 旧班级作业读路径 410 + 旧写端点 410                       |
+| `admin.ts`                         | 5           | `/api/system/*`、`/api/admin/*`                                                                              | 加密状态、升级检查、批量导入                              |
+| `files.ts`                         | 7           | `/api/files/:assetId`、`/api/uploads/video`、`/api/admin/file-storage/*`                                     | 统一文件读取网关、视频流式上传、私有媒资 token 与存储策略 |
+| `processes.ts`                     | 5           | `/api/approvals`、`/api/processes`                                                                           | 高危命令审批、长任务日志                                  |
+| `resources.ts`                     | 5           | `/api/resources`                                                                                             | 资源库                                                    |
+| `activity-providers.ts`            | 4           | `/api/activity-providers`、`/api/activity-runs`                                                              | 活动定义目录与运行生命周期（canonical）                   |
+| `classroom-extras.ts`              | 4           | `/api/classroom/:lessonId/*`                                                                                 | 家长通知、掌握度预测                                      |
+| `classroom-preset-polls.ts`        | 4           | `/api/lessons/:lessonId/preset-polls`                                                                        | 预设投票题 CRUD                                           |
+| `classroom-teaching-modes.ts`      | 4           | `/api/classroom/teaching-modes`                                                                              | 教学模式配置 CRUD                                         |
+| `runtime-policies.ts`              | 4           | `/api/admin/runtime-policies`、`/api/feature-flags`、`/api/bridge/hook-telemetry`                            | 运行时策略、站点功能开关、桥接遥测                        |
+| `student-ui-policy.ts`             | 4           | `/api/students/:id/ui-policy`、`/api/teacher/student-ui-policies`                                            | 学生端界面策略读取与教师端管理                            |
+| `workspace.ts`                     | 4           | `/api/events`、`/api/vfs`、`/api/diagnostics`                                                                | 事件流、虚拟文件系统、诊断                                |
+| `bridge.ts`                        | 3           | `/bridge.js`、`/runtime/:uuid`                                                                               | LMS 桥与运行时注入                                        |
+| `course-packages.ts`               | 3           | `/api/course-packages`                                                                                       | 课程包导入导出                                            |
+| `demo-data.ts`                     | 3           | `/api/demo-data`                                                                                             | 演示数据 seed/cleanup                                     |
+| `extension-points.ts`              | 3           | `/api/system/*`                                                                                              | 扩展点/活动完成/旧别名用量观测（管理员）                  |
+| `health.ts`                        | 3           | `/health`、`/health/ready`、`/metrics`                                                                       | 探针与指标（**无 `/api` 前缀**）                          |
+| `learning-surface-lesson-evals.ts` | 2           | `/api/learning-surface-lesson-evals`                                                                         | 课时级随堂评测读路径                                      |
+| `client-errors.ts`                 | 1           | `/api/client-errors`                                                                                         | 前端错误上报                                              |
+| `mode-packs.ts`                    | 1           | `/api/mode-packs`                                                                                            | 内置与已激活插件模式包目录                                |
+| `plugin-api-gateway.ts`            | 0（中间件） | `/api/plugins/:id/*`                                                                                         | 插件 REST 网关，`plugins.ts` 挂载                         |
+| `shared.ts`                        | 0（工具）   | —                                                                                                            | 路由公共依赖                                              |
 
 ---
 

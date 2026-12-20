@@ -4,6 +4,17 @@ import { PLUGIN_VIEW_CHANNEL } from '../plugin-host/sandbox-frame';
 import { useAppStore, appStore } from '../store/appStore';
 import { useThemeStore } from '../store/themeStore';
 
+/**
+ * 沙箱上下文默认预算（16KB）：页面级槽位只传标识与摘要足够。
+ *
+ * 学案槽位 / 媒体型 LearningSurface 会把整条内容引用（含配置）交给插件，
+ * 容易超限并导致 `sanitizeSandboxContext` 整体返回 null（插件什么也拿不到）。
+ */
+export const DEFAULT_SANDBOX_CONTEXT_BYTES = 16 * 1024;
+
+/** 媒体类上下文预算（64KB）：视频 / 资源型内容引用可能携带更长的播放配置。 */
+export const MEDIA_SANDBOX_CONTEXT_BYTES = 64 * 1024;
+
 export interface PluginSandboxIframeViewProps {
   pluginId: string;
   view: string;
@@ -27,8 +38,9 @@ export interface PluginSandboxIframeViewProps {
    */
   sandboxContext?: Record<string, unknown> | null;
   /**
-   * 上下文 JSON 体积上限（字节）。默认 16KB —— 页面级槽位足够；学案这类
-   * 携带整篇活动内容的槽位需要放宽，否则整个 context 会被丢弃。
+   * 上下文 JSON 体积上限（字节）。默认 {@link DEFAULT_SANDBOX_CONTEXT_BYTES}（16KB）——
+   * 页面级槽位足够；学案 / 媒体型 Surface 这类携带整条内容引用的槽位需要放宽
+   * （媒体型用 {@link MEDIA_SANDBOX_CONTEXT_BYTES}），否则整个 context 会被丢弃。
    */
   maxContextBytes?: number;
   /**
@@ -118,11 +130,14 @@ export function sanitizeQuestionState(question: QuestionSandboxState | null | un
 }
 
 /**
- * 把槽位上下文收敛为 JSON 安全子集：剥函数、限深度/数组长度、限制 16KB。
+ * 把槽位上下文收敛为 JSON 安全子集：剥函数、限深度/数组长度、限制体积（默认 16KB）。
  *
  * 目的不是「信任插件」，而是避免把 React 回调或整张统计表塞进 postMessage。
  */
-export function sanitizeSandboxContext(raw: unknown, maxBytes: number = 16 * 1024): Record<string, unknown> | null {
+export function sanitizeSandboxContext(
+  raw: unknown,
+  maxBytes: number = DEFAULT_SANDBOX_CONTEXT_BYTES,
+): Record<string, unknown> | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const walk = (value: unknown, depth: number): unknown => {
     if (depth > 4) return undefined;
@@ -601,6 +616,7 @@ export function PluginSandboxIframeView({
           src={srcUrl}
           title={label || `${pluginId} view`}
           sandbox="allow-scripts allow-forms allow-downloads"
+          allow="autoplay; fullscreen"
           referrerPolicy="no-referrer"
           onLoad={() => {
             setIsLoaded(true);

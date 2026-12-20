@@ -26,7 +26,7 @@
 
 ## 1. 完整权限字符串全集（按模块）
 
-权限字符串的**唯一权威清单是 `packages/core/capability/catalog.ts` 的 `CAP` / `CAPABILITIES`**（Issue #368 收敛后的单点真源）：守卫、方法策略、SDK 校验与 manifest 校验全部从那里取值，`assertValidManifestCapabilities` 报错时列出的合法值就是 `CAPABILITIES`（**37** 条）。本页是它的可读镜像。
+权限字符串的**唯一权威清单是 `packages/core/capability/catalog.ts` 的 `CAP` / `CAPABILITIES`**（Issue #368 收敛后的单点真源）：守卫、方法策略、SDK 校验与 manifest 校验全部从那里取值，`assertValidManifestCapabilities` 报错时列出的合法值就是 `CAPABILITIES`（**39** 条）。本页是它的可读镜像。
 
 > ⚠️ 若你只查到其中一部分（只查 `ActionDescriptor.capabilityRequired`，或只查 `method-policy` 的常量），就会把另一部分的**真实权限**误判成「捏造串」并删掉——删掉后运行期是**静默 403 / `PluginCapabilityDeniedError`**，比误报更难排查。真实事故见 Issue #368：4 个插件的 `pointsLedger.addPoints` 因此全部失效。
 
@@ -34,22 +34,22 @@
 
 | 组         | 条数 | 闸门                                            | 写进 `capabilitiesProposed` |
 | ---------- | ---- | ----------------------------------------------- | --------------------------- |
-| 资源型     | 19   | `ActionDescriptor.capabilityRequired`           | ✅                          |
+| 资源型     | 21   | `ActionDescriptor.capabilityRequired`           | ✅                          |
 | 方法级     | 13   | `method-policy` 的服务代理 / Security Barrier 3 | ✅                          |
 | 仅可声明项 | 4    | 无闸门（声明无害，也不构成约束）                | ✅                          |
 | 平台内部   | 1    | 片段命令 gate                                   | ✅（插件片段可声明）        |
 
 实测口径（`python3 audit-tools/agent_facts.py --check` 校验契约 `docs/agent/contracts/capabilities.json`）：
 
-- **19 个**字符串用作 `ActionDescriptor.capabilityRequired`（`packages/plugins/*.ts` 口径）
+- **21 个**字符串用作 `ActionDescriptor.capabilityRequired`（`packages/plugins/*.ts` + 平台命令的 `server/routes/*.ts` 口径）
 - **13 个**方法级字符串用于 `method-policy` 的方法闸门（§1.2.1）
 - **4 个**仅可声明项（§1.2 / §1.2.3）+ **1 个**平台内部字符串 `segment:gate_eval`（§1.2.2）
 - `segment:gate_eval` **不是** `ActionDescriptor.capabilityRequired`（它只出现在 SDK 注释里）；SDK 注释建议片段命令同时声明它，见 §1.1 的口径说明
 
-### 1.1 作为 `capabilityRequired` 使用的 19 个字符串（当前实测；逐项以 `grep -rn capabilityRequired` 为准）
+### 1.1 作为 `capabilityRequired` 使用的 21 个字符串（当前实测；逐项以 `grep -rn capabilityRequired` 为准）
 
-> 口径说明：下表是 `packages/plugins/*.ts` 里**真被用作 `capabilityRequired`** 的字符串
-> （`grep -rn "capabilityRequired" packages/plugins/*.ts` 去重后 **19** 个）。
+> 口径说明：下表是源码里**真被用作 `capabilityRequired`** 的字符串
+> （`packages/plugins/*.ts` 与平台命令所在的 `server/routes/*.ts` 去重后 **21** 个）。
 > `quiz:write` **不在其中** —— 它只出现在 `CapabilityGuard` 的预置 actor（见 §1.5）与活动生态的
 > `permissions` 里，全仓没有任何 `capabilityRequired: 'quiz:write'`，声明它拿不到任何约束力。
 
@@ -74,6 +74,8 @@
 | `assignment:write`  | 1        | `packages/plugins/ai-planner.ts`                                | `ai.apply_grade`（高危）                                                                                                                                                                                                                                                                                                                                                                             |
 | `assignment:submit` | 1        | `packages/plugins/assignment-eval.ts`                           | `assignment.submit`                                                                                                                                                                                                                                                                                                                                                                                  |
 | `assignment:review` | 1        | `packages/plugins/assignment-eval.ts`                           | `assignment.peer_review`                                                                                                                                                                                                                                                                                                                                                                             |
+| `media:read`        | 1        | `server/routes/files.ts`（平台命令）                            | `xuean.media_token.issue`（为当前查看者签发私有视频短时播放 URL；`exposeToAgent: false`）                                                                                                                                                                                                                                                                                                            |
+| `progress:write`    | 1        | `server/routes/lesson-activities.ts`（平台命令）                | `xuean.activity_progress.report`（插件上报**学生本人**活动进度；`exposeToAgent: false`）                                                                                                                                                                                                                                                                                                             |
 
 > ✅ **命令归属唯一**：`assignment.create` / `assignment.submit` / `assignment.grade` 只由
 > `packages/plugins/assignment-eval.ts` 注册（分别要求 `assignment:manage` / `assignment:submit` /

@@ -8,10 +8,14 @@ type SurfaceEvent = {
   payload: Record<string, unknown>;
 };
 let captured: ((event: SurfaceEvent) => void) | undefined;
+let capturedProps: Record<string, unknown> | undefined;
 
 vi.mock('../../../components/PluginSandboxIframeView', () => ({
+  DEFAULT_SANDBOX_CONTEXT_BYTES: 16 * 1024,
+  MEDIA_SANDBOX_CONTEXT_BYTES: 64 * 1024,
   PluginSandboxIframeView: (props: { onSurfaceEvent: (event: SurfaceEvent) => void }) => {
     captured = props.onSurfaceEvent;
+    capturedProps = props as unknown as Record<string, unknown>;
     return <div data-testid="plugin-sandbox" />;
   },
 }));
@@ -44,6 +48,58 @@ function createProps(overrides: Partial<SurfaceRendererProps> = {}): SurfaceRend
 describe('SandboxSurfaceRenderer 事件转发', () => {
   beforeEach(() => {
     captured = undefined;
+    capturedProps = undefined;
+  });
+
+  it('下发 contentRef（source.kind / source.id）且活动类上下文沿用 16KB 预算', () => {
+    const props = createProps();
+    render(<SandboxSurfaceRenderer renderer={renderer} props={props} />);
+
+    const surfaceProps = capturedProps as Record<string, unknown> | undefined;
+    expect(surfaceProps?.sandboxContext).toEqual({
+      contentRef: {
+        rendererId: 'plugin-renderer',
+        source: { kind: 'activity', id: 'act-1' },
+        config: null,
+      },
+    });
+    expect(surfaceProps?.maxContextBytes).toBe(16 * 1024);
+  });
+
+  it('媒体型来源携带 assetId 时下发 media 刷新指引（不塞长期凭证）', () => {
+    const props = createProps({
+      contentRef: {
+        rendererId: 'plugin-renderer',
+        source: { kind: 'resource', id: 'res-1' },
+        config: { assetId: 'asset-video-1' },
+      },
+    });
+    render(<SandboxSurfaceRenderer renderer={renderer} props={props} />);
+    const surfaceProps = capturedProps as Record<string, unknown> | undefined;
+    expect(surfaceProps?.sandboxContext).toEqual({
+      contentRef: {
+        rendererId: 'plugin-renderer',
+        source: { kind: 'resource', id: 'res-1' },
+        config: { assetId: 'asset-video-1' },
+      },
+      media: { assetId: 'asset-video-1', refreshCommand: 'xuean.media_token.issue' },
+    });
+  });
+
+  it('媒体型来源（resource / courseware）放宽到 64KB 上下文预算', () => {
+    for (const kind of ['resource', 'courseware'] as const) {
+      capturedProps = undefined;
+      const props = createProps({
+        contentRef: { rendererId: 'plugin-renderer', source: { kind, id: 'asset-1' } },
+      });
+      const { unmount } = render(<SandboxSurfaceRenderer renderer={renderer} props={props} />);
+      const surfaceProps = capturedProps as Record<string, unknown> | undefined;
+      expect(surfaceProps?.sandboxContext).toEqual({
+        contentRef: { rendererId: 'plugin-renderer', source: { kind, id: 'asset-1' }, config: null },
+      });
+      expect(surfaceProps?.maxContextBytes).toBe(64 * 1024);
+      unmount();
+    }
   });
 
   it('submit 透传 completion 与 coursewareAttemptId', () => {

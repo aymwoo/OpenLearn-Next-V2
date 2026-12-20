@@ -34,8 +34,9 @@
 | LearningSurface attempt           | `learning_surface_attempts` | 拉取（20s 轮询）       |
 | 教学环节访问                      | `segment_visits`            | 拉取                   |
 
-**非目标（Backlog）**：插件写入宿主进度真值、环节级（`segment_visits`）对外契约、
-跨校进度同步、replay 补投队列。
+**非目标（Backlog）**：插件写入**他人**进度真值、环节级（`segment_visits`）对外契约、
+跨校进度同步、replay 补投队列。本人活动进度写回已通过 `xuean.activity_progress.report`
+与 `progress:write` 开放，见 §6.1。
 
 ## 2. 设计原则
 
@@ -49,11 +50,12 @@
 
 ## 3. 能力面总览
 
-| 能力         | 形态                                | 门禁                                | 面向角色                             |
-| ------------ | ----------------------------------- | ----------------------------------- | ------------------------------------ |
-| 进度变更通知 | 内核事件订阅                        | `progress:read` + `subscribes` 声明 | 全部已激活插件                       |
-| 进度只读视图 | 宿主只读服务 `IProgressReadService` | `progress:read`                     | 教师上下文给逐生，学生上下文只给本人 |
-| 进度展示位   | 既有扩展槽 props 增量               | 槽位原有 `rolesAllowed`             | 教师/学生                            |
+| 能力             | 形态                                      | 门禁                                      | 面向角色                             |
+| ---------------- | ----------------------------------------- | ----------------------------------------- | ------------------------------------ |
+| 进度变更通知     | 内核事件订阅                              | `progress:read` + `subscribes` 声明       | 全部已激活插件                       |
+| 进度只读视图     | 宿主只读服务 `IProgressReadService`       | `progress:read`                           | 教师上下文给逐生，学生上下文只给本人 |
+| 进度展示位       | 既有扩展槽 props 增量                     | 槽位原有 `rolesAllowed`                   | 教师/学生                            |
+| 本人活动进度写回 | 平台命令 `xuean.activity_progress.report` | `progress:write` + 宿主会话派生 studentId | 学生本人                             |
 
 ## 4. 事件契约
 
@@ -283,12 +285,62 @@ attempt 粒度的实现口径（`listLessonAttempts`）：
 | 表                               | 插件可写                                  | 说明                                    |
 | -------------------------------- | ----------------------------------------- | --------------------------------------- |
 | `student_lesson_progress`        | ❌                                        | 宿主与教师写入                          |
-| `activity_progress`              | ❌                                        | 学生自报 / 教师批阅                     |
+| `activity_progress`              | ✅ 仅经 `xuean.activity_progress.report`  | 只能写**本人**一行（见 §6.1）           |
 | 成绩（`assignment_submissions`） | ✅ 仅经 `SubmissionAggregator.writeGrade` | 归属二次校验 + 审计 + `afterGrade` 回调 |
 | 插件自定义表                     | ✅                                        | 与宿主进度隔离                          |
 
 插件如需把自己的完成度计入成绩，必须注册 `SubmissionAdapter` 并把数据投影为
 `NormalizedSubmission`，不得直接改宿主进度表。
+
+### 6.1 本人活动进度写回（`xuean.activity_progress.report`）
+
+视频等第三方活动需要把「学生看到了第几秒 / 完成百分比」落到平台进度表。平台为此
+提供一个**命令出口**，而不是开放 SQL / 直连 REST 写接口：
+
+```ts
+// 插件 manifest 声明能力
+{ "capabilitiesProposed": ["progress:write"] }
+
+// 前端 / 沙箱插件：裸命令名即可（平台白名单命令，不加 manifest 前缀），
+// actor 与 studentId 都由服务端按当前会话绑定。
+await ctx.invokeCommand('xuean.activity_progress.report', {
+  activityId: 'act_xxx',
+  progressPercent: 42,           // 必填，0-100（服务端钳制）
+  status: 'in_progress',         // 可选：not_started / in_progress / submitted
+  submission: { position: 128 }, // 可选：插件自定义 JSON（播放位置等）
+  runId: 'run_xxx',              // 可选：课堂运行实例，校验提交窗口
+});
+
+// 服务端 / Worker 插件：经命令总线，actor 固定为 plugin:<manifest.id>。
+const bus = ctx.services.commandBus;
+await bus.execute(
+  await bus.createCommand(
+    'xuean.activity_progress.report',
+    { activityId: 'act_xxx', progressPercent: 42 },
+    `plugin:${ctx.pluginId}`,
+  ),
+);
+```
+
+> 调用必须发生在**该学生请求触发的上下文**里（HTTP / 沙箱 `invokeCommand`）。
+> 插件后台定时器没有 `LessonViewer`，命令会以 `403 XUEAN_PROGRESS_FORBIDDEN` 拒绝。
+> 该命令与 `classroom.sendMessage` 一样登记在内核全局命令白名单（`plugin-namespace.ts`
+> 与 Worker bootstrap 副本同步），前端 / 沙箱传裸命令名即可，不会被加 manifest 前缀。
+
+宿主侧的硬约束：
+
+- **只允许本人**：`studentId` 由宿主从当前 `LessonViewer`（HTTP 会话 / 命令 actor）派生，
+  payload 里传 `studentId` 且不等于本人时直接 `403 XUEAN_PROGRESS_FORBIDDEN`；
+  教师 / 管理员 / 未登录上下文一律 403，不提供「代写学生进度」入口。
+- **必填校验**：`activityId`、`progressPercent` 缺失会被内核 `inputSchema` 拒绝
+  （`400 COMMAND_PAYLOAD_INVALID`）；活动不存在返回 `404 XUEAN_PROGRESS_ACTIVITY_NOT_FOUND`。
+- **状态收窄**：学生只能写 `not_started` / `in_progress` / `submitted`，`graded`
+  仍只由教师批阅端点写入。
+- **与 HTTP 同源**：SQL、`revision`、`activity.progress_updated` 事件与
+  `POST /api/lesson-activities/:id/progress` 共用同一实现，插件拿到的事件语义与教师端面板一致。
+- **不进 AI 工具箱**：descriptor 显式 `exposeToAgent: false`，避免 AI 代学生自报进度。
+- 能力默认拒绝：未在 manifest 声明 `progress:write`（或未被管理员批准）时，命令以
+  `403 COMMAND_CAPABILITY_DENIED` 失败。
 
 ## 7. 槽位 props 增量（不新增槽位）
 
@@ -361,6 +413,7 @@ attempt 粒度的实现口径（`listLessonAttempts`）：
 | 11  | `src/plugin-host/types.ts` + 三个渲染点：§7 槽位 props 增量                                | ✅ P4                                |
 | 12  | `docs/reference/plugin-ui-extension-slots.md`：三个槽位的 props 说明同步                   | ✅ P4                                |
 | 13  | `packages/core/di/progress-read-service.ts`：`listLessonAttempts`（attempt 聚合）          | ✅ P5                                |
+| 14  | `server/routes/lesson-activities.ts`：`xuean.activity_progress.report` + `progress:write`  | ✅ 本人活动进度写回                  |
 
 验证命令：
 

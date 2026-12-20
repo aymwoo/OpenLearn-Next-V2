@@ -44,6 +44,8 @@ export interface LearningContentRef {
     height?: number;
     aspectRatio?: string;
     maxAttempts?: number;
+    /** 私有视频资产 ID（`/api/uploads/video` 返回）；插件用命令桥换取短时播放 URL。 */
+    assetId?: string;
     /** presentation + inline 的内联 Markdown（纯文本，限 64KB）。 */
     markdown?: string;
   };
@@ -231,6 +233,11 @@ export function validateLearningContentRef(input: unknown): Validation<LearningC
         return { ok: false, error: 'contentRef.config.maxAttempts must be an integer between 1 and 1000' };
       }
       config.maxAttempts = maxAttempts;
+    }
+    if (configInput.assetId != null) {
+      const assetId = trimString(configInput.assetId, 128);
+      if (!assetId) return { ok: false, error: 'contentRef.config.assetId is invalid' };
+      config.assetId = assetId;
     }
     if (configInput.markdown != null) {
       // 例外：presentation 的 inline 纯文本 Markdown。仍不落 HTML / 脚本。
