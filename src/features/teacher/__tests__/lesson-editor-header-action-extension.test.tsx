@@ -6,6 +6,8 @@ import { ExtensionPointRenderer } from '../../../plugin-host/extension-point-ren
 import { PluginHostProvider } from '../../../plugin-host/plugin-host-context';
 import { FrontendPluginHost } from '../../../plugin-host/plugin-host';
 import { usePluginHostStore } from '../../../plugin-host/plugin-host-store';
+import { NullExtensionComponent } from '../../../plugin-host/plugin-host';
+import { frontendApi } from '../../../services/frontend-api';
 import { LessonEditorView } from '../LessonEditorView';
 import { AppDataProvider } from '../../../context/AppDataContext';
 import type { Lesson } from '../../../types/app';
@@ -187,6 +189,72 @@ describe('editor.header.action extension slot', () => {
     // 验证 LessonEditorView 中注册的 host:refresh 处理器被触发
     await waitFor(() => {
       expect(fetchElementsMock).toHaveBeenCalledWith('les_ai_01');
+    });
+  });
+
+  it('renders a declarative commandType contribution as an inline button (Issue IKWCBJ)', async () => {
+    const postSpy = vi.spyOn(frontendApi, 'post').mockResolvedValue({ success: true } as never);
+
+    usePluginHostStore.getState().registerExtensionPoint('editor.header.action', {
+      id: 'export-pdf-cmd',
+      label: '导出教案 PDF',
+      pluginId: 'ext-pdf-exporter',
+      component: NullExtensionComponent,
+      slotProps: {
+        id: 'export-pdf-cmd',
+        label: '导出教案 PDF',
+        commandType: 'ext-pdf-exporter.export_pdf',
+        payload: { format: 'pdf' },
+      },
+    });
+
+    const host = new FrontendPluginHost();
+
+    render(
+      <PluginHostProvider host={host}>
+        <ExtensionPointRenderer
+          slot="editor.header.action"
+          slotProps={{ lessonId: 'les_ai_01', currentLesson: mockLesson, lang: 'zh', isReadOnly: false }}
+        />
+      </PluginHostProvider>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '导出教案 PDF' }));
+
+    await waitFor(() => {
+      expect(postSpy).toHaveBeenCalledWith('/api/plugins/execute-command', {
+        type: 'ext-pdf-exporter.export_pdf',
+        payload: { format: 'pdf' },
+      });
+    });
+
+    postSpy.mockRestore();
+  });
+
+  it('renders a declarative sandbox view contribution instead of dropping it (Issue IKWCBJ)', async () => {
+    usePluginHostStore.getState().registerExtensionPoint('editor.header.action', {
+      id: 'header-sandbox',
+      label: '导出教案 PDF',
+      pluginId: 'ext-pdf-exporter',
+      component: NullExtensionComponent,
+      view: 'storage/header-action.html',
+      slotProps: { id: 'header-sandbox', label: '导出教案 PDF', view: 'storage/header-action.html' },
+    });
+
+    const host = new FrontendPluginHost();
+
+    const { container } = render(
+      <PluginHostProvider host={host}>
+        <ExtensionPointRenderer
+          slot="editor.header.action"
+          slotProps={{ lessonId: 'les_ai_01', currentLesson: mockLesson, lang: 'zh', isReadOnly: false }}
+        />
+      </PluginHostProvider>,
+    );
+
+    await waitFor(() => {
+      const iframe = container.querySelector('iframe');
+      expect(iframe?.getAttribute('src')).toBe('/plugins/ext-pdf-exporter/storage/header-action.html');
     });
   });
 });

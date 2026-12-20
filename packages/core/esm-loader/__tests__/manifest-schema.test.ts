@@ -357,6 +357,10 @@ describe('manifestSchema — 声明式可视沙箱视图 view 不被 strip', () 
     ['student.view', { id: 'sv_1', label: '学生视图', view: 'storage/student.html' }],
     ['student.lesson.tool', { id: 'tool_1', label: '求助', view: 'storage/overlay.html' }],
     ['teacher.dashboard.widget', { id: 'w_1', label: '小组件', view: 'storage/widget.html' }],
+    ['class.tab', { id: 'ct_1', label: '班级统计', view: 'storage/class-tab.html' }],
+    // Issue IKWCBJ：备课编辑器头部动作同样只能靠沙箱 HTML 承载，漏声明 view 会
+    // 让「声明了 view 的条目」既不渲染组件、也没有 commandType 可退化为按钮。
+    ['editor.header.action', { id: 'eh_1', label: '导出教案', view: 'storage/header-action.html' }],
     // 该槽位由 frontendSlotEntrySchema(.passthrough) 校验，view 本就应保留
     ['student.classroom.overlay', { id: 'ov_1', label: '求助', view: 'storage/overlay.html' }],
   ])('keeps view for contributes["%s"]', (slot, entry) => {

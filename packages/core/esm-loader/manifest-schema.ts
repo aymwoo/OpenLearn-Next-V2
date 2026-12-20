@@ -385,6 +385,11 @@ const editorHeaderActionSchema = z.object({
   label: z.string().min(1),
   icon: z.string().optional(),
   commandType: z.string().optional(),
+  // 同 classTabSchema / teacherPanelSchema：zod 默认 strip 未声明键，漏声明会让
+  // 声明式沙箱动作（view 指向插件静态目录 HTML）在 parse() 后丢失 —— 条目既无
+  // 组件也无 commandType，渲染器只能 `return null`，表现为「声明成功、顶栏空白」
+  // 且无任何报错（Issue IKWCBJ）。
+  view: z.string().min(1).optional(),
 });
 
 const postClassWidgetSchema = z.object({
