@@ -173,6 +173,8 @@
 - `"plugin:read"`, `"plugin:write"`：插件生命周期
 - `"student:write"`：学生数据写入
 - `"progress:read"`：读取全班逐生进度（`ctx.services.progressRead.list*`）；学生读本人进度（`getMyProgress`）**不需要**声明它
+- `"progress:write"`：通过平台命令 `xuean.activity_progress.report` 上报**学生本人**的活动进度（视频等第三方活动）；studentId 由宿主从会话派生，不接受插件覆盖
+- `"media:read"`：通过平台命令 `xuean.media_token.issue` 为**当前查看者本人**换取私有视频的短时播放 URL（默认 10 分钟；过期后重复调用即可刷新）
 
 `storage:*`、`ai:chat`、`ai:completion`、`process:execute` 等**不存在**。注入的 `ctx.services.storage` / `ctx.services.ai` 不受 `capabilityRequired` 约束；真正的约束点在命令的 `ActionDescriptor.capabilityRequired`。
 

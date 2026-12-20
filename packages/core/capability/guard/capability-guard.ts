@@ -96,6 +96,8 @@ export class CapabilityGuard {
         CAP.ASSIGNMENT_SUBMIT,
         CAP.ASSIGNMENT_REVIEW,
         CAP.ASSIGNMENT_MANAGE,
+        // 教师预览 / 沙箱播放私有媒资（token 仍绑定教师本人）。
+        CAP.MEDIA_READ,
       ];
       const [reqRes, reqAct] = requiredCap.split(':');
       if (
@@ -119,6 +121,10 @@ export class CapabilityGuard {
         CAP.ASSIGNMENT_READ,
         CAP.ASSIGNMENT_SUBMIT,
         CAP.ASSIGNMENT_REVIEW,
+        // 视频等第三方活动上报本人进度：命令内部仍按会话派生 studentId，禁止代写他人。
+        CAP.PROGRESS_WRITE,
+        // 为自己换取私有媒资播放 token（token 内绑定查看者，不能代他人取）。
+        CAP.MEDIA_READ,
       ];
       const [reqRes, reqAct] = requiredCap.split(':');
       if (

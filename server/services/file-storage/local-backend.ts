@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { pipeline } from 'node:stream/promises';
 import type { FileStorageBackend } from '../../../packages/core/di/interfaces.js';
 import { getDataDir } from '../../utils/paths.js';
 import { isPathInsideRoot } from '../../utils/path-guard.js';
@@ -42,6 +43,42 @@ export class LocalFileStorage implements FileStorageBackend {
     const tmpPath = `${target}.tmp-${crypto.randomBytes(4).toString('hex')}`;
     await fs.promises.writeFile(tmpPath, data);
     try {
+      await fs.promises.rename(tmpPath, target);
+    } catch (err) {
+      await fs.promises.unlink(tmpPath).catch(() => {});
+      throw err;
+    }
+  }
+
+  /**
+   * 大文件落盘：优先 rename（同一文件系统零拷贝），跨设备时回退 copyFile。
+   * 全程不把文件读入用户态 Buffer。
+   */
+  async putFile(key: string, sourcePath: string): Promise<void> {
+    const target = this.resolveLocalPath(key);
+    await fs.promises.mkdir(path.dirname(target), { recursive: true });
+    try {
+      await fs.promises.rename(sourcePath, target);
+      return;
+    } catch (err) {
+      if (!err || typeof err !== 'object' || (err as { code?: string }).code !== 'EXDEV') throw err;
+    }
+    const tmpPath = `${target}.tmp-${crypto.randomBytes(4).toString('hex')}`;
+    try {
+      await fs.promises.copyFile(sourcePath, tmpPath);
+      await fs.promises.rename(tmpPath, target);
+    } catch (err) {
+      await fs.promises.unlink(tmpPath).catch(() => {});
+      throw err;
+    }
+  }
+
+  async putStream(key: string, stream: NodeJS.ReadableStream): Promise<void> {
+    const target = this.resolveLocalPath(key);
+    await fs.promises.mkdir(path.dirname(target), { recursive: true });
+    const tmpPath = `${target}.tmp-${crypto.randomBytes(4).toString('hex')}`;
+    try {
+      await pipeline(stream, fs.createWriteStream(tmpPath));
       await fs.promises.rename(tmpPath, target);
     } catch (err) {
       await fs.promises.unlink(tmpPath).catch(() => {});

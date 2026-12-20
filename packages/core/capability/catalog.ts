@@ -65,6 +65,22 @@ export const CAP_ASSESSMENT_READ = 'assessment:read';
  */
 export const CAP_PROGRESS_READ = 'progress:read';
 
+/**
+ * 授予「插件写回学生本人学习进度」所需（`xuean.activity_progress.report`）。
+ *
+ * 只允许写**调用者本人**的 `activity_progress` 行：宿主从会话派生 studentId，
+ * 不接受插件传入的 studentId 覆盖。与 `progress:read` 分离：能读逐生明细 ≠ 能写进度。
+ */
+export const CAP_PROGRESS_WRITE = 'progress:write';
+
+/**
+ * 授予「为自己换取私有媒资短时播放凭证」所需（`xuean.media_token.issue`）。
+ *
+ * token 绑定 assetId + 查看者 + 可选 lessonId，只能由宿主按当前会话铸造；
+ * 插件不能指定他人身份，也不能直连 Cookie 鉴权路由。
+ */
+export const CAP_MEDIA_READ = 'media:read';
+
 /** 授予写入/变更学生个人敏感数据（积分变动等）所需。 */
 export const CAP_STUDENT_DATA_WRITE = 'student-data:write';
 
@@ -120,6 +136,8 @@ export const CAP = {
   REWARD_MANAGE: CAP_REWARD_MANAGE,
   ASSESSMENT_READ: CAP_ASSESSMENT_READ,
   PROGRESS_READ: CAP_PROGRESS_READ,
+  PROGRESS_WRITE: CAP_PROGRESS_WRITE,
+  MEDIA_READ: CAP_MEDIA_READ,
 
   // ── AI 扩展 ─────────────────────────────────────────────────────────
   // 允许插件为技能提供沙箱脚本（sandbox 内执行，不接触宿主进程与文件系统）。

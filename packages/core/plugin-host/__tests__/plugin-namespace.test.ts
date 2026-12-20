@@ -64,6 +64,18 @@ const cases: Case[] = [
     pluginId: 'ext-xuean',
     expected: 'classroom.sendMessage',
   },
+  {
+    name: '平台本人进度写回命令 xuean.activity_progress.report stays global',
+    type: 'xuean.activity_progress.report',
+    pluginId: 'ext-video-lesson',
+    expected: 'xuean.activity_progress.report',
+  },
+  {
+    name: '平台媒资播放凭证命令 xuean.media_token.issue stays global',
+    type: 'xuean.media_token.issue',
+    pluginId: 'ext-video-lesson',
+    expected: 'xuean.media_token.issue',
+  },
 ];
 
 describe('plugin-namespace', () => {

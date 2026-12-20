@@ -20,6 +20,30 @@ const MAGIC_BYTES: Record<string, number[][]> = {
 
 export const BLOCKED_EXTENSIONS = ['.exe', '.sh', '.bat', '.cmd', '.dll', '.so', '.dylib', '.scr', '.msi', '.ps1'];
 
+/** 允许上传的视频扩展名 → 服务端强制 MIME（不信任客户端 Content-Type）。 */
+export const VIDEO_UPLOAD_MIME: Readonly<Record<string, string>> = Object.freeze({
+  '.mp4': 'video/mp4',
+  '.webm': 'video/webm',
+});
+
+/**
+ * 视频 magic bytes 校验（与 `validateMagicBytes` 的「从 0 开始比对」不同）：
+ * - MP4：ISO BMFF，偏移 4 起是 `ftyp` box；
+ * - WebM：EBML 头 `1A 45 DF A3`。
+ *
+ * 只接受对应扩展名，不因扩展名是 mp4 就放行 webm 内容（反之亦然）。
+ */
+export function validateVideoMagicBytes(header: Buffer, fileName: string): boolean {
+  const ext = path.extname(fileName || '').toLowerCase();
+  if (ext === '.mp4') {
+    return header.length >= 8 && header.subarray(4, 8).toString('ascii') === 'ftyp';
+  }
+  if (ext === '.webm') {
+    return header.length >= 4 && header[0] === 0x1a && header[1] === 0x45 && header[2] === 0xdf && header[3] === 0xa3;
+  }
+  return false;
+}
+
 export function validateMagicBytes(buffer: Buffer, fileName: string): boolean {
   const ext = path.extname(fileName || '').toLowerCase();
   const signatures = MAGIC_BYTES[ext];

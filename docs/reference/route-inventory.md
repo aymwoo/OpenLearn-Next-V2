@@ -9,14 +9,14 @@
 
 | 来源                 |  注册点 |
 | -------------------- | ------: |
-| `server/routes/*.ts` |     505 |
+| `server/routes/*.ts` |     507 |
 | `server.ts`（内联）  |       4 |
-| **合计**             | **509** |
+| **合计**             | **511** |
 
 | 方法   | 数量 |
 | ------ | ---: |
 | GET    |  212 |
-| POST   |  214 |
+| POST   |  216 |
 | PUT    |   35 |
 | PATCH  |    6 |
 | DELETE |   39 |
@@ -24,7 +24,7 @@
 
 | 鉴权口径       | 数量 | 说明                                               |
 | -------------- | ---: | -------------------------------------------------- |
-| 已声明数据范围 |  228 | `requireScopedAuth(...)` / `declareDataScope(...)` |
+| 已声明数据范围 |  230 | `requireScopedAuth(...)` / `declareDataScope(...)` |
 | 仅角色认证     |  238 | `requireAuth(...)`，未声明数据范围                 |
 | 自定义守卫     |   10 | 业务中间件（如白板写权限），需人工评估数据范围     |
 | 匿名           |   33 | 未挂认证中间件                                     |
@@ -311,15 +311,17 @@
 | GET  | `/api/system/activity-completions`   | `requireScopedAuth('admin')` | `admin`  |  42 |
 | GET  | `/api/system/legacy-activity-routes` | `requireScopedAuth('admin')` | `admin`  |  46 |
 
-## server/routes/files.ts（5 个）
+## server/routes/files.ts（7 个）
 
-| 方法 | 路径                              | 鉴权中间件                   | 数据范围 |  行 |
-| ---- | --------------------------------- | ---------------------------- | -------- | --: |
-| GET  | `/api/files/:assetId`             | —（匿名）                    | —        | 215 |
-| GET  | `/api/admin/file-storage/config`  | `requireScopedAuth('admin')` | `admin`  | 232 |
-| PUT  | `/api/admin/file-storage/config`  | `requireScopedAuth('admin')` | `admin`  | 246 |
-| POST | `/api/admin/file-storage/preview` | `requireScopedAuth('admin')` | `admin`  | 259 |
-| GET  | `/api/admin/file-storage/stats`   | `requireScopedAuth('admin')` | `admin`  | 274 |
+| 方法 | 路径                              | 鉴权中间件                           | 数据范围        |  行 |
+| ---- | --------------------------------- | ------------------------------------ | --------------- | --: |
+| GET  | `/api/files/:assetId`             | —（匿名）                            | —               | 476 |
+| POST | `/api/uploads/video`              | `requireScopedAuth('class-staff')`   | `class-staff`   | 494 |
+| POST | `/api/files/:assetId/media-token` | `requireScopedAuth('authenticated')` | `authenticated` | 569 |
+| GET  | `/api/admin/file-storage/config`  | `requireScopedAuth('admin')`         | `admin`         | 637 |
+| PUT  | `/api/admin/file-storage/config`  | `requireScopedAuth('admin')`         | `admin`         | 651 |
+| POST | `/api/admin/file-storage/preview` | `requireScopedAuth('admin')`         | `admin`         | 664 |
+| GET  | `/api/admin/file-storage/stats`   | `requireScopedAuth('admin')`         | `admin`         | 679 |
 
 ## server/routes/grading.ts（16 个）
 
@@ -397,61 +399,61 @@
 
 | 方法   | 路径                                                            | 鉴权中间件                                                       | 数据范围        |   行 |
 | ------ | --------------------------------------------------------------- | ---------------------------------------------------------------- | --------------- | ---: |
-| GET    | `/api/lessons/:lessonId/activities`                             | `requireScopedAuth('authenticated')`                             | `authenticated` |  501 |
-| GET    | `/api/xuean/activity-types`                                     | `requireScopedAuth('authenticated')`                             | `authenticated` |  528 |
-| GET    | `/api/xuean/editor-fields`                                      | `requireScopedAuth('class-staff')`                               | `class-staff`   |  537 |
-| GET    | `/api/lessons/:lessonId/linked-classes`                         | `requireScopedAuth('class-staff')`                               | `class-staff`   |  555 |
-| POST   | `/api/lessons/:lessonId/activities/assessment`                  | `requireScopedAuth('class-staff')`                               | `class-staff`   |  575 |
-| POST   | `/api/lessons/:lessonId/activities`                             | `requireScopedAuth('class-staff')`                               | `class-staff`   |  731 |
-| PUT    | `/api/activities/:id`                                           | `requireScopedAuth('class-staff')` + `markLegacyActivityRoute`   | `class-staff`   |  844 |
-| PUT    | `/api/lesson-activities/:id`                                    | `requireScopedAuth('class-staff')`                               | `class-staff`   |  847 |
-| PUT    | `/api/lessons/:lessonId/activities/:activityId`                 | `requireScopedAuth('class-staff')` + `requireActivityInLesson`   | `class-staff`   |  848 |
-| DELETE | `/api/activities/:id`                                           | `requireScopedAuth('class-staff')` + `markLegacyActivityRoute`   | `class-staff`   |  879 |
-| DELETE | `/api/lesson-activities/:id`                                    | `requireScopedAuth('class-staff')`                               | `class-staff`   |  882 |
-| DELETE | `/api/lessons/:lessonId/activities/:activityId`                 | `requireScopedAuth('class-staff')` + `requireActivityInLesson`   | `class-staff`   |  883 |
-| POST   | `/api/lessons/:lessonId/activities/reorder`                     | `requireScopedAuth('class-staff')`                               | `class-staff`   |  891 |
-| GET    | `/api/lessons/:lessonId/blocks`                                 | `requireScopedAuth('authenticated')`                             | `authenticated` |  930 |
-| POST   | `/api/lessons/:lessonId/blocks`                                 | `requireScopedAuth('class-staff')`                               | `class-staff`   |  946 |
-| PUT    | `/api/blocks/:id`                                               | `requireScopedAuth('class-staff')`                               | `class-staff`   |  984 |
-| DELETE | `/api/blocks/:id`                                               | `requireScopedAuth('class-staff')`                               | `class-staff`   | 1022 |
-| POST   | `/api/lessons/:lessonId/blocks/reorder`                         | `requireScopedAuth('class-staff')`                               | `class-staff`   | 1039 |
-| GET    | `/api/lessons/:lessonId/xuean/export`                           | `requireScopedAuth('class-staff')`                               | `class-staff`   | 1076 |
-| POST   | `/api/lessons/:lessonId/xuean/import`                           | `requireScopedAuth('class-staff')`                               | `class-staff`   | 1117 |
-| GET    | `/api/lessons/:lessonId/xuean`                                  | `requireScopedAuth('authenticated')`                             | `authenticated` | 1212 |
-| POST   | `/api/activities/:id/progress`                                  | `requireScopedAuth('authenticated')` + `markLegacyActivityRoute` | `authenticated` | 1526 |
-| POST   | `/api/lesson-activities/:id/progress`                           | `requireScopedAuth('authenticated')`                             | `authenticated` | 1529 |
-| POST   | `/api/lessons/:lessonId/activities/:activityId/progress`        | `requireScopedAuth('authenticated')` + `requireActivityInLesson` | `authenticated` | 1530 |
-| POST   | `/api/activities/:id/progress/verify`                           | `requireScopedAuth('class-staff')` + `markLegacyActivityRoute`   | `class-staff`   | 1633 |
-| POST   | `/api/lesson-activities/:id/progress/verify`                    | `requireScopedAuth('class-staff')`                               | `class-staff`   | 1640 |
-| POST   | `/api/lessons/:lessonId/activities/:activityId/progress/verify` | `requireScopedAuth('class-staff')` + `requireActivityInLesson`   | `class-staff`   | 1641 |
-| POST   | `/api/lesson-activities/:id/sync-grade`                         | `requireScopedAuth('class-staff')`                               | `class-staff`   | 1862 |
-| POST   | `/api/lessons/:lessonId/activities/:activityId/sync-grade`      | `requireScopedAuth('class-staff')` + `requireActivityInLesson`   | `class-staff`   | 1863 |
-| POST   | `/api/lessons/:lessonId/activity-grades/sync`                   | `requireScopedAuth('class-staff')`                               | `class-staff`   | 1869 |
-| POST   | `/api/activities/:id/nudge`                                     | `requireScopedAuth('class-staff')` + `markLegacyActivityRoute`   | `class-staff`   | 1928 |
-| POST   | `/api/lesson-activities/:id/nudge`                              | `requireScopedAuth('class-staff')`                               | `class-staff`   | 1931 |
-| POST   | `/api/lessons/:lessonId/activities/:activityId/nudge`           | `requireScopedAuth('class-staff')` + `requireActivityInLesson`   | `class-staff`   | 1932 |
-| POST   | `/api/activities/:id/peer-review`                               | `requireScopedAuth('class-member')` + `markLegacyActivityRoute`  | `class-member`  | 1975 |
-| POST   | `/api/lesson-activities/:id/peer-review`                        | `requireScopedAuth('class-member')`                              | `class-member`  | 1978 |
-| POST   | `/api/lessons/:lessonId/activities/:activityId/peer-review`     | `requireScopedAuth('class-member')` + `requireActivityInLesson`  | `class-member`  | 1979 |
-| GET    | `/api/activities/:id/peer-reviews`                              | `requireScopedAuth('class-member')` + `markLegacyActivityRoute`  | `class-member`  | 2002 |
-| GET    | `/api/lesson-activities/:id/peer-reviews`                       | `requireScopedAuth('class-member')`                              | `class-member`  | 2005 |
-| GET    | `/api/lessons/:lessonId/activities/:activityId/peer-reviews`    | `requireScopedAuth('class-member')` + `requireActivityInLesson`  | `class-member`  | 2006 |
-| GET    | `/api/activities/:id/discussions`                               | `requireScopedAuth('class-member')` + `markLegacyActivityRoute`  | `class-member`  | 2034 |
-| GET    | `/api/lesson-activities/:id/discussions`                        | `requireScopedAuth('class-member')`                              | `class-member`  | 2037 |
-| GET    | `/api/lessons/:lessonId/activities/:activityId/discussions`     | `requireScopedAuth('class-member')` + `requireActivityInLesson`  | `class-member`  | 2038 |
-| POST   | `/api/activities/:id/discussions`                               | `requireScopedAuth('class-member')` + `markLegacyActivityRoute`  | `class-member`  | 2145 |
-| POST   | `/api/lesson-activities/:id/discussions`                        | `requireScopedAuth('class-member')`                              | `class-member`  | 2148 |
-| POST   | `/api/lessons/:lessonId/activities/:activityId/discussions`     | `requireScopedAuth('class-member')` + `requireActivityInLesson`  | `class-member`  | 2149 |
-| ALL    | `/api/activities/:id`                                           | —（匿名）                                                        | —               | 2157 |
-| DELETE | `/api/discussions/:id`                                          | `requireScopedAuth('class-member')`                              | `class-member`  | 2172 |
-| GET    | `/api/lessons/:lessonId/activity-progress`                      | `requireScopedAuth('class-staff')`                               | `class-staff`   | 2198 |
-| GET    | `/api/courses`                                                  | `requireScopedAuth('class-staff')`                               | `class-staff`   | 2305 |
-| POST   | `/api/courses`                                                  | `requireScopedAuth('class-staff')`                               | `class-staff`   | 2315 |
-| GET    | `/api/courses/:id`                                              | `requireScopedAuth('class-staff')`                               | `class-staff`   | 2334 |
-| PUT    | `/api/courses/:id`                                              | `requireScopedAuth('class-staff')`                               | `class-staff`   | 2350 |
-| DELETE | `/api/courses/:id`                                              | `requireScopedAuth('class-staff')`                               | `class-staff`   | 2366 |
-| PUT    | `/api/courses/:courseId/lessons/:lessonId`                      | `requireScopedAuth('class-staff')`                               | `class-staff`   | 2379 |
-| POST   | `/api/courses/:id/enroll`                                       | `requireScopedAuth('class-staff')`                               | `class-staff`   | 2393 |
+| GET    | `/api/lessons/:lessonId/activities`                             | `requireScopedAuth('authenticated')`                             | `authenticated` |  510 |
+| GET    | `/api/xuean/activity-types`                                     | `requireScopedAuth('authenticated')`                             | `authenticated` |  537 |
+| GET    | `/api/xuean/editor-fields`                                      | `requireScopedAuth('class-staff')`                               | `class-staff`   |  546 |
+| GET    | `/api/lessons/:lessonId/linked-classes`                         | `requireScopedAuth('class-staff')`                               | `class-staff`   |  564 |
+| POST   | `/api/lessons/:lessonId/activities/assessment`                  | `requireScopedAuth('class-staff')`                               | `class-staff`   |  584 |
+| POST   | `/api/lessons/:lessonId/activities`                             | `requireScopedAuth('class-staff')`                               | `class-staff`   |  740 |
+| PUT    | `/api/activities/:id`                                           | `requireScopedAuth('class-staff')` + `markLegacyActivityRoute`   | `class-staff`   |  853 |
+| PUT    | `/api/lesson-activities/:id`                                    | `requireScopedAuth('class-staff')`                               | `class-staff`   |  856 |
+| PUT    | `/api/lessons/:lessonId/activities/:activityId`                 | `requireScopedAuth('class-staff')` + `requireActivityInLesson`   | `class-staff`   |  857 |
+| DELETE | `/api/activities/:id`                                           | `requireScopedAuth('class-staff')` + `markLegacyActivityRoute`   | `class-staff`   |  888 |
+| DELETE | `/api/lesson-activities/:id`                                    | `requireScopedAuth('class-staff')`                               | `class-staff`   |  891 |
+| DELETE | `/api/lessons/:lessonId/activities/:activityId`                 | `requireScopedAuth('class-staff')` + `requireActivityInLesson`   | `class-staff`   |  892 |
+| POST   | `/api/lessons/:lessonId/activities/reorder`                     | `requireScopedAuth('class-staff')`                               | `class-staff`   |  900 |
+| GET    | `/api/lessons/:lessonId/blocks`                                 | `requireScopedAuth('authenticated')`                             | `authenticated` |  939 |
+| POST   | `/api/lessons/:lessonId/blocks`                                 | `requireScopedAuth('class-staff')`                               | `class-staff`   |  955 |
+| PUT    | `/api/blocks/:id`                                               | `requireScopedAuth('class-staff')`                               | `class-staff`   |  993 |
+| DELETE | `/api/blocks/:id`                                               | `requireScopedAuth('class-staff')`                               | `class-staff`   | 1031 |
+| POST   | `/api/lessons/:lessonId/blocks/reorder`                         | `requireScopedAuth('class-staff')`                               | `class-staff`   | 1048 |
+| GET    | `/api/lessons/:lessonId/xuean/export`                           | `requireScopedAuth('class-staff')`                               | `class-staff`   | 1085 |
+| POST   | `/api/lessons/:lessonId/xuean/import`                           | `requireScopedAuth('class-staff')`                               | `class-staff`   | 1126 |
+| GET    | `/api/lessons/:lessonId/xuean`                                  | `requireScopedAuth('authenticated')`                             | `authenticated` | 1221 |
+| POST   | `/api/activities/:id/progress`                                  | `requireScopedAuth('authenticated')` + `markLegacyActivityRoute` | `authenticated` | 1561 |
+| POST   | `/api/lesson-activities/:id/progress`                           | `requireScopedAuth('authenticated')`                             | `authenticated` | 1564 |
+| POST   | `/api/lessons/:lessonId/activities/:activityId/progress`        | `requireScopedAuth('authenticated')` + `requireActivityInLesson` | `authenticated` | 1565 |
+| POST   | `/api/activities/:id/progress/verify`                           | `requireScopedAuth('class-staff')` + `markLegacyActivityRoute`   | `class-staff`   | 1800 |
+| POST   | `/api/lesson-activities/:id/progress/verify`                    | `requireScopedAuth('class-staff')`                               | `class-staff`   | 1807 |
+| POST   | `/api/lessons/:lessonId/activities/:activityId/progress/verify` | `requireScopedAuth('class-staff')` + `requireActivityInLesson`   | `class-staff`   | 1808 |
+| POST   | `/api/lesson-activities/:id/sync-grade`                         | `requireScopedAuth('class-staff')`                               | `class-staff`   | 2029 |
+| POST   | `/api/lessons/:lessonId/activities/:activityId/sync-grade`      | `requireScopedAuth('class-staff')` + `requireActivityInLesson`   | `class-staff`   | 2030 |
+| POST   | `/api/lessons/:lessonId/activity-grades/sync`                   | `requireScopedAuth('class-staff')`                               | `class-staff`   | 2036 |
+| POST   | `/api/activities/:id/nudge`                                     | `requireScopedAuth('class-staff')` + `markLegacyActivityRoute`   | `class-staff`   | 2095 |
+| POST   | `/api/lesson-activities/:id/nudge`                              | `requireScopedAuth('class-staff')`                               | `class-staff`   | 2098 |
+| POST   | `/api/lessons/:lessonId/activities/:activityId/nudge`           | `requireScopedAuth('class-staff')` + `requireActivityInLesson`   | `class-staff`   | 2099 |
+| POST   | `/api/activities/:id/peer-review`                               | `requireScopedAuth('class-member')` + `markLegacyActivityRoute`  | `class-member`  | 2142 |
+| POST   | `/api/lesson-activities/:id/peer-review`                        | `requireScopedAuth('class-member')`                              | `class-member`  | 2145 |
+| POST   | `/api/lessons/:lessonId/activities/:activityId/peer-review`     | `requireScopedAuth('class-member')` + `requireActivityInLesson`  | `class-member`  | 2146 |
+| GET    | `/api/activities/:id/peer-reviews`                              | `requireScopedAuth('class-member')` + `markLegacyActivityRoute`  | `class-member`  | 2169 |
+| GET    | `/api/lesson-activities/:id/peer-reviews`                       | `requireScopedAuth('class-member')`                              | `class-member`  | 2172 |
+| GET    | `/api/lessons/:lessonId/activities/:activityId/peer-reviews`    | `requireScopedAuth('class-member')` + `requireActivityInLesson`  | `class-member`  | 2173 |
+| GET    | `/api/activities/:id/discussions`                               | `requireScopedAuth('class-member')` + `markLegacyActivityRoute`  | `class-member`  | 2201 |
+| GET    | `/api/lesson-activities/:id/discussions`                        | `requireScopedAuth('class-member')`                              | `class-member`  | 2204 |
+| GET    | `/api/lessons/:lessonId/activities/:activityId/discussions`     | `requireScopedAuth('class-member')` + `requireActivityInLesson`  | `class-member`  | 2205 |
+| POST   | `/api/activities/:id/discussions`                               | `requireScopedAuth('class-member')` + `markLegacyActivityRoute`  | `class-member`  | 2312 |
+| POST   | `/api/lesson-activities/:id/discussions`                        | `requireScopedAuth('class-member')`                              | `class-member`  | 2315 |
+| POST   | `/api/lessons/:lessonId/activities/:activityId/discussions`     | `requireScopedAuth('class-member')` + `requireActivityInLesson`  | `class-member`  | 2316 |
+| ALL    | `/api/activities/:id`                                           | —（匿名）                                                        | —               | 2324 |
+| DELETE | `/api/discussions/:id`                                          | `requireScopedAuth('class-member')`                              | `class-member`  | 2339 |
+| GET    | `/api/lessons/:lessonId/activity-progress`                      | `requireScopedAuth('class-staff')`                               | `class-staff`   | 2365 |
+| GET    | `/api/courses`                                                  | `requireScopedAuth('class-staff')`                               | `class-staff`   | 2472 |
+| POST   | `/api/courses`                                                  | `requireScopedAuth('class-staff')`                               | `class-staff`   | 2482 |
+| GET    | `/api/courses/:id`                                              | `requireScopedAuth('class-staff')`                               | `class-staff`   | 2501 |
+| PUT    | `/api/courses/:id`                                              | `requireScopedAuth('class-staff')`                               | `class-staff`   | 2517 |
+| DELETE | `/api/courses/:id`                                              | `requireScopedAuth('class-staff')`                               | `class-staff`   | 2533 |
+| PUT    | `/api/courses/:courseId/lessons/:lessonId`                      | `requireScopedAuth('class-staff')`                               | `class-staff`   | 2546 |
+| POST   | `/api/courses/:id/enroll`                                       | `requireScopedAuth('class-staff')`                               | `class-staff`   | 2560 |
 
 ## server/routes/lessons.ts（31 个）
 

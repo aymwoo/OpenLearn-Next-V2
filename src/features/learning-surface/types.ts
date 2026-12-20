@@ -18,6 +18,8 @@ export interface LearningContentRef {
     height?: number;
     aspectRatio?: string;
     maxAttempts?: number;
+    /** 私有视频资产 ID（`/api/uploads/video` 返回）；插件可用命令桥换取播放 URL。 */
+    assetId?: string;
     /** presentation 的内联 Markdown（纯文本，不是可执行 HTML） */
     markdown?: string;
   };

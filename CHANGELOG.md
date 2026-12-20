@@ -12,6 +12,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Features
 
+- **课堂视频功能依赖的四个平台缺口**：补齐第三方插件的视频学习链路。
+  - **插件写回本人活动进度**：新增平台命令 `xuean.activity_progress.report` 与能力 `progress:write`（`packages/core/capability/catalog.ts`），并加入内核全局命令白名单（前端 / 沙箱可用裸命令名调用，Worker bootstrap 同步）。`studentId` 由宿主从当前会话 / 命令 actor 派生，payload 覆盖他人直接 403；`activityId` / `progressPercent` 必填（内核 schema 校验），`graded` 仍只能由教师批阅写入；SQL、`revision` 与 `activity.progress_updated` 事件与 `POST /api/lesson-activities/:id/progress` 共用同一实现。descriptor 显式 `exposeToAgent: false`。
+  - **LearningSurface 沙箱下发 `contentRef`**：`SandboxSurfaceRenderer` 把 `contentRef`（`rendererId` / `source.kind` / `source.id` / `config`）放进沙箱上下文（`bridge.getContext().context.contentRef`），媒体型来源（`courseware` / `resource`）的上下文预算放宽到 64KB，避免播放配置被 16KB 预算整体丢弃。
+  - **文件读取支持 Range**：`GET /api/files/:assetId` 返回 `Accept-Ranges: bytes`，按单段 `Range` 复用 `openReadStream(asset, range)` 返回 `206 + Content-Range`，支持尾部区间与越界 `416`；多段 / 非法 Range 忽略并按完整 200 返回。
+  - **插件 iframe 权限对齐课件**：插件沙箱 iframe 增加 `allow="autoplay; fullscreen"`（仍无 `allow-same-origin`）。
+  - **视频上传（mp4 / webm）**：新增 `POST /api/uploads/video`（教师 / 管理员），扩展名 + magic bytes 双校验，上限 `OPENLEARN_VIDEO_MAX_MB`（默认 512MB）按实际字节执行；请求体流式落临时文件并增量算 sha256，`FileStorageService.storeFromFile()` 直接写入存储（不 base64、不整段 Buffer）。既有 pdf/pptx `/api/upload` 行为不变。
+  - **私有媒资短时播放 token**：新增 `POST /api/files/:assetId/media-token` 与平台命令 `xuean.media_token.issue`（能力 `media:read`，加入全局命令白名单）。HMAC token 独立于课件 `ct` token，绑定 assetId / 查看者 / 可选 lessonId / 过期；`GET /api/files/:assetId?mt=` 验签后保持 Range 206。篡改、过期、跨用户、跨资产均拒绝；assignment / question 作用域不接受 token 旁路。
+  - **插件播放路径**：`LearningContentRef.config.assetId` + 沙箱上下文 `media.refreshCommand`，插件经 `ctx.invokeCommand` 换取播放 URL，过期重复调用刷新；不直连 Cookie 鉴权路由。
+  - 测试：新增 `server/__tests__/media-access-token.test.ts`；`file-routes.test.ts` 补上传校验、越权、过期/篡改 token、带 token 的 Range 与命令路径。
+
 - **课堂活动运行层：把学案问卷搬上大屏课堂互动（Issue IL1C2T 阶段 1）**：教师此前只能在学案里异步布置问卷，大屏与课堂互动（投票/抢答/签到）是两套互不相通的体系。
   - 新增 `POST /api/classroom/sessions/:lessonId/activity-runs` 与 `.../activity-runs/:runId/finish`：教师从 Cockpit 选择本课已发布的 `survey` 活动一键发起，运行实例复用 `activity_runs`（`activity_id = xuean:<id>`，`provider_id = classroom-interaction`），支持可选 30–3600 秒限时；同一课节只保留一个活跃运行，重复发起会结束旧实例。
   - 学生端浮层监听 `classroom:activity_run_started` 与会话轮询的 `activeActivityRun`，在课堂内直接复用 `SurveyActivityCard` 作答；提交仍走既有 `POST /api/lesson-activities/:id/progress`，仅新增可选 `runId` 做运行窗口与班级归属校验（不带 `runId` 的异步学案路径行为不变）。

@@ -12,6 +12,7 @@ import type { ServerContext } from '../context.js';
 import { registerFilesRoutes, serveFileAsset } from '../routes/files.js';
 import { registerOsRoutes } from '../routes/os.js';
 import { registerPluginsRoutes } from '../routes/plugins.js';
+import { runWithLessonViewer } from '../../packages/core/di/lesson-viewer.js';
 import {
   LocalFileStorage,
   getFileStorageService,
@@ -31,6 +32,11 @@ const studentToken = 'tok-froute-s1';
 const otherToken = 'tok-froute-s2';
 
 const cookie = (token: string) => ({ Cookie: `edu_os_token=${token}` });
+
+/** 最小合法 MP4 头（ISO BMFF：4 字节 box size + 'ftyp'）。 */
+const mp4Bytes = () => Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from('ftypisom'), Buffer.alloc(32, 1)]);
+/** 最小合法 WebM 头（EBML）。 */
+const webmBytes = () => Buffer.concat([Buffer.from([0x1a, 0x45, 0xdf, 0xa3]), Buffer.alloc(32, 2)]);
 
 let app: express.Express;
 let server: Server;
@@ -211,6 +217,55 @@ describe('文件安全读取网关、旧路径别名与管理配置路由', () =
     expect(resTeacher.status).toBe(200);
   });
 
+  it('GET /api/files/:assetId 支持 Range：Accept-Ranges、206 + Content-Range、尾部区间与越界 416', async () => {
+    const svc = getFileStorageService();
+    const bytes = Buffer.from('0123456789abcdefghij');
+    const clip = await svc.store({
+      buffer: bytes,
+      originalName: 'clip.mp4',
+      mime: 'video/mp4',
+      context: { purpose: 'courseware-asset', accessScope: 'public' },
+    });
+    createdAssetIds.push(clip.assetId);
+    const url = `${baseUrl}${clip.fileUrl}`;
+
+    // 无 Range：完整 200，但声明支持字节范围
+    const full = await fetch(url);
+    expect(full.status).toBe(200);
+    expect(full.headers.get('accept-ranges')).toBe('bytes');
+    expect(full.headers.get('content-range')).toBeNull();
+    expect(await full.text()).toBe(bytes.toString());
+
+    // 常规区间
+    const part = await fetch(url, { headers: { Range: 'bytes=0-4' } });
+    expect(part.status).toBe(206);
+    expect(part.headers.get('content-range')).toBe(`bytes 0-4/${bytes.length}`);
+    expect(part.headers.get('content-length')).toBe('5');
+    expect(await part.text()).toBe('01234');
+
+    // 开区间（播放器 seek 到某位置后继续）
+    const openEnded = await fetch(url, { headers: { Range: 'bytes=10-' } });
+    expect(openEnded.status).toBe(206);
+    expect(openEnded.headers.get('content-range')).toBe(`bytes 10-${bytes.length - 1}/${bytes.length}`);
+    expect(await openEnded.text()).toBe('abcdefghij');
+
+    // 尾部区间
+    const suffix = await fetch(url, { headers: { Range: 'bytes=-3' } });
+    expect(suffix.status).toBe(206);
+    expect(suffix.headers.get('content-range')).toBe(`bytes ${bytes.length - 3}-${bytes.length - 1}/${bytes.length}`);
+    expect(await suffix.text()).toBe('hij');
+
+    // 越界：416 + 资源总长
+    const unsatisfiable = await fetch(url, { headers: { Range: 'bytes=20-' } });
+    expect(unsatisfiable.status).toBe(416);
+    expect(unsatisfiable.headers.get('content-range')).toBe(`bytes */${bytes.length}`);
+
+    // 多段 Range 不支持：忽略并按完整 200 返回，避免误判为不可满足
+    const multi = await fetch(url, { headers: { Range: 'bytes=0-1,3-4' } });
+    expect(multi.status).toBe(200);
+    expect(await multi.text()).toBe(bytes.toString());
+  });
+
   it('HTML 与 SVG 文件强制服务端安全降级（text/plain / attachment）并在物理丢失时返回干净 404', async () => {
     const svc = getFileStorageService();
 
@@ -352,5 +407,118 @@ describe('文件安全读取网关、旧路径别名与管理配置路由', () =
     expect(dlRes.status).toBe(200);
     const buf = Buffer.from(await dlRes.arrayBuffer());
     expect(buf.equals(fakePdf)).toBe(true);
+  });
+
+  // ── 视频上传：扩展名 + magic bytes 双校验、流式入库 ──────────────────────────
+  async function uploadVideo(name: string, bytes: Buffer, token = teacherToken) {
+    return fetch(`${baseUrl}/api/uploads/video?filename=${encodeURIComponent(name)}`, {
+      method: 'POST',
+      headers: { ...cookie(token), 'Content-Type': 'application/octet-stream' },
+      body: bytes,
+    });
+  }
+
+  it('POST /api/uploads/video 接受 mp4/webm 并返回资产元信息', async () => {
+    for (const [name, bytes, mime] of [
+      ['clip.mp4', mp4Bytes(), 'video/mp4'],
+      ['clip.webm', webmBytes(), 'video/webm'],
+    ] as const) {
+      const res = await uploadVideo(name, bytes);
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as { assetId: string; mime: string; sizeBytes: number; fileUrl: string };
+      expect(body.assetId).toBeTruthy();
+      expect(body.mime).toBe(mime);
+      expect(body.sizeBytes).toBe(bytes.length);
+      expect(body.fileUrl).toBe(`/api/files/${body.assetId}`);
+      createdAssetIds.push(body.assetId);
+
+      const asset = getFileStorageService().getAsset(body.assetId)!;
+      expect(asset.purpose).toBe('video');
+      expect(asset.accessScope).toBe('authenticated');
+    }
+  });
+
+  it('POST /api/uploads/video 拒绝扩展名 / magic bytes 不符与越权上传', async () => {
+    // 扩展名 mp4，内容却是 webm
+    expect((await uploadVideo('fake.mp4', webmBytes())).status).toBe(400);
+    // 扩展名 webm，内容却是 mp4
+    expect((await uploadVideo('fake.webm', mp4Bytes())).status).toBe(400);
+    // 非视频扩展名
+    expect((await uploadVideo('evil.exe', mp4Bytes())).status).toBe(400);
+    // 学生不能上传
+    expect((await uploadVideo('student.mp4', mp4Bytes(), studentToken)).status).toBe(403);
+  });
+
+  it('POST /api/uploads/video 按 OPENLEARN_VIDEO_MAX_MB 执行上限', async () => {
+    const prev = process.env.OPENLEARN_VIDEO_MAX_MB;
+    process.env.OPENLEARN_VIDEO_MAX_MB = '1';
+    try {
+      const oversized = Buffer.concat([mp4Bytes(), Buffer.alloc(1024 * 1024, 0)]);
+      const res = await uploadVideo('too-big.mp4', oversized);
+      expect(res.status).toBe(413);
+    } finally {
+      if (prev === undefined) delete process.env.OPENLEARN_VIDEO_MAX_MB;
+      else process.env.OPENLEARN_VIDEO_MAX_MB = prev;
+    }
+  });
+
+  it('私有媒资 token：免 Cookie 播放、Range、篡改 / 过期 / 跨用户 / 跨资产均拒绝', async () => {
+    const upload = await uploadVideo('lesson-video.mp4', mp4Bytes());
+    const asset = (await upload.json()) as { assetId: string };
+    createdAssetIds.push(asset.assetId);
+
+    const mintRes = await fetch(`${baseUrl}/api/files/${asset.assetId}/media-token`, {
+      method: 'POST',
+      headers: { ...cookie(studentToken), 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+    expect(mintRes.status).toBe(200);
+    const minted = (await mintRes.json()) as {
+      token: string;
+      url: string;
+      expiresAt: number;
+      refreshCommand: string;
+    };
+    expect(minted.token).toBeTruthy();
+    expect(minted.expiresAt).toBeGreaterThan(Date.now());
+    expect(minted.refreshCommand).toBe('xuean.media_token.issue');
+
+    // 无 Cookie，仅凭 token 播放
+    const play = await fetch(`${baseUrl}${minted.url}`);
+    expect(play.status).toBe(200);
+    expect(play.headers.get('accept-ranges')).toBe('bytes');
+
+    // 带 token 的 Range 仍是 206
+    const rangePlay = await fetch(`${baseUrl}${minted.url}`, { headers: { Range: 'bytes=0-3' } });
+    expect(rangePlay.status).toBe(206);
+    expect(rangePlay.headers.get('content-range')).toBe(`bytes 0-3/${mp4Bytes().length}`);
+
+    // 篡改签名
+    const tampered = minted.token.slice(0, -2) + (minted.token.endsWith('aa') ? 'bb' : 'aa');
+    expect((await fetch(`${baseUrl}/api/files/${asset.assetId}?mt=${tampered}`)).status).toBe(401);
+
+    // 已登录的别人拿着 token → 403（跨用户）
+    expect((await fetch(`${baseUrl}${minted.url}`, { headers: cookie(otherToken) })).status).toBe(403);
+
+    // token 绑定 assetId：换一个资产 → 401
+    const otherUpload = await uploadVideo('other-video.mp4', mp4Bytes());
+    const otherAsset = (await otherUpload.json()) as { assetId: string };
+    createdAssetIds.push(otherAsset.assetId);
+    expect((await fetch(`${baseUrl}/api/files/${otherAsset.assetId}?mt=${minted.token}`)).status).toBe(401);
+  });
+
+  it('平台命令 xuean.media_token.issue 为学生本人签发播放 URL', async () => {
+    const upload = await uploadVideo('command-video.mp4', mp4Bytes());
+    const asset = (await upload.json()) as { assetId: string };
+    createdAssetIds.push(asset.assetId);
+
+    const bus = kernelContainer.commandBus;
+    const cmd = bus.createCommand('xuean.media_token.issue', { assetId: asset.assetId }, `user:${studentId}:student`);
+    const result = (await runWithLessonViewer({ userId: studentId, studentId, role: 'student' }, () =>
+      bus.execute(cmd),
+    )) as { url: string; token: string; expiresAt: number };
+    expect(result.url).toContain('mt=');
+    expect(result.token).toBeTruthy();
+    expect(result.expiresAt).toBeGreaterThan(Date.now());
   });
 });

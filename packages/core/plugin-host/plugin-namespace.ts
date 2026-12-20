@@ -63,7 +63,14 @@ const UUID_V7_PREFIX = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[0-9a-f]{4}-[0-9a-
  * 内核全局命令。插件前端的 invokeCommand 默认会加 `<manifest.id>.` 前缀，
  * 这些命令注册在全局命名空间，不能被改名。新增前必须同步 worker bootstrap 拷贝。
  */
-const KERNEL_GLOBAL_COMMANDS = new Set(['classroom.sendMessage']);
+const KERNEL_GLOBAL_COMMANDS = new Set([
+  'classroom.sendMessage',
+  // 平台提供的「学生本人活动进度写回」通道：插件前端 / 沙箱按裸命令名调用，
+  // 由宿主从会话派生 studentId 并校验 progress:write，不需要插件命名空间前缀。
+  'xuean.activity_progress.report',
+  // 私有媒资播放凭证：沙箱经命令桥按当前查看者换取短时 URL，不直连鉴权 REST。
+  'xuean.media_token.issue',
+]);
 
 export function resolvePluginCommandType(type: string, pluginId: string): string {
   if (KERNEL_GLOBAL_COMMANDS.has(type)) return type;

@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs';
 import type Database from 'better-sqlite3';
 import { v7 as uuidv7 } from 'uuid';
 import { FileStorageExtensionRegistry } from '../../../packages/core/di/file-storage-extension-registry.js';
@@ -28,6 +29,7 @@ import {
   type FileStorageConfig,
   type ReorgOptions,
   type ReorgPlanItem,
+  type StoreFileFromPathInput,
   type StoreFileInput,
   type StoreFileResult,
 } from './types.js';
@@ -435,6 +437,175 @@ export class FileStorageService {
       sizeBytes,
       originalName: processed.originalName,
       mime: processed.mime,
+      deduplicated,
+      metadata: finalMetadata,
+    };
+  }
+
+  /**
+   * 从已落盘的临时文件入库（视频等大文件）。
+   *
+   * 与 {@link store} 的关键差别：不做 `before-store`（该阶段只接收 Buffer），
+   * 物理写入优先 `putFile`（本地 rename / copyFile，零用户态 Buffer），
+   * 其余后端支持 `putStream` 时走流，最后才回退到读 Buffer。
+   */
+  async storeFromFile(input: StoreFileFromPathInput): Promise<StoreFileResult> {
+    const config = this.getConfig();
+    const backendId = input.backendId || config.defaultBackend;
+    const backend = this.resolveBackend(backendId);
+    const assetId = input.assetId || uuidv7();
+    const nowIso = input.createdAt || new Date().toISOString();
+    const nowDate = new Date(nowIso);
+    const accessScope: FileAccessScope =
+      input.context.accessScope && VALID_SCOPES.has(input.context.accessScope)
+        ? input.context.accessScope
+        : input.context.purpose === 'avatar'
+          ? 'public'
+          : input.context.purpose === 'assignment'
+            ? 'assignment'
+            : input.context.purpose === 'question-image'
+              ? 'question'
+              : 'authenticated';
+
+    let deduplicated = false;
+    let blobId = '';
+    let storageKey = '';
+    let wroteNewBlob = false;
+
+    if (config.deduplicateByHash && !input.skipDedup) {
+      const existingBlob = this.db
+        .prepare('SELECT id, storage_key FROM file_blobs WHERE backend_id = ? AND sha256 = ? LIMIT 1')
+        .get(backendId, input.sha256) as { id: string; storage_key: string } | undefined;
+      if (existingBlob && (await backend.exists(existingBlob.storage_key))) {
+        blobId = existingBlob.id;
+        storageKey = existingBlob.storage_key;
+        deduplicated = true;
+      }
+    }
+
+    if (!deduplicated) {
+      blobId = uuidv7();
+      storageKey = renderStorageKey({
+        config,
+        context: { ...input.context, accessScope },
+        originalName: input.originalName,
+        assetId,
+        sha256: input.sha256,
+        now: Number.isNaN(nowDate.getTime()) ? new Date() : nowDate,
+        customResolvers: this.registry.getLayoutTokenResolvers(),
+      });
+      assertValidStorageKey(storageKey);
+      if (typeof backend.putFile === 'function') {
+        await backend.putFile(storageKey, input.filePath, { contentType: input.mime });
+      } else if (typeof backend.putStream === 'function') {
+        await backend.putStream(storageKey, fs.createReadStream(input.filePath), { contentType: input.mime });
+      } else {
+        await backend.put(storageKey, await fs.promises.readFile(input.filePath), { contentType: input.mime });
+      }
+      wroteNewBlob = true;
+    }
+
+    const normalizedAliases = Array.from(new Set((input.aliases ?? []).map(normalizeLegacyAlias).filter(Boolean)));
+    const metadata = input.metadata ?? {};
+
+    try {
+      const insertTx = this.db.transaction(() => {
+        if (deduplicated) {
+          const updated = this.db.prepare('UPDATE file_blobs SET ref_count = ref_count + 1 WHERE id = ?').run(blobId);
+          if (updated.changes === 0) {
+            throw new Error(`Referenced blob ${blobId} disappeared during concurrent delete`);
+          }
+        } else {
+          this.db
+            .prepare(
+              `INSERT INTO file_blobs (id, backend_id, storage_key, sha256, size_bytes, ref_count, created_at)
+               VALUES (?, ?, ?, ?, ?, 1, ?)`,
+            )
+            .run(blobId, backendId, storageKey, input.sha256, input.sizeBytes, nowIso);
+        }
+
+        this.db
+          .prepare(
+            `INSERT INTO file_assets (
+               id, blob_id, original_name, mime, author_id, course_id, lesson_id,
+               purpose, access_scope, metadata_json, deleted_at, created_at
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)`,
+          )
+          .run(
+            assetId,
+            blobId,
+            input.originalName,
+            input.mime,
+            input.context.authorId ?? null,
+            input.context.courseId ?? null,
+            input.context.lessonId ?? null,
+            input.context.purpose || 'attachment',
+            accessScope,
+            Object.keys(metadata).length > 0 ? JSON.stringify(metadata) : null,
+            nowIso,
+          );
+
+        for (const alias of normalizedAliases) {
+          this.db.prepare('INSERT OR REPLACE INTO file_aliases (alias, asset_id) VALUES (?, ?)').run(alias, assetId);
+        }
+      });
+      insertTx();
+    } catch (err) {
+      if (wroteNewBlob) {
+        await backend.delete(storageKey).catch(() => {});
+      }
+      throw err;
+    }
+
+    const localPath = backend instanceof LocalFileStorage ? backend.resolveLocalPath(storageKey) : undefined;
+    const afterPatch = await this.processorRunner.runAfterStore(
+      {
+        assetId,
+        storageKey,
+        backendId,
+        originalName: input.originalName,
+        mime: input.mime,
+        sizeBytes: input.sizeBytes,
+        sha256: input.sha256,
+        localPath,
+        context: { ...input.context, accessScope },
+        metadata,
+      },
+      (bgPatch) => this.mergeAssetMetadata(assetId, bgPatch),
+    );
+    const finalMetadata = Object.keys(afterPatch).length > 0 ? this.mergeAssetMetadata(assetId, afterPatch) : metadata;
+
+    this.options.eventBus?.publish({
+      id: uuidv7(),
+      type: 'file.stored',
+      source: 'core.file-storage',
+      timestamp: Date.now(),
+      payload: {
+        assetId,
+        blobId,
+        backendId,
+        storageKey,
+        purpose: input.context.purpose,
+        mime: input.mime,
+        sizeBytes: input.sizeBytes,
+        sha256: input.sha256,
+        deduplicated,
+        authorId: input.context.authorId ?? null,
+        courseId: input.context.courseId ?? null,
+        lessonId: input.context.lessonId ?? null,
+      },
+    });
+
+    return {
+      assetId,
+      blobId,
+      backendId,
+      storageKey,
+      fileUrl: `/api/files/${assetId}`,
+      sha256: input.sha256,
+      sizeBytes: input.sizeBytes,
+      originalName: input.originalName,
+      mime: input.mime,
       deduplicated,
       metadata: finalMetadata,
     };

@@ -1,7 +1,7 @@
 {
   "generatedBy": "scripts/gen-authz-inventory.mjs",
   "note": "P2-4 基线：存量未声明 scope 的路由。新增路由必须使用 requireScopedAuth 或 declareDataScope，否则测试失败。",
-  "totalRegistrationPoints": 509,
+  "totalRegistrationPoints": 511,
   "legacyRoutes": [
     {
       "method": "DELETE",

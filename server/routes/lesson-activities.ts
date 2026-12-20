@@ -49,6 +49,7 @@ import {
   type SubmissionAggregator,
 } from '../../packages/core/submission-adapter/index.js';
 import { publishActivityCompleted } from '../../packages/core/events/activity-events.js';
+import { currentLessonViewer, studentIdFromViewer } from '../../packages/core/di/lesson-viewer.js';
 import { CLASSROOM_EVENTS, publishClassroomEventDetached } from '../classroom-events.js';
 import { loadLessonClassId } from '../services/classroom-class-lock.js';
 import { validateRunSubmission } from '../services/classroom-activity-runs.js';
@@ -191,6 +192,14 @@ function requestSession(req: Request): AccessSession {
 
 function now() {
   return Date.now();
+}
+
+/** 平台命令的错误出口：带 HTTP 状态与机器可读 code，便于插件桥区分 4xx 语义。 */
+function commandError(message: string, status: number, code: string): Error & { status: number; code: string } {
+  const err = new Error(message) as Error & { status: number; code: string };
+  err.status = status;
+  err.code = code;
+  return err;
 }
 
 /** 课节 timeline（JSON）里的环节 id 集合；JSON 损坏 / 无环节时按空处理。 */
@@ -1334,6 +1343,121 @@ export function registerLessonActivitiesRoutes(ctx: ServerContext) {
     );
   };
 
+  interface ActivityProgressWriteInput {
+    activity: ActivityRow;
+    activityId: string;
+    studentId: string;
+    status: string;
+    progressPercent: number | null;
+    submission?: unknown;
+    selfEval?: unknown;
+    actorRole: 'student' | 'teacher' | 'administrator';
+    runId?: string | null;
+  }
+
+  /**
+   * 写一条 activity_progress 并发布进度事件。
+   *
+   * 抽成公共出口是为了让 HTTP 上报（POST /progress）与插件命令
+   * （`xuean.activity_progress.report`）共用同一份 SQL、revision 与事件语义，
+   * 避免两条写入路径的字段/默认值分叉。
+   */
+  const writeActivityProgress = (input: ActivityProgressWriteInput) => {
+    const { activity, activityId, studentId, status, progressPercent, submission, selfEval } = input;
+    const ts = now();
+
+    // submission: string | { type: 'text'|'file'|'link', content: string, url?: string }
+    // 非空才写入；空字符串/undefined/null 不覆盖已有提交
+    const hasSubmission =
+      submission != null && submission !== '' && (typeof submission === 'string' || typeof submission === 'object');
+    const submissionJson = hasSubmission ? JSON.stringify(submission) : undefined;
+
+    // selfEval: { score: number, comment: string }
+    const hasSelfEval = selfEval != null && typeof selfEval === 'object';
+    const selfEvalJson = hasSelfEval ? JSON.stringify(selfEval) : undefined;
+
+    // 行版本号与事件版本号同源：一次写库只取一个 revision，事件原样复用
+    const progressRevision = nextProgressRevision(ts);
+
+    // verified 只能由 verify 端点写入
+    if (submissionJson && selfEvalJson) {
+      db.prepare(
+        `INSERT INTO activity_progress (activity_id, student_id, status, progress_percent, verified, last_activity_at, submission_json, self_eval_json, revision)
+         VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?)
+         ON CONFLICT(activity_id, student_id) DO UPDATE SET
+           status = excluded.status,
+           progress_percent = excluded.progress_percent,
+           last_activity_at = excluded.last_activity_at,
+           submission_json = excluded.submission_json,
+           self_eval_json = excluded.self_eval_json,
+           revision = excluded.revision`,
+      ).run(activityId, studentId, status, progressPercent ?? 0, ts, submissionJson, selfEvalJson, progressRevision);
+    } else if (submissionJson) {
+      db.prepare(
+        `INSERT INTO activity_progress (activity_id, student_id, status, progress_percent, verified, last_activity_at, submission_json, revision)
+         VALUES (?, ?, ?, ?, 0, ?, ?, ?)
+         ON CONFLICT(activity_id, student_id) DO UPDATE SET
+           status = excluded.status,
+           progress_percent = excluded.progress_percent,
+           last_activity_at = excluded.last_activity_at,
+           submission_json = excluded.submission_json,
+           revision = excluded.revision`,
+      ).run(activityId, studentId, status, progressPercent ?? 0, ts, submissionJson, progressRevision);
+    } else if (selfEvalJson) {
+      db.prepare(
+        `INSERT INTO activity_progress (activity_id, student_id, status, progress_percent, verified, last_activity_at, self_eval_json, revision)
+         VALUES (?, ?, ?, ?, 0, ?, ?, ?)
+         ON CONFLICT(activity_id, student_id) DO UPDATE SET
+           status = excluded.status,
+           progress_percent = excluded.progress_percent,
+           last_activity_at = excluded.last_activity_at,
+           self_eval_json = excluded.self_eval_json,
+           revision = excluded.revision`,
+      ).run(activityId, studentId, status, progressPercent ?? 0, ts, selfEvalJson, progressRevision);
+    } else {
+      db.prepare(
+        `INSERT INTO activity_progress (activity_id, student_id, status, progress_percent, verified, last_activity_at, revision)
+         VALUES (?, ?, ?, ?, 0, ?, ?)
+         ON CONFLICT(activity_id, student_id) DO UPDATE SET
+           status = excluded.status,
+           progress_percent = excluded.progress_percent,
+           last_activity_at = excluded.last_activity_at,
+           revision = excluded.revision`,
+      ).run(activityId, studentId, status, progressPercent ?? 0, ts, progressRevision);
+    }
+
+    const row = readDb
+      .prepare('SELECT * FROM activity_progress WHERE activity_id = ? AND student_id = ?')
+      .get(activityId, studentId);
+    publishActivityProgressEvent({
+      lessonId: activity.lesson_id,
+      activityId,
+      studentId,
+      status,
+      progressPercent: progressPercent ?? 0,
+      verified: false,
+      actorRole: input.actorRole,
+      occurredAt: ts,
+      revision: progressRevision,
+    });
+    if (input.runId) {
+      // 只广播「这个运行有新提交」，不带学生身份与作答内容：
+      // 大屏与教师端据此立即回拉聚合，而非等下一次轮询。
+      publishClassroomEventDetached(
+        CLASSROOM_EVENTS.ACTIVITY_RUN_CHANGED,
+        {
+          lessonId: activity.lesson_id,
+          classId: loadLessonClassId(readDb, activity.lesson_id),
+          runId: input.runId,
+          activityId: `xuean:${activityId}`,
+          occurredAt: ts,
+        },
+        { source: 'server.lesson-activity', correlationId: activity.lesson_id },
+      );
+    }
+    return row;
+  };
+
   // 活动进度上报（学生自报，verified 保持 0）
   const submitProgressHandler = (req: Request, res: Response) => {
     try {
@@ -1418,106 +1542,17 @@ export function registerLessonActivitiesRoutes(ctx: ServerContext) {
       }
 
       const percent = Number.isFinite(progressPercent) ? Math.max(0, Math.min(100, Number(progressPercent))) : null;
-      const ts = now();
-
-      // submission: string | { type: 'text'|'file'|'link', content: string, url?: string }
-      // 非空才写入；空字符串/undefined/null 不覆盖已有提交
-      const hasSubmission =
-        submission != null && submission !== '' && (typeof submission === 'string' || typeof submission === 'object');
-      const submissionJson = hasSubmission ? JSON.stringify(submission) : undefined;
-
-      // selfEval: { score: number, comment: string }
-      const hasSelfEval = selfEval != null && typeof selfEval === 'object';
-      const selfEvalJson = hasSelfEval ? JSON.stringify(selfEval) : undefined;
-
-      // 行版本号与事件版本号同源：一次写库只取一个 revision，事件原样复用
-      const progressRevision = nextProgressRevision(ts);
-
-      // verified 只能由 verify 端点写入
-      if (submissionJson && selfEvalJson) {
-        db.prepare(
-          `INSERT INTO activity_progress (activity_id, student_id, status, progress_percent, verified, last_activity_at, submission_json, self_eval_json, revision)
-           VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?)
-           ON CONFLICT(activity_id, student_id) DO UPDATE SET
-             status = excluded.status,
-             progress_percent = excluded.progress_percent,
-             last_activity_at = excluded.last_activity_at,
-             submission_json = excluded.submission_json,
-             self_eval_json = excluded.self_eval_json,
-             revision = excluded.revision`,
-        ).run(
-          activityId,
-          finalStudentId,
-          finalStatus,
-          percent ?? 0,
-          ts,
-          submissionJson,
-          selfEvalJson,
-          progressRevision,
-        );
-      } else if (submissionJson) {
-        db.prepare(
-          `INSERT INTO activity_progress (activity_id, student_id, status, progress_percent, verified, last_activity_at, submission_json, revision)
-           VALUES (?, ?, ?, ?, 0, ?, ?, ?)
-           ON CONFLICT(activity_id, student_id) DO UPDATE SET
-             status = excluded.status,
-             progress_percent = excluded.progress_percent,
-             last_activity_at = excluded.last_activity_at,
-             submission_json = excluded.submission_json,
-             revision = excluded.revision`,
-        ).run(activityId, finalStudentId, finalStatus, percent ?? 0, ts, submissionJson, progressRevision);
-      } else if (selfEvalJson) {
-        db.prepare(
-          `INSERT INTO activity_progress (activity_id, student_id, status, progress_percent, verified, last_activity_at, self_eval_json, revision)
-           VALUES (?, ?, ?, ?, 0, ?, ?, ?)
-           ON CONFLICT(activity_id, student_id) DO UPDATE SET
-             status = excluded.status,
-             progress_percent = excluded.progress_percent,
-             last_activity_at = excluded.last_activity_at,
-             self_eval_json = excluded.self_eval_json,
-             revision = excluded.revision`,
-        ).run(activityId, finalStudentId, finalStatus, percent ?? 0, ts, selfEvalJson, progressRevision);
-      } else {
-        db.prepare(
-          `INSERT INTO activity_progress (activity_id, student_id, status, progress_percent, verified, last_activity_at, revision)
-           VALUES (?, ?, ?, ?, 0, ?, ?)
-           ON CONFLICT(activity_id, student_id) DO UPDATE SET
-             status = excluded.status,
-             progress_percent = excluded.progress_percent,
-             last_activity_at = excluded.last_activity_at,
-             revision = excluded.revision`,
-        ).run(activityId, finalStudentId, finalStatus, percent ?? 0, ts, progressRevision);
-      }
-
-      const row = readDb
-        .prepare('SELECT * FROM activity_progress WHERE activity_id = ? AND student_id = ?')
-        .get(activityId, finalStudentId);
-      publishActivityProgressEvent({
-        lessonId: activity.lesson_id,
+      const row = writeActivityProgress({
+        activity,
         activityId,
         studentId: finalStudentId,
         status: finalStatus,
-        progressPercent: percent ?? 0,
-        verified: false,
+        progressPercent: percent,
+        submission,
+        selfEval,
         actorRole: privileged ? (isAdministrator(session) ? 'administrator' : 'teacher') : 'student',
-        occurredAt: ts,
-        revision: progressRevision,
+        runId,
       });
-      if (runId) {
-        // 只广播「这个运行有新提交」，不带学生身份与作答内容：
-        // 大屏与教师端据此立即回拉聚合，而非等下一次轮询。
-        publishClassroomEventDetached(
-          CLASSROOM_EVENTS.ACTIVITY_RUN_CHANGED,
-          {
-            lessonId: activity.lesson_id,
-            classId: loadLessonClassId(readDb, activity.lesson_id),
-            runId,
-            activityId: `xuean:${activityId}`,
-            occurredAt: ts,
-          },
-          { source: 'server.lesson-activity', correlationId: activity.lesson_id },
-        );
-      }
       res.json(row);
     } catch (err: unknown) {
       sendSafeError(res, err);
@@ -1533,6 +1568,138 @@ export function registerLessonActivitiesRoutes(ctx: ServerContext) {
     requireActivityInLesson,
     submitProgressHandler,
   );
+
+  // ══════════════════════════════════════════════════════════════════════
+  // 插件写回本人活动进度（视频等第三方活动）
+  // ══════════════════════════════════════════════════════════════════════
+  //
+  // 平台命令 `xuean.activity_progress.report` + 能力 `progress:write`：
+  // - 只允许写调用者**本人**的 activity_progress 行，studentId 由宿主从
+  //   当前 LessonViewer 派生（插件命令的 HTTP 入口会把会话绑定进来）；
+  // - 与 POST /progress 共用 writeActivityProgress，SQL / revision / 事件一致；
+  // - 缺少 action descriptor 会被内核 default-deny，所以 descriptor 必须与 handler 成对出现。
+  // - `exposeToAgent: false`：这是学生自报通道，不应被 AI Agent 代学生调用。
+  const XUEAN_ACTIVITY_PROGRESS_REPORT = 'xuean.activity_progress.report';
+  const actionRegistry = kernelContainer.actionRegistry;
+
+  try {
+    actionRegistry.register({
+      id: 'core-xuean-activity-progress-report',
+      commandType: XUEAN_ACTIVITY_PROGRESS_REPORT,
+      description:
+        '学生本人上报学案活动（含第三方视频活动）的学习进度。只写自己的进度行；' +
+        'progressPercent 为 0-100，status 仅允许 not_started / in_progress / submitted。',
+      // 字面量：audit-tools/agent_facts.py 只从源码里抽取 capabilityRequired 后的字面量字符串，
+      // 写成常量引用会让该命令在事实表里不可见。
+      capabilityRequired: 'progress:write',
+      exposeToAgent: false,
+      inputSchema: {
+        type: 'OBJECT',
+        properties: {
+          activityId: { type: 'STRING', description: '学案活动 ID' },
+          progressPercent: { type: 'NUMBER', description: '学习进度百分比，0-100' },
+          status: {
+            type: 'STRING',
+            description: '可选：not_started / in_progress / submitted；graded 只能由教师批阅写入',
+          },
+          submission: { description: '可选：播放位置等插件自定义状态（JSON 安全值）' },
+          runId: { type: 'STRING', description: '可选：课堂活动运行实例 ID' },
+          studentId: { type: 'STRING', description: '仅用于越权校验：传入他人 ID 会被拒绝' },
+        },
+        required: ['activityId', 'progressPercent'],
+      },
+    });
+  } catch {
+    /* already registered */
+  }
+
+  try {
+    kernelContainer.commandBus.registerHandler(XUEAN_ACTIVITY_PROGRESS_REPORT, {
+      execute: async (cmd: { payload?: unknown }) => {
+        const payload = (
+          cmd.payload && typeof cmd.payload === 'object' && !Array.isArray(cmd.payload) ? cmd.payload : {}
+        ) as Record<string, unknown>;
+
+        const activityId = typeof payload.activityId === 'string' ? payload.activityId.trim() : '';
+        if (!activityId) {
+          throw commandError('activityId required', 400, 'XUEAN_PROGRESS_INVALID_PAYLOAD');
+        }
+
+        // 身份只认宿主绑定的会话，插件无法自报学生身份。
+        const viewer = currentLessonViewer();
+        if (!viewer) {
+          throw commandError('Xuean activity progress requires a signed-in user', 403, 'XUEAN_PROGRESS_FORBIDDEN');
+        }
+        const studentId = studentIdFromViewer(viewer);
+        if (!studentId) {
+          throw commandError('Only a student can report their own activity progress', 403, 'XUEAN_PROGRESS_FORBIDDEN');
+        }
+        if (payload.studentId != null && String(payload.studentId) !== studentId) {
+          throw commandError('Forbidden: cannot write another student progress', 403, 'XUEAN_PROGRESS_FORBIDDEN');
+        }
+
+        const activity = readDb
+          .prepare(
+            'SELECT la.*, l.creator_id FROM lesson_activities la JOIN lessons l ON l.id = la.lesson_id WHERE la.id = ?',
+          )
+          .get(activityId) as ActivityRow | undefined;
+        if (!activity) {
+          throw commandError('Activity not found', 404, 'XUEAN_PROGRESS_ACTIVITY_NOT_FOUND');
+        }
+        if (!canSeeLesson(readDb, viewer, activity.lesson_id)) {
+          throw commandError('Forbidden', 403, 'XUEAN_PROGRESS_FORBIDDEN');
+        }
+
+        const rawPercent = payload.progressPercent;
+        if (typeof rawPercent !== 'number' || !Number.isFinite(rawPercent)) {
+          throw commandError('progressPercent must be a finite number', 400, 'XUEAN_PROGRESS_INVALID_PAYLOAD');
+        }
+        const progressPercent = Math.max(0, Math.min(100, rawPercent));
+
+        let status = 'in_progress';
+        if (payload.status != null) {
+          if (typeof payload.status !== 'string' || !STUDENT_PROGRESS_STATUS.has(payload.status)) {
+            throw commandError(
+              'Invalid status: students may only set not_started / in_progress / submitted',
+              403,
+              'XUEAN_PROGRESS_FORBIDDEN',
+            );
+          }
+          status = payload.status;
+        }
+
+        let runId: string | null = null;
+        if (payload.runId != null) {
+          if (typeof payload.runId !== 'string' || !payload.runId.trim()) {
+            throw commandError('runId must be a non-empty string', 400, 'XUEAN_PROGRESS_INVALID_PAYLOAD');
+          }
+          runId = payload.runId.trim();
+          const runValidation = validateRunSubmission(db, {
+            runId,
+            activityId,
+            studentId,
+            enforceMembership: true,
+          });
+          if (!runValidation.ok) {
+            throw commandError(runValidation.error, runValidation.status, 'XUEAN_PROGRESS_RUN_INVALID');
+          }
+        }
+
+        return writeActivityProgress({
+          activity,
+          activityId,
+          studentId,
+          status,
+          progressPercent,
+          submission: payload.submission,
+          actorRole: 'student',
+          runId,
+        });
+      },
+    });
+  } catch {
+    /* already registered */
+  }
 
   // ══════════════════════════════════════════════════════════════════════
   // 教师端：批阅 + 进度面板
