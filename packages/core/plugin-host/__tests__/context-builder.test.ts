@@ -32,6 +32,7 @@ import {
   ICoursewareRuntimeScriptRegistryToken,
 } from '../../di/interfaces.js';
 import { Token } from '../../di/token.js';
+import type { PlatformCommand } from '../../command-bus/index.js';
 import type { ActionDescriptor } from '../../registry/index.js';
 import type { Manifest } from '../../esm-loader/manifest-schema.js';
 import type { PluginContext } from '../types.js';
@@ -412,7 +413,8 @@ describe('buildContext', () => {
       const ctx = await setupContext({ registry });
       const execute = rawCommandBus.execute as unknown as ReturnType<typeof vi.fn>;
       // 插件侧只用到 type 字段；这里用最小形状调用，避免为测试构造完整 ICommand
-      const exec: (type: string) => Promise<unknown> = (type) => ctx.services.commandBus!.execute({ type });
+      const exec: (type: string) => Promise<unknown> = (type) =>
+        ctx.services.commandBus!.execute({ type } as PlatformCommand);
       const sentType = (index: number): unknown => (execute.mock.calls[index][0] as { type?: unknown }).type;
       return { exec, execute, sentType };
     }
