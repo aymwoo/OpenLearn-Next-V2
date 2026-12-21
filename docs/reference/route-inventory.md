@@ -553,23 +553,23 @@
 | GET    | `/api/plugins/:id(*)/snapshots`             | `requireAuth('administrator')`                                            | —               | 1862 |
 | POST   | `/api/plugins/:id(*)/rollback`              | `requireAuth('administrator')`                                            | —               | 1877 |
 | DELETE | `/api/plugins/:id(*)/snapshots/:snapshotId` | `requireAuth('administrator')`                                            | —               | 1904 |
-| DELETE | `/api/plugins/:id(*)`                       | `requireAuth('administrator')`                                            | —               | 1931 |
-| GET    | `/api/plugins/:id(*)`                       | —（匿名）                                                                 | —               | 1965 |
-| POST   | `/api/plugins`                              | `requireAuth('administrator')`                                            | —               | 1995 |
-| POST   | `/api/plugins/upload-zip`                   | `requireAuth('administrator')`                                            | —               | 2007 |
-| POST   | `/api/plugins/upload-zip-raw`               | `requireAuth('administrator')`                                            | —               | 2031 |
-| POST   | `/api/plugins/:id(*)/update-zip-raw`        | `requireAuth('administrator')`                                            | —               | 2159 |
-| POST   | `/api/plugins/execute-command`              | `requireScopedAuth('authenticated')`                                      | `authenticated` | 2235 |
-| POST   | `/api/plugins/:id(*)/sandbox-command`       | `requireScopedAuth('authenticated')`                                      | `authenticated` | 2299 |
-| POST   | `/api/plugins/:id(*)/public-routes`         | `requireAuth('administrator')`                                            | —               | 2351 |
-| ALL    | `/api/plugins/:pluginId/*`                  | —（匿名）                                                                 | —               | 2379 |
-| GET    | `/api/ai-providers`                         | `requireScopedAuth('self', 'teacher', 'administrator')`                   | `self`          | 2382 |
-| POST   | `/api/ai-providers`                         | `requireScopedAuth('self', 'teacher', 'administrator')`                   | `self`          | 2411 |
-| PUT    | `/api/ai-providers/:id`                     | `requireScopedAuth('self', 'teacher', 'administrator')`                   | `self`          | 2456 |
-| DELETE | `/api/ai-providers/:id`                     | `requireScopedAuth('self', 'teacher', 'administrator')`                   | `self`          | 2524 |
-| GET    | `/api/site-settings`                        | —（匿名）                                                                 | —               | 2558 |
-| PUT    | `/api/site-settings`                        | `requireAuth('administrator')`                                            | —               | 2595 |
-| POST   | `/api/ai-providers/test`                    | `requireScopedAuth('self', 'teacher', 'administrator')` + `safeAiLimiter` | `self`          | 2773 |
+| DELETE | `/api/plugins/:id(*)`                       | `内联中间件` + `requireAuth('administrator')`                             | —               | 1940 |
+| GET    | `/api/plugins/:id(*)`                       | —（匿名）                                                                 | —               | 1985 |
+| POST   | `/api/plugins`                              | `requireAuth('administrator')`                                            | —               | 2015 |
+| POST   | `/api/plugins/upload-zip`                   | `requireAuth('administrator')`                                            | —               | 2027 |
+| POST   | `/api/plugins/upload-zip-raw`               | `requireAuth('administrator')`                                            | —               | 2051 |
+| POST   | `/api/plugins/:id(*)/update-zip-raw`        | `requireAuth('administrator')`                                            | —               | 2179 |
+| POST   | `/api/plugins/execute-command`              | `requireScopedAuth('authenticated')`                                      | `authenticated` | 2255 |
+| POST   | `/api/plugins/:id(*)/sandbox-command`       | `requireScopedAuth('authenticated')`                                      | `authenticated` | 2319 |
+| POST   | `/api/plugins/:id(*)/public-routes`         | `requireAuth('administrator')`                                            | —               | 2371 |
+| ALL    | `/api/plugins/:pluginId/*`                  | —（匿名）                                                                 | —               | 2399 |
+| GET    | `/api/ai-providers`                         | `requireScopedAuth('self', 'teacher', 'administrator')`                   | `self`          | 2402 |
+| POST   | `/api/ai-providers`                         | `requireScopedAuth('self', 'teacher', 'administrator')`                   | `self`          | 2431 |
+| PUT    | `/api/ai-providers/:id`                     | `requireScopedAuth('self', 'teacher', 'administrator')`                   | `self`          | 2476 |
+| DELETE | `/api/ai-providers/:id`                     | `requireScopedAuth('self', 'teacher', 'administrator')`                   | `self`          | 2544 |
+| GET    | `/api/site-settings`                        | —（匿名）                                                                 | —               | 2578 |
+| PUT    | `/api/site-settings`                        | `requireAuth('administrator')`                                            | —               | 2615 |
+| POST   | `/api/ai-providers/test`                    | `requireScopedAuth('self', 'teacher', 'administrator')` + `safeAiLimiter` | `self`          | 2793 |
 
 ## server/routes/processes.ts（5 个）
 
