@@ -39,6 +39,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Fixes
 
+- **修复插件命令前缀回退只认旧文案、第三方插件因此无法派发宿主命令（Issue IKW CBR）**：`ctx.services.commandBus.execute` 的「加前缀未命中就回退裸名」逻辑原先只匹配 CommandBus 的 `No handler registered for command:`；而内核 default-deny 拦截器在 handler 查找**之前**就以 `code = COMMAND_NOT_REGISTERED`（`[Security] ... has no registered action descriptor`）拒绝，加前缀后的插件命令必然先撞上这条错误面，回退分支一次都进不去 —— 表现为「第三方插件无法派发任何宿主命令」，拿到的还是 403 授权拒绝措辞。
+  - `context-builder.ts` 抽出 `isCommandNotRegisteredError()`：优先按错误码 `COMMAND_NOT_REGISTERED` 判定，再兜底兼容两套文案（CommandBus 的 `No handler registered for command` 与内核的 `no registered action descriptor`），回退语义与 capability 校验不变。
+  - 测试：`context-builder.test.ts` 新增 Test 4d/4e/4f —— default-deny 回退、旧文案回退回归、以及 handler 内部业务异常**不**触发回退（不重复派发）。
+  - 文档：`docs/agent/reference/command-and-event.md` §3 补两条「未注册」错误面对照表。
+
 - **修复 `editor.header.action` 的 `view` 被 manifest schema 静默剔除、声明式头部动作不渲染（Issue IKWCBJ）**：该槽位的 zod schema 只声明了 `id / label / icon / commandType`，而 zod 的 `z.object` 默认 strip 未声明键 —— 插件在 manifest 里写 `view: "storage/xxx.html"` 时，安装期校验能通过、入库后 `view` 已消失；条目既没有组件也没有 `commandType` 可退化成按钮，渲染器只能 `return null`，表现为「顶栏动作声明成功但界面空白，且日志无任何报错」，与 `class.tab` 在 0.8.1 修掉的是同一类问题。
   - `manifest-schema.ts` 的 `editorHeaderActionSchema` 补 `view: z.string().min(1).optional()`（空字符串仍被拒，避免拼错路径静默关掉沙箱）；`contribution-registry.ts` 的 `EditorHeaderActionConfig` 同步声明 `view?: string`，SDK 的 `generated.d.ts` 随 `scripts/build-plugin-sdk.mjs` 重新生成。
   - 测试：`manifest-schema.test.ts` 的「view 不被 strip」用例补 `class.tab` 与 `editor.header.action` 两行；`lesson-editor-header-action-extension.test.tsx` 新增两条渲染用例 —— 只有 `commandType` 的声明式条目渲染为行内按钮并走 `/api/plugins/execute-command`，声明 `view` 的条目渲染为 `/plugins/<id>/<view>` 的沙箱 iframe。

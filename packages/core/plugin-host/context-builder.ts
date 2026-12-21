@@ -244,6 +244,32 @@ async function warnOnMissingActionDescriptor(
 }
 
 /**
+ * 判定错误是否表示「该命令类型没有注册」，从而可以尝试前缀回退（IKW CBR）。
+ *
+ * 宿主有两条彼此独立的「命令未注册」错误面：
+ *
+ * 1. CommandBus 找不到 handler —— `No handler registered for command: <type>`
+ *    （`packages/core/command-bus/index.ts`），不带错误码；
+ * 2. 内核 default-deny 拦截器在 handler 查找**之前**就拒绝 ——
+ *    `[Security] Command "<type>" has no registered action descriptor ...`
+ *    （`packages/core/kernel/index.ts`），带 `code = COMMAND_NOT_REGISTERED`
+ *    与 `status = 403`。
+ *
+ * 前缀回退原先只匹配第 1 种文案。插件派发宿主命令时，加前缀后的类型既没有
+ * descriptor 也没有 handler，于是先撞上第 2 种错误，回退分支整段跳过 ——
+ * 表现为「第三方插件无法派发任何宿主命令」，且拿到的还是授权拒绝的措辞。
+ *
+ * 判定优先用错误码（文案会随提示优化漂移），再兜底匹配两套文案。
+ */
+function isCommandNotRegisteredError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const { code, message } = err as { code?: unknown; message?: unknown };
+  if (code === 'COMMAND_NOT_REGISTERED') return true;
+  if (typeof message !== 'string') return false;
+  return /No handler registered for command/i.test(message) || /no registered action descriptor/i.test(message);
+}
+
+/**
  * 包装 ICommandBusService：对 registerHandler 自动调用 tracker.track()。
  *
  * 迁移自 PluginRuntime lines 298-324。
@@ -325,11 +351,11 @@ function wrapCommandBus(
       try {
         return await commandBus.execute(prefixedCmd as never);
       } catch (e: any) {
-        // If the prefixed type doesn't exist in CommandBus, try fallback to the unprefixed type
-        // (e.g. kernel system commands like whiteboard.draw, vfs.write_file that plugins call)
-        const isNoHandler =
-          typeof e?.message === 'string' && e.message.startsWith('No handler registered for command:');
-        if (isNoHandler) {
+        // If the prefixed type doesn't exist in the main CommandBus, try fallback to the unprefixed
+        // type (e.g. kernel system commands like whiteboard.draw, vfs.write_file that plugins call).
+        // 「不存在」有两条错误面：CommandBus 的 No handler registered 与内核 default-deny 的
+        // COMMAND_NOT_REGISTERED —— 只认前者会让回退对插件派发宿主命令完全失效（IKW CBR）。
+        if (isCommandNotRegisteredError(e)) {
           const unprefixedType = stripPluginCommandPrefix(rawType, manifestId || pluginId);
           if (unprefixedType !== prefixedCmd.type) {
             return await commandBus.execute(
