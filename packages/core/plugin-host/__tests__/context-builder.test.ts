@@ -32,6 +32,7 @@ import {
   ICoursewareRuntimeScriptRegistryToken,
 } from '../../di/interfaces.js';
 import { Token } from '../../di/token.js';
+import type { PlatformCommand } from '../../command-bus/index.js';
 import type { ActionDescriptor } from '../../registry/index.js';
 import type { Manifest } from '../../esm-loader/manifest-schema.js';
 import type { PluginContext } from '../types.js';
@@ -400,6 +401,62 @@ describe('buildContext', () => {
     } finally {
       warn.mockRestore();
     }
+  });
+
+  // ── Test 4d / 4e / 4f：IKW CBR — 前缀回退必须认得 default-deny 的错误面 ──
+
+  describe('services.commandBus.execute 前缀回退（IKW CBR）', () => {
+    /** 取出被包装的原始 commandBus.execute 以便按调用次序编排返回值 */
+    async function setupExecute() {
+      const registry = await setupRegistry();
+      const rawCommandBus = await registry.resolve(ICommandBusServiceToken);
+      const ctx = await setupContext({ registry });
+      const execute = rawCommandBus.execute as unknown as ReturnType<typeof vi.fn>;
+      // 插件侧只用到 type 字段；这里用最小形状调用，避免为测试构造完整 ICommand
+      const exec: (type: string) => Promise<unknown> = (type) =>
+        ctx.services.commandBus!.execute({ type } as PlatformCommand);
+      const sentType = (index: number): unknown => (execute.mock.calls[index][0] as { type?: unknown }).type;
+      return { exec, execute, sentType };
+    }
+
+    it('Test 4d: 内核 default-deny（code=COMMAND_NOT_REGISTERED）时回退到未加前缀的类型', async () => {
+      const { exec, execute, sentType } = await setupExecute();
+      const denied = Object.assign(
+        new Error(
+          '[Security] Command "test-plugin.whiteboard.draw" has no registered action descriptor and is denied by default.',
+        ),
+        { code: 'COMMAND_NOT_REGISTERED', status: 403 },
+      );
+      execute.mockRejectedValueOnce(denied).mockResolvedValueOnce({ ok: true });
+
+      await expect(exec('whiteboard.draw')).resolves.toEqual({ ok: true });
+
+      expect(execute).toHaveBeenCalledTimes(2);
+      expect(sentType(0)).toBe('test-plugin.whiteboard.draw');
+      expect(sentType(1)).toBe('whiteboard.draw');
+    });
+
+    it('Test 4e: CommandBus 的旧文案（No handler registered for command）仍可回退', async () => {
+      const { exec, execute, sentType } = await setupExecute();
+      execute
+        .mockRejectedValueOnce(new Error('No handler registered for command: test-plugin.vfs.write_file'))
+        .mockResolvedValueOnce({ ok: true });
+
+      await expect(exec('vfs.write_file')).resolves.toEqual({ ok: true });
+
+      expect(execute).toHaveBeenCalledTimes(2);
+      expect(sentType(1)).toBe('vfs.write_file');
+    });
+
+    it('Test 4f: 非「未注册」类错误（handler 内部抛错）不回退，原样抛出', async () => {
+      const { exec, execute } = await setupExecute();
+      execute.mockRejectedValueOnce(new Error('downstream failure inside handler'));
+
+      await expect(exec('whiteboard.draw')).rejects.toThrow('downstream failure inside handler');
+
+      // 只有一次调用：不能因为业务异常而重复派发命令
+      expect(execute).toHaveBeenCalledTimes(1);
+    });
   });
 
   // ── Test 5 ──────────────────────────────────────────────────────────

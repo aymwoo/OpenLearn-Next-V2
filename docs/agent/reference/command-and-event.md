@@ -153,7 +153,7 @@ const rawType = command.type || command.commandType;   // 两种字段名都接�
 const prefixedCmd = bindPluginCommand({ ...command, type: resolveType(rawType) }, hostActor);
 try { return await commandBus.execute(prefixedCmd); }
 catch (e) {
-  if (e.message.startsWith('No handler registered for command:')) {
+  if (isCommandNotRegisteredError(e)) {
     // 回退到未加前缀的形态 —— 让插件能调内核系统命令（whiteboard.draw / vfs.write_file）
     return await commandBus.execute(bindPluginCommand({ ...command, type: stripPluginCommandPrefix(rawType, ...) }, hostActor));
   }
@@ -166,6 +166,18 @@ catch (e) {
 `<manifest.id>.whiteboard.draw`，未命中再回退 `whiteboard.draw`。
 所以**调内核命令不需要写裸名特例**。
 ```
+
+`isCommandNotRegisteredError` 同时认两条「未注册」错误面（IKW CBR）：
+
+| 错误面                    | 出处                                 | 判据                                                                                               |
+| ------------------------- | ------------------------------------ | -------------------------------------------------------------------------------------------------- |
+| CommandBus 找不到 handler | `packages/core/command-bus/index.ts` | 文案 `No handler registered for command: <type>`（无错误码）                                       |
+| 内核 default-deny 拦截器  | `packages/core/kernel/index.ts`      | `code === 'COMMAND_NOT_REGISTERED'`，文案 `[Security] ... has no registered action descriptor ...` |
+
+只匹配前者会漏掉后者：default-deny 在 handler 查找**之前**就拒绝，而加前缀后的
+插件命令既没有 descriptor 也没有 handler，于是插件派发宿主命令时拿到的永远是
+403 授权拒绝，回退分支一次都进不去 —— 表现为「第三方插件无法派发任何宿主命令」。
+判定优先用错误码，再兜底匹配两套文案。
 
 ### 3.1 身份不可伪造（`plugin-command.ts`）
 

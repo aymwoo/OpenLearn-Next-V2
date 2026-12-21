@@ -39,6 +39,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Fixes
 
+- **修复插件命令前缀回退只认旧文案、第三方插件因此无法派发宿主命令（Issue IKW CBR）**：`ctx.services.commandBus.execute` 的「加前缀未命中就回退裸名」逻辑原先只匹配 CommandBus 的 `No handler registered for command:`；而内核 default-deny 拦截器在 handler 查找**之前**就以 `code = COMMAND_NOT_REGISTERED`（`[Security] ... has no registered action descriptor`）拒绝，加前缀后的插件命令必然先撞上这条错误面，回退分支一次都进不去 —— 表现为「第三方插件无法派发任何宿主命令」，拿到的还是 403 授权拒绝措辞。
+  - `context-builder.ts` 抽出 `isCommandNotRegisteredError()`：优先按错误码 `COMMAND_NOT_REGISTERED` 判定，再兜底兼容两套文案（CommandBus 的 `No handler registered for command` 与内核的 `no registered action descriptor`），回退语义与 capability 校验不变。
+  - 测试：`context-builder.test.ts` 新增 Test 4d/4e/4f —— default-deny 回退、旧文案回退回归、以及 handler 内部业务异常**不**触发回退（不重复派发）。
+  - 文档：`docs/agent/reference/command-and-event.md` §3 补两条「未注册」错误面对照表。
+
 - **`DELETE /api/plugins/:id(*)` 通配抢先吃掉插件子路径，删除插件自定义资源变成「假成功卸载」（Issue IKWCBP）**：同文件的 `GET /api/plugins/:id(*)` 早已为「多段 manifest id + 子路径」做避让，DELETE 通配没有 —— `DELETE /api/plugins/<id>/items` 会以 `pluginId = "<id>/items"` 走 `plugin.uninstall`：目标数据没删、响应照样回 200，还落一条误导性的卸载审计。现新增一个前置避让中间件：`req.params.id` 含 `/`（且不是编码后的 `%2F`）时 `next('route')`，把请求交给文件末尾注册的插件 RESTful 网关（`app.all('/api/plugins/:pluginId/*')`），只有精确的 `/api/plugins/:id` 仍是卸载。用 `next('route')` 而不是 `next()` 是因为后者会继续跑本路由的 `requireAuth('administrator')`，而网关端点在教师/学生侧同样可达；同时 `requireAuth` 仍作为声明式中间件保留，授权清单可静态识别（`docs/reference/route-inventory.md` 与 `authorization-matrix.md` 已重新生成，仅行号变化）。
   - 测试：新增 `server/__tests__/plugin-delete-route-guard.test.ts` —— 端到端覆盖「带子路径的 DELETE 命中的是网关（`404 Plugin ... not found or not active`）且插件记录仍在」与「精确 DELETE 仍走卸载（200 且记录消失）」，并用源码契约锁住避让早于 `requireAuth` 的注册顺序（回退修复后该用例会以 200 失败，可复现原缺陷）。
 
