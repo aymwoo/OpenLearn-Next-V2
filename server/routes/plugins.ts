@@ -1928,34 +1928,54 @@ export function registerPluginsRoutes(ctx: ServerContext) {
     }
   });
 
-  app.delete('/api/plugins/:id(*)', requireAuth('administrator'), async (req, res) => {
-    try {
-      const rawId = decodeURIComponent(req.params.id);
-      const requestedPolicy = String(req.query.dataPolicy ?? req.body?.dataPolicy ?? 'keep');
-      if (requestedPolicy !== 'keep' && requestedPolicy !== 'purge') {
-        return res
-          .status(400)
-          .json({ success: false, error: `Invalid dataPolicy "${requestedPolicy}" (expected keep | purge)` });
+  // Issue IKWCBP：`:id(*)` 是通配参数，`DELETE /api/plugins/<id>/<子路径>` 会被当成
+  // 「插件 id = <id>/<子路径>」直接走卸载 —— 接口回了 success，目标数据其实没删，
+  // 还写了一条误导性的卸载审计。这里与下方 GET 通配采用同一避让规则：含 `/` 的多段
+  // 路径交给文件末尾注册的插件 RESTful 网关（`app.all('/api/plugins/:pluginId/*')`），
+  // 只有精确的 `/api/plugins/:id` 才是卸载。
+  //
+  // 用 `next('route')` 而不是 `next()`：后者会继续跑本路由的 requireAuth，而网关端点
+  // 对教师/学生同样开放，先过管理员门禁会被打成 403；`next('route')` 直接跳到下一个
+  // 匹配路由（即网关），避让同时保留 requireAuth 作为声明式中间件（授权清单可静态识别）。
+  app.delete(
+    '/api/plugins/:id(*)',
+    (req, res, next) => {
+      const rawIdPath = req.params.id ?? '';
+      if (rawIdPath.includes('/') && !rawIdPath.includes('%2F')) {
+        return next('route');
       }
-      // 卸载即清除数据（purge）是不可恢复操作：必须显式带 confirm=purge 二次确认。
-      if (requestedPolicy === 'purge' && String(req.query.confirm ?? req.body?.confirm ?? '') !== 'purge') {
-        return res.status(400).json({
-          success: false,
-          error:
-            'dataPolicy=purge removes plugin data irreversibly after exporting an archive; pass confirm=purge to proceed',
-        });
+      next();
+    },
+    requireAuth('administrator'),
+    async (req, res) => {
+      try {
+        const rawId = decodeURIComponent(req.params.id);
+        const requestedPolicy = String(req.query.dataPolicy ?? req.body?.dataPolicy ?? 'keep');
+        if (requestedPolicy !== 'keep' && requestedPolicy !== 'purge') {
+          return res
+            .status(400)
+            .json({ success: false, error: `Invalid dataPolicy "${requestedPolicy}" (expected keep | purge)` });
+        }
+        // 卸载即清除数据（purge）是不可恢复操作：必须显式带 confirm=purge 二次确认。
+        if (requestedPolicy === 'purge' && String(req.query.confirm ?? req.body?.confirm ?? '') !== 'purge') {
+          return res.status(400).json({
+            success: false,
+            error:
+              'dataPolicy=purge removes plugin data irreversibly after exporting an archive; pass confirm=purge to proceed',
+          });
+        }
+        const cmd = kernelContainer.commandBus.createCommand(
+          'plugin.uninstall',
+          { pluginId: rawId, dataPolicy: requestedPolicy },
+          getActorId(req),
+        );
+        const result = await kernelContainer.commandBus.execute(cmd);
+        res.json(result);
+      } catch (err: any) {
+        sendSafeError(res, err);
       }
-      const cmd = kernelContainer.commandBus.createCommand(
-        'plugin.uninstall',
-        { pluginId: rawId, dataPolicy: requestedPolicy },
-        getActorId(req),
-      );
-      const result = await kernelContainer.commandBus.execute(cmd);
-      res.json(result);
-    } catch (err: any) {
-      sendSafeError(res, err);
-    }
-  });
+    },
+  );
 
   // GET single plugin by UUID or manifest.id alias (Placed AFTER /config, /toggle, /contributions)
   // G-3：此前本路由**完全没有 requireAuth()**，而同文件其余 15 个插件路由都有。

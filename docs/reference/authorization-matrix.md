@@ -538,23 +538,23 @@
 | GET    | `/api/plugins/:id(*)/snapshots`             | `requireAuth('administrator')`                                            | `administrator`          | —               | —              | legacy-role | 1862 |
 | POST   | `/api/plugins/:id(*)/rollback`              | `requireAuth('administrator')`                                            | `administrator`          | —               | —              | legacy-role | 1877 |
 | DELETE | `/api/plugins/:id(*)/snapshots/:snapshotId` | `requireAuth('administrator')`                                            | `administrator`          | —               | —              | legacy-role | 1904 |
-| DELETE | `/api/plugins/:id(*)`                       | `requireAuth('administrator')`                                            | `administrator`          | —               | —              | legacy-role | 1931 |
-| GET    | `/api/plugins/:id(*)`                       | —（匿名）                                                                 | —                        | —               | —              | public      | 1965 |
-| POST   | `/api/plugins`                              | `requireAuth('administrator')`                                            | `administrator`          | —               | —              | legacy-role | 1995 |
-| POST   | `/api/plugins/upload-zip`                   | `requireAuth('administrator')`                                            | `administrator`          | —               | —              | legacy-role | 2007 |
-| POST   | `/api/plugins/upload-zip-raw`               | `requireAuth('administrator')`                                            | `administrator`          | —               | —              | legacy-role | 2031 |
-| POST   | `/api/plugins/:id(*)/update-zip-raw`        | `requireAuth('administrator')`                                            | `administrator`          | —               | —              | legacy-role | 2159 |
-| POST   | `/api/plugins/execute-command`              | `requireScopedAuth('authenticated')`                                      | —                        | `authenticated` | —              | declared    | 2235 |
-| POST   | `/api/plugins/:id(*)/sandbox-command`       | `requireScopedAuth('authenticated')`                                      | —                        | `authenticated` | —              | declared    | 2299 |
-| POST   | `/api/plugins/:id(*)/public-routes`         | `requireAuth('administrator')`                                            | `administrator`          | —               | —              | legacy-role | 2351 |
-| ALL    | `/api/plugins/:pluginId/*`                  | —（匿名）                                                                 | —                        | —               | —              | public      | 2379 |
-| GET    | `/api/ai-providers`                         | `requireScopedAuth('self', 'teacher', 'administrator')`                   | `teacher, administrator` | `self`          | —              | declared    | 2382 |
-| POST   | `/api/ai-providers`                         | `requireScopedAuth('self', 'teacher', 'administrator')`                   | `teacher, administrator` | `self`          | —              | declared    | 2411 |
-| PUT    | `/api/ai-providers/:id`                     | `requireScopedAuth('self', 'teacher', 'administrator')`                   | `teacher, administrator` | `self`          | —              | declared    | 2456 |
-| DELETE | `/api/ai-providers/:id`                     | `requireScopedAuth('self', 'teacher', 'administrator')`                   | `teacher, administrator` | `self`          | —              | declared    | 2524 |
-| GET    | `/api/site-settings`                        | —（匿名）                                                                 | —                        | —               | —              | public      | 2558 |
-| PUT    | `/api/site-settings`                        | `requireAuth('administrator')`                                            | `administrator`          | —               | —              | legacy-role | 2595 |
-| POST   | `/api/ai-providers/test`                    | `requireScopedAuth('self', 'teacher', 'administrator')` + `safeAiLimiter` | `teacher, administrator` | `self`          | —              | declared    | 2773 |
+| DELETE | `/api/plugins/:id(*)`                       | `内联中间件` + `requireAuth('administrator')`                             | `administrator`          | —               | —              | legacy-role | 1940 |
+| GET    | `/api/plugins/:id(*)`                       | —（匿名）                                                                 | —                        | —               | —              | public      | 1985 |
+| POST   | `/api/plugins`                              | `requireAuth('administrator')`                                            | `administrator`          | —               | —              | legacy-role | 2015 |
+| POST   | `/api/plugins/upload-zip`                   | `requireAuth('administrator')`                                            | `administrator`          | —               | —              | legacy-role | 2027 |
+| POST   | `/api/plugins/upload-zip-raw`               | `requireAuth('administrator')`                                            | `administrator`          | —               | —              | legacy-role | 2051 |
+| POST   | `/api/plugins/:id(*)/update-zip-raw`        | `requireAuth('administrator')`                                            | `administrator`          | —               | —              | legacy-role | 2179 |
+| POST   | `/api/plugins/execute-command`              | `requireScopedAuth('authenticated')`                                      | —                        | `authenticated` | —              | declared    | 2255 |
+| POST   | `/api/plugins/:id(*)/sandbox-command`       | `requireScopedAuth('authenticated')`                                      | —                        | `authenticated` | —              | declared    | 2319 |
+| POST   | `/api/plugins/:id(*)/public-routes`         | `requireAuth('administrator')`                                            | `administrator`          | —               | —              | legacy-role | 2371 |
+| ALL    | `/api/plugins/:pluginId/*`                  | —（匿名）                                                                 | —                        | —               | —              | public      | 2399 |
+| GET    | `/api/ai-providers`                         | `requireScopedAuth('self', 'teacher', 'administrator')`                   | `teacher, administrator` | `self`          | —              | declared    | 2402 |
+| POST   | `/api/ai-providers`                         | `requireScopedAuth('self', 'teacher', 'administrator')`                   | `teacher, administrator` | `self`          | —              | declared    | 2431 |
+| PUT    | `/api/ai-providers/:id`                     | `requireScopedAuth('self', 'teacher', 'administrator')`                   | `teacher, administrator` | `self`          | —              | declared    | 2476 |
+| DELETE | `/api/ai-providers/:id`                     | `requireScopedAuth('self', 'teacher', 'administrator')`                   | `teacher, administrator` | `self`          | —              | declared    | 2544 |
+| GET    | `/api/site-settings`                        | —（匿名）                                                                 | —                        | —               | —              | public      | 2578 |
+| PUT    | `/api/site-settings`                        | `requireAuth('administrator')`                                            | `administrator`          | —               | —              | legacy-role | 2615 |
+| POST   | `/api/ai-providers/test`                    | `requireScopedAuth('self', 'teacher', 'administrator')` + `safeAiLimiter` | `teacher, administrator` | `self`          | —              | declared    | 2793 |
 
 ## server/routes/processes.ts（5 个）
 
