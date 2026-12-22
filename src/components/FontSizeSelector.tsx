@@ -70,7 +70,7 @@ export function FontSizeSelector({ lang = 'zh' }: FontSizeSelectorProps) {
                 type="button"
                 onClick={resetScale}
                 className="flex items-center gap-1 text-xs text-muted hover:text-primary-theme transition-colors cursor-pointer px-1.5 py-0.5 rounded hover:bg-surface-secondary"
-                title={lang === 'zh' ? '恢复默认 100%' : 'Reset to 100%'}
+                title={lang === 'zh' ? `恢复默认 ${FONT_SCALE_DEFAULT}%` : `Reset to ${FONT_SCALE_DEFAULT}%`}
               >
                 <RotateCcw size={11} />
                 <span>{lang === 'zh' ? '重置' : 'Reset'}</span>

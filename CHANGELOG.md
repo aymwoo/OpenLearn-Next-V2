@@ -39,6 +39,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Fixes
 
+- **默认字号基准上调至 110%，改善中文在出厂设置下的可读性（Issue IL52NR）**：缩放档位停在默认 100% 时，中文正文与 UI 仍偏小，用户必须手动调大才舒适；而「默认档位偏小」不该靠用户自己发现。
+  - `src/store/fontSizeStore.ts` 的 `FONT_SCALE_DEFAULT` 由 100 改为 110：仅影响从未调整过字号的用户，`localStorage` 里已保存偏好的用户保持原档位；缩放范围（85%–140%）、步进（5%）与 `src/index.css` 的 13px 微型字号下限均不变，回退只需把常量改回 100。
+  - `FONT_SCALE_PRESETS` 的标签随之上移（90 更紧凑 / 100 紧凑 / 110 标准（默认）/ 120 大号 / 130 特大）；`FontSizeSelector` 的「重置」提示改为按 `FONT_SCALE_DEFAULT` 动态生成，不再写死 100%。
+  - 备选方案（本轮未采用）：把 `src/index.css` 的最小字号下限从 13px 提到 14px —— 该方案会无差别放大全站 `text-xs` 与微型字号，密集表格/工具栏更易溢出，回退面也更大。
+  - 测试：`fontSizeStore.test.ts` 锁定默认档位为 110 且该档位在预设中标注「标准」；`FontSizeSelector.test.tsx` 的默认值断言改为跟随 `FONT_SCALE_DEFAULT`。
+
 - **修复插件命令前缀回退只认旧文案、第三方插件因此无法派发宿主命令（Issue IKW CBR）**：`ctx.services.commandBus.execute` 的「加前缀未命中就回退裸名」逻辑原先只匹配 CommandBus 的 `No handler registered for command:`；而内核 default-deny 拦截器在 handler 查找**之前**就以 `code = COMMAND_NOT_REGISTERED`（`[Security] ... has no registered action descriptor`）拒绝，加前缀后的插件命令必然先撞上这条错误面，回退分支一次都进不去 —— 表现为「第三方插件无法派发任何宿主命令」，拿到的还是 403 授权拒绝措辞。
   - `context-builder.ts` 抽出 `isCommandNotRegisteredError()`：优先按错误码 `COMMAND_NOT_REGISTERED` 判定，再兜底兼容两套文案（CommandBus 的 `No handler registered for command` 与内核的 `no registered action descriptor`），回退语义与 capability 校验不变。
   - 测试：`context-builder.test.ts` 新增 Test 4d/4e/4f —— default-deny 回退、旧文案回退回归、以及 handler 内部业务异常**不**触发回退（不重复派发）。
