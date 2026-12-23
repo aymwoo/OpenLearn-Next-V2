@@ -6,6 +6,7 @@ import {
   FONT_SCALE_MIN,
   FONT_SCALE_MAX,
   FONT_SCALE_STEP,
+  FONT_SCALE_PRESETS,
   applyFontScaleToDOM,
 } from '../fontSizeStore';
 
@@ -23,11 +24,19 @@ describe('fontSizeStore (Accessibility Font Scaling Engine)', () => {
     });
   });
 
-  it('initializes with default 100% scale', () => {
+  it('initializes with the 110% default scale', () => {
     const state = useFontSizeStore.getState();
-    expect(state.scale).toBe(100);
+    // Issue IL52NR：默认档位由 100% 上调至 110%，避免中文在出厂设置下偏小
+    expect(FONT_SCALE_DEFAULT).toBe(110);
+    expect(state.scale).toBe(FONT_SCALE_DEFAULT);
     expect(state.minScale).toBe(85);
     expect(state.maxScale).toBe(140);
+  });
+
+  it('marks the default scale as a selectable preset', () => {
+    const defaultPreset = FONT_SCALE_PRESETS.find((preset) => preset.scale === FONT_SCALE_DEFAULT);
+    expect(defaultPreset).toBeTruthy();
+    expect(defaultPreset?.labelZh).toContain('标准');
   });
 
   it('applyFontScaleToDOM modifies html style and data attribute', () => {
@@ -76,13 +85,13 @@ describe('fontSizeStore (Accessibility Font Scaling Engine)', () => {
     expect(useFontSizeStore.getState().scale).toBe(FONT_SCALE_MIN);
   });
 
-  it('resetScale restores default 100%', () => {
+  it('resetScale restores the default scale', () => {
     useFontSizeStore.getState().setScale(130);
     expect(useFontSizeStore.getState().scale).toBe(130);
 
     useFontSizeStore.getState().resetScale();
     expect(useFontSizeStore.getState().scale).toBe(FONT_SCALE_DEFAULT);
-    expect(document.documentElement.style.fontSize).toBe('100%');
+    expect(document.documentElement.style.fontSize).toBe('110%');
   });
 
   it('initFontSize restores persisted scale from localStorage', () => {
@@ -99,6 +108,6 @@ describe('fontSizeStore (Accessibility Font Scaling Engine)', () => {
     useFontSizeStore.getState().initFontSize();
 
     expect(useFontSizeStore.getState().scale).toBe(FONT_SCALE_DEFAULT);
-    expect(document.documentElement.style.fontSize).toBe('100%');
+    expect(document.documentElement.style.fontSize).toBe('110%');
   });
 });

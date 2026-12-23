@@ -7,7 +7,15 @@ export const FONT_SCALE_STORAGE_KEY = 'openlearn_font_scale';
 export const FONT_SCALE_MIN = 85;
 export const FONT_SCALE_MAX = 140;
 export const FONT_SCALE_STEP = 5;
-export const FONT_SCALE_DEFAULT = 100;
+/**
+ * 默认缩放档位：110%（Issue IL52NR）。
+ *
+ * 汉字笔画密集，100% 基准下正文与 UI 字号在默认档位仍偏小，用户必须手动调大才舒适。
+ * 这里把曾经的「中大」档位变成出厂默认：只影响从未调整过字号的用户，
+ * 已保存过偏好的用户仍以 localStorage 为准；用户仍可在 85%–140% 之间自行增减。
+ * 回退成本极低 —— 把该常量改回 100 即恢复原行为。
+ */
+export const FONT_SCALE_DEFAULT = 110;
 
 export interface FontScalePreset {
   scale: number;
@@ -16,9 +24,9 @@ export interface FontScalePreset {
 }
 
 export const FONT_SCALE_PRESETS: FontScalePreset[] = [
-  { scale: 90, labelZh: '紧凑 (90%)', labelEn: 'Compact (90%)' },
-  { scale: 100, labelZh: '标准 (100%)', labelEn: 'Standard (100%)' },
-  { scale: 110, labelZh: '中大 (110%)', labelEn: 'Medium (110%)' },
+  { scale: 90, labelZh: '更紧凑 (90%)', labelEn: 'Tighter (90%)' },
+  { scale: 100, labelZh: '紧凑 (100%)', labelEn: 'Compact (100%)' },
+  { scale: 110, labelZh: '标准 (110%)', labelEn: 'Standard (110%)' },
   { scale: 120, labelZh: '大号 (120%)', labelEn: 'Large (120%)' },
   { scale: 130, labelZh: '特大 (130%)', labelEn: 'Extra Large (130%)' },
 ];

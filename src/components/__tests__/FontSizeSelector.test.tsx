@@ -22,7 +22,7 @@ describe('FontSizeSelector Component', () => {
     render(<FontSizeSelector lang="zh" />);
     const button = screen.getByLabelText('Font size selector');
     expect(button).toBeTruthy();
-    expect(button.getAttribute('title')).toContain('100%');
+    expect(button.getAttribute('title')).toContain(`${FONT_SCALE_DEFAULT}%`);
   });
 
   it('toggles dropdown popover on click', () => {
@@ -64,22 +64,22 @@ describe('FontSizeSelector Component', () => {
     const decreaseBtn = screen.getByTitle('减小字体 (A-)');
 
     fireEvent.click(increaseBtn);
-    expect(useFontSizeStore.getState().scale).toBe(105);
+    expect(useFontSizeStore.getState().scale).toBe(FONT_SCALE_DEFAULT + 5);
 
     fireEvent.click(decreaseBtn);
-    expect(useFontSizeStore.getState().scale).toBe(100);
+    expect(useFontSizeStore.getState().scale).toBe(FONT_SCALE_DEFAULT);
   });
 
-  it('resets to 100% when clicking reset button', () => {
+  it('resets to the default scale when clicking reset button', () => {
     useFontSizeStore.getState().setScale(130);
     render(<FontSizeSelector lang="zh" />);
 
     fireEvent.click(screen.getByLabelText('Font size selector'));
-    const resetBtn = screen.getByTitle('恢复默认 100%');
+    const resetBtn = screen.getByTitle(`恢复默认 ${FONT_SCALE_DEFAULT}%`);
     expect(resetBtn).toBeTruthy();
 
     fireEvent.click(resetBtn);
-    expect(useFontSizeStore.getState().scale).toBe(100);
+    expect(useFontSizeStore.getState().scale).toBe(FONT_SCALE_DEFAULT);
   });
 
   it('renders English labels when lang="en"', () => {
