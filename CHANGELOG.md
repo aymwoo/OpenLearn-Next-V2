@@ -12,6 +12,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Features
 
+- **学生专注力监控：头像圆环按学习进度分档着色（Issue IL5AD3）**：圆环弧长虽已表示进度，正常态颜色却只表示状态（10% 与 90% 同为 `stroke-primary-theme`），一屏 30 多人时只能逐个读头像下方的百分比。现按 `< 30%` / `30–69%` / `70–99%` / `100%` 落到玫瑰 / 琥珀 / 天蓝 / 翠绿四档（`LiveStudentMonitorPanel.tsx` 的 `getProgressTier`），弧长几何与 `progress_percent` 数据源均不变。
+  - **状态语义改走其它通道**：离线用整环低透明度，落后与锁定用脉冲，专注锁 / 答题锁额外加一条虚线内环（rose / amber），抽中沿用外发光与 🎯 角标，避免两套语义抢同一个颜色通道。
+  - **0% 也可读**：保留浅灰底环并补一个起点圆点，不再呈现为「没有环」；圆环容器 `title` 同步给出「进度 45% · 跟进中」的档位文案，`aria-label` 维持原有「学习进度 x%」口径。
+  - 测试：`LiveStudentMonitorPanel.test.tsx` 新增分档边界（0 / 10 / 30 / 45 / 70 / 85 / 100）、0% 底环与起点圆点、档位标题、落后脉冲与锁定虚线内环用例。
+
 - **课堂视频功能依赖的四个平台缺口**：补齐第三方插件的视频学习链路。
   - **插件写回本人活动进度**：新增平台命令 `xuean.activity_progress.report` 与能力 `progress:write`（`packages/core/capability/catalog.ts`），并加入内核全局命令白名单（前端 / 沙箱可用裸命令名调用，Worker bootstrap 同步）。`studentId` 由宿主从当前会话 / 命令 actor 派生，payload 覆盖他人直接 403；`activityId` / `progressPercent` 必填（内核 schema 校验），`graded` 仍只能由教师批阅写入；SQL、`revision` 与 `activity.progress_updated` 事件与 `POST /api/lesson-activities/:id/progress` 共用同一实现。descriptor 显式 `exposeToAgent: false`。
   - **LearningSurface 沙箱下发 `contentRef`**：`SandboxSurfaceRenderer` 把 `contentRef`（`rendererId` / `source.kind` / `source.id` / `config`）放进沙箱上下文（`bridge.getContext().context.contentRef`），媒体型来源（`courseware` / `resource`）的上下文预算放宽到 64KB，避免播放配置被 16KB 预算整体丢弃。
