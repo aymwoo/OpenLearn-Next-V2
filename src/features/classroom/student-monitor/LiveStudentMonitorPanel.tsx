@@ -62,6 +62,54 @@ export type LiveClassFeedItem = {
   message: string;
 };
 
+type ProgressTier = {
+  id: 'low' | 'mid' | 'high' | 'done';
+  labelZh: string;
+  labelEn: string;
+  /** 圆环弧线颜色：亮色 / 暗色各一档，沿用底环 stroke-slate-100 dark:stroke-slate-800 的双值写法 */
+  stroke: string;
+  /** 0% 起点圆点颜色，与档位同色 */
+  dot: string;
+};
+
+/** 进度分档：弧长已经表示百分比，颜色再给一档「快慢」的可扫视信号（<30 / 30–69 / 70–99 / 100）。 */
+function getProgressTier(progPercent: number): ProgressTier {
+  if (progPercent >= 100) {
+    return {
+      id: 'done',
+      labelZh: '已完成',
+      labelEn: 'Completed',
+      stroke: 'stroke-emerald-500 dark:stroke-emerald-400',
+      dot: 'fill-emerald-500 dark:fill-emerald-400',
+    };
+  }
+  if (progPercent >= 70) {
+    return {
+      id: 'high',
+      labelZh: '接近完成',
+      labelEn: 'Nearly done',
+      stroke: 'stroke-sky-500 dark:stroke-sky-400',
+      dot: 'fill-sky-500 dark:fill-sky-400',
+    };
+  }
+  if (progPercent >= 30) {
+    return {
+      id: 'mid',
+      labelZh: '跟进中',
+      labelEn: 'On track',
+      stroke: 'stroke-amber-500 dark:stroke-amber-400',
+      dot: 'fill-amber-500 dark:fill-amber-400',
+    };
+  }
+  return {
+    id: 'low',
+    labelZh: '落后',
+    labelEn: 'Behind',
+    stroke: 'stroke-rose-500 dark:stroke-rose-400',
+    dot: 'fill-rose-500 dark:fill-rose-400',
+  };
+}
+
 export type LiveStudentMonitorPanelProps = {
   lang: string;
   selectedLesson: string | null;
@@ -251,24 +299,29 @@ export function LiveStudentMonitorPanel(props: LiveStudentMonitorPanelProps) {
               const circumference = 2 * Math.PI * radius; // 122.52
               const strokeDashoffset = circumference - (progPercent / 100) * circumference;
 
-              // Circular color system
-              let ringColor = 'stroke-primary-theme'; // normal progress / in class
+              // 圆环颜色：颜色通道只表示进度档位；状态（抽中 / 离线 / 锁定 / 落后）改用描边粗细、
+              // 透明度、脉冲与虚线内环表达，避免两套语义抢同一个颜色。
+              const progressTier = getProgressTier(progPercent);
+              const tierLabel = lang === 'zh' ? progressTier.labelZh : progressTier.labelEn;
+              const ringColor = progressTier.stroke;
+              let ringDecoration = '';
               if (isSelectedDraw) {
-                ringColor = 'stroke-amber-500 stroke-[3.5px]'; // jackpot winner!
+                ringDecoration = 'stroke-[3.5px]'; // 抽中：沿用外发光 + 🎯 角标
               } else if (isActiveDraw) {
-                ringColor = 'stroke-indigo-500 stroke-[3.5px] animate-pulse'; // flickering drawer
+                ringDecoration = 'stroke-[3.5px] animate-pulse'; // 被抽中：脉冲
               } else if (!isOnline) {
-                ringColor = 'stroke-slate-200 dark:stroke-slate-700'; // offline
-              } else if (isStudentLocked) {
-                ringColor =
-                  studentLockMode === 'navigation' ? 'stroke-amber-500 animate-pulse' : 'stroke-rose-500 animate-pulse'; // focus locked vs answer locked
-              } else if (isBehind) {
-                ringColor = 'stroke-amber-500 animate-pulse'; // behind progress
+                ringDecoration = 'opacity-30'; // 离线：整环低透明度
+              } else if (isStudentLocked || isBehind) {
+                ringDecoration = 'animate-pulse'; // 锁定 / 落后：脉冲
               } else if (!isInLesson) {
-                ringColor = 'stroke-blue-400'; // not entered lesson but online
-              } else if (progPercent === 100) {
-                ringColor = 'stroke-emerald-500'; // completed
+                ringDecoration = 'opacity-60'; // 在线但未进课堂：弱化
               }
+              const lockRingColor =
+                isOnline && isStudentLocked
+                  ? studentLockMode === 'navigation'
+                    ? 'stroke-amber-500 dark:stroke-amber-400'
+                    : 'stroke-rose-500 dark:stroke-rose-400'
+                  : null;
 
               const stErrors = studentErrors.filter((e) => e.studentId === st.id);
 
@@ -313,6 +366,7 @@ export function LiveStudentMonitorPanel(props: LiveStudentMonitorPanelProps) {
                             ? 'shadow-xs bg-primary-theme/5 ring-1 ring-primary-theme/30'
                             : ''
                     }`}
+                    title={`${lang === 'zh' ? '进度' : 'Progress'} ${progPercent}% · ${tierLabel}`}
                   >
                     {/* Student Exception Alert Badge */}
                     {stErrors.length > 0 && (
@@ -350,25 +404,52 @@ export function LiveStudentMonitorPanel(props: LiveStudentMonitorPanelProps) {
 
                     {/* Circular Progress Ring */}
                     <svg className="absolute w-full h-full transform -rotate-90" viewBox="0 0 46 46">
-                      {/* Inner circle background */}
+                      {/* Inner circle background：0% 也保留可见底环，避免被误读为「未加载」 */}
                       <circle
                         cx="23"
                         cy="23"
                         r={radius}
+                        data-testid="student-progress-track"
                         className="stroke-slate-100 dark:stroke-slate-800 fill-white dark:fill-slate-900"
                         strokeWidth={strokeWidth}
                       />
-                      {/* Outer circle progress indicator */}
+                      {/* 锁定内环：虚线内环承担「专注锁（rose）/ 答题锁（amber）」语义 */}
+                      {lockRingColor && (
+                        <circle
+                          cx="23"
+                          cy="23"
+                          r={radius - 4.5}
+                          className={`fill-transparent ${lockRingColor}`}
+                          strokeWidth={1.25}
+                          strokeDasharray="3 3"
+                          aria-hidden="true"
+                        />
+                      )}
+                      {/* Outer circle progress indicator：颜色表示进度档位，状态修饰走 ringDecoration */}
                       <circle
                         cx="23"
                         cy="23"
                         r={radius}
-                        className={`fill-transparent transition-all duration-300 ${ringColor}`}
+                        data-testid="student-progress-ring"
+                        data-progress-tier={progressTier.id}
+                        className={`fill-transparent transition-all duration-300 ${ringColor} ${ringDecoration}`}
                         strokeWidth={strokeWidth}
                         strokeDasharray={circumference}
                         strokeDashoffset={strokeDashoffset}
                         strokeLinecap="round"
                       />
+                      {/* 0% 起点圆点：保住「已开始但进度为 0」的可读性。
+                          坐标取 3 点钟方向，经父级 -rotate-90 后正好落在弧线起点（12 点钟）。 */}
+                      {progPercent <= 0 && (
+                        <circle
+                          cx={23 + radius}
+                          cy="23"
+                          r={1.6}
+                          data-testid="student-progress-start-dot"
+                          className={progressTier.dot}
+                          aria-hidden="true"
+                        />
+                      )}
                     </svg>
 
                     {/* Name (Static) or Controls (Hover) */}
