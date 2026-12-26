@@ -18,6 +18,8 @@ import { FormActivityCard } from './xuean/activities/FormActivityCard';
 import { DiscussionActivityCard } from './xuean/activities/DiscussionActivityCard';
 import { ExtensionPointRenderer } from '../../plugin-host/extension-point-renderer';
 import { AdaptiveExitTicketModal } from '../classroom/exit-ticket/AdaptiveExitTicketModal';
+import { AnswerHost } from '../answer/AnswerHost';
+import { useAnswerHostEnabled } from '../answer/useAnswerChannelFlags';
 import { getOptionalSocket } from '../../services/socket-service';
 import {
   ClassroomSyncChannel,
@@ -77,6 +79,8 @@ export function StudentInteractiveOverlay({
   onExitTicketComplete,
 }: StudentInteractiveOverlayProps) {
   const [activePoll, setActivePoll] = useState<any>(null);
+  // AnswerHost 双闸（VITE_ANSWER_HOST + answerChannel.read=unified）；默认 false = 旧 UI。
+  const answerHostEnabled = useAnswerHostEnabled();
   const [activeBuzzer, setActiveBuzzer] = useState<any>(null);
   const [stage, setStage] = useState<string>('IN_CLASS_TEACHING');
   /** 课堂活动运行实例（Issue IL1C2T）：教师从 Cockpit 发起后学生端即时弹出作答卡。 */
@@ -837,49 +841,65 @@ export function StudentInteractiveOverlay({
       )}
 
       {/* 极速单选作答弹窗 */}
-      {activePoll && activePoll.status === 'ACTIVE' && (
-        <div
-          data-testid="student-quick-poll-card"
-          className="fixed bottom-20 right-6 z-50 bg-surface rounded-2xl border border-amber-500/40 p-5 shadow-2xl w-80 flex flex-col gap-3 animate-slide-up"
-        >
-          <div className="flex items-center justify-between border-b border-border/60 pb-2">
-            <span className="text-xs font-extrabold text-amber-700 dark:text-amber-400 flex items-center gap-1.5">
-              <Sparkles size={14} />
-              {lang === 'zh' ? '极速答题进行中' : 'Quick Poll Active'}
-            </span>
-            {pollSubmitted && (
-              <span className="text-[11px] text-emerald-700 dark:text-emerald-400 font-bold flex items-center gap-1">
-                <CheckCircle2 size={12} />
-                {lang === 'zh' ? '已提交' : 'Submitted'}
+      {activePoll &&
+        activePoll.status === 'ACTIVE' &&
+        (answerHostEnabled ? (
+          <AnswerHost
+            activity={{
+              id: String(activePoll.id ?? ''),
+              adapter: 'poll',
+              title: activePoll.title,
+              status: activePoll.status,
+              options: activePoll.options,
+              selectedKey: selectedPollOption,
+            }}
+            lang={lang}
+            submitted={pollSubmitted}
+            onSubmit={(itemKey) => submitPollVote(String(itemKey))}
+          />
+        ) : (
+          <div
+            data-testid="student-quick-poll-card"
+            className="fixed bottom-20 right-6 z-50 bg-surface rounded-2xl border border-amber-500/40 p-5 shadow-2xl w-80 flex flex-col gap-3 animate-slide-up"
+          >
+            <div className="flex items-center justify-between border-b border-border/60 pb-2">
+              <span className="text-xs font-extrabold text-amber-700 dark:text-amber-400 flex items-center gap-1.5">
+                <Sparkles size={14} />
+                {lang === 'zh' ? '极速答题进行中' : 'Quick Poll Active'}
               </span>
-            )}
-          </div>
+              {pollSubmitted && (
+                <span className="text-[11px] text-emerald-700 dark:text-emerald-400 font-bold flex items-center gap-1">
+                  <CheckCircle2 size={12} />
+                  {lang === 'zh' ? '已提交' : 'Submitted'}
+                </span>
+              )}
+            </div>
 
-          <p className="font-bold text-sm text-foreground">{activePoll.title}</p>
+            <p className="font-bold text-sm text-foreground">{activePoll.title}</p>
 
-          <div className="grid grid-cols-2 gap-2 mt-1">
-            {(activePoll.options || ['A', 'B', 'C', 'D']).map((opt: string) => {
-              const isSelected = selectedPollOption === opt;
-              return (
-                <button
-                  key={opt}
-                  disabled={pollSubmitted}
-                  onClick={() => submitPollVote(opt)}
-                  className={`p-3 rounded-xl font-bold text-center text-sm transition-all cursor-pointer ${
-                    isSelected
-                      ? 'bg-primary-solid text-white ring-2 ring-primary-theme shadow-md scale-95'
-                      : pollSubmitted
-                        ? 'bg-surface-secondary text-muted opacity-60 cursor-not-allowed'
-                        : 'bg-surface-secondary hover:bg-primary-theme/10 hover:border-primary-theme border border-border text-foreground'
-                  }`}
-                >
-                  {opt}
-                </button>
-              );
-            })}
+            <div className="grid grid-cols-2 gap-2 mt-1">
+              {(activePoll.options || ['A', 'B', 'C', 'D']).map((opt: string) => {
+                const isSelected = selectedPollOption === opt;
+                return (
+                  <button
+                    key={opt}
+                    disabled={pollSubmitted}
+                    onClick={() => submitPollVote(opt)}
+                    className={`p-3 rounded-xl font-bold text-center text-sm transition-all cursor-pointer ${
+                      isSelected
+                        ? 'bg-primary-solid text-white ring-2 ring-primary-theme shadow-md scale-95'
+                        : pollSubmitted
+                          ? 'bg-surface-secondary text-muted opacity-60 cursor-not-allowed'
+                          : 'bg-surface-secondary hover:bg-primary-theme/10 hover:border-primary-theme border border-border text-foreground'
+                    }`}
+                  >
+                    {opt}
+                  </button>
+                );
+              })}
+            </div>
           </div>
-        </div>
-      )}
+        ))}
 
       {/* 抢答器弹窗：同一轮可被学生主动关闭（dismissedBuzzerId），
           教师开启新一轮（新的 buzzerId）或重置同一轮时自动重新弹出 */}
@@ -960,21 +980,45 @@ export function StudentInteractiveOverlay({
         </div>
       )}
 
-      {/* 60s 自适应结课通票模态框 */}
-      <AdaptiveExitTicketModal
-        isOpen={isExitTicketOpen}
-        onClose={() => setIsExitTicketOpen(false)}
-        lessonId={lessonId}
-        studentName={studentName}
-        lang={lang}
-        coreQuestion={exitTicketCoreQuestion}
-        challengeQuestion={exitTicketChallengeQuestion}
-        onSubmitSuccess={() => {
-          exitTicketSubmittedRef.current = true;
-          setExitTicketSubmitted(true);
-        }}
-        onExitTicketFinish={onExitTicketComplete}
-      />
+      {/* 60s 自适应结课通票模态框：AnswerHost 开关打开时经 renderer 渲染，
+          关闭时保持旧组件直连（默认路径，行为不变）。 */}
+      {answerHostEnabled ? (
+        <AnswerHost
+          activity={{ id: String(lessonId ?? ''), adapter: 'exit_ticket', title: '结课通票' }}
+          lang={lang}
+          rendererProps={{
+            exitTicket: {
+              isOpen: isExitTicketOpen,
+              onClose: () => setIsExitTicketOpen(false),
+              lessonId,
+              studentName,
+              lang,
+              coreQuestion: exitTicketCoreQuestion,
+              challengeQuestion: exitTicketChallengeQuestion,
+              onSubmitSuccess: () => {
+                exitTicketSubmittedRef.current = true;
+                setExitTicketSubmitted(true);
+              },
+              onExitTicketFinish: onExitTicketComplete,
+            },
+          }}
+        />
+      ) : (
+        <AdaptiveExitTicketModal
+          isOpen={isExitTicketOpen}
+          onClose={() => setIsExitTicketOpen(false)}
+          lessonId={lessonId}
+          studentName={studentName}
+          lang={lang}
+          coreQuestion={exitTicketCoreQuestion}
+          challengeQuestion={exitTicketChallengeQuestion}
+          onSubmitSuccess={() => {
+            exitTicketSubmittedRef.current = true;
+            setExitTicketSubmitted(true);
+          }}
+          onExitTicketFinish={onExitTicketComplete}
+        />
+      )}
 
       {/* 课内即时测评：收到发起广播后的提示卡片 */}
       {classroomAssessment && assessmentModalState === 'prompt' && (

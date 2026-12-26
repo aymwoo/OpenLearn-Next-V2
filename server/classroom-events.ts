@@ -21,7 +21,27 @@ import { ProgressEventCoalescer, type CoalescedEventPayload } from './progress-e
  * 课堂域的内核事件类型。
  * 命名规范：`<领域>.<实体>_<过去式动词>`，全小写点号分隔。
  */
+/**
+ * 统一答题通道（Answer Channel）事件族。
+ *
+ * 载荷只带定位字段（activityId / lessonId / classId / sessionId / status），
+ * **永远不含作答内容与答案键**；客户端收到后回拉只读聚合。
+ */
+export const ANSWER_EVENTS = {
+  ACTIVITY_OPENED: 'answer.activity_opened',
+  ACTIVITY_CLOSED: 'answer.activity_closed',
+  /** 逐生进度（种子阶段仅三条已双写通道发布；教师面接收，学生不收）。 */
+  PROGRESS_UPDATED: 'answer.progress_updated',
+  SUBMITTED: 'answer.submitted',
+  GRADED: 'answer.graded',
+  /** 聚合变化：只带定位，供大屏 / 教师端回拉。 */
+  AGGREGATE_CHANGED: 'answer.aggregate_changed',
+} as const;
+
+export type AnswerEventType = (typeof ANSWER_EVENTS)[keyof typeof ANSWER_EVENTS];
+
 export const CLASSROOM_EVENTS = {
+  ...ANSWER_EVENTS,
   /** 全班锁屏 / 解锁 */
   CLASSROOM_LOCK_CHANGED: 'classroom.lock_changed',
   /** 学生课节进度变化（含 promote 后的强制 100%） */
