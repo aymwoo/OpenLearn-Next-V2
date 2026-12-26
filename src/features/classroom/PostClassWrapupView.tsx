@@ -27,6 +27,7 @@ import { KnowledgeTreeLightingModal } from './exit-ticket/KnowledgeTreeLightingM
 import { AccessibleTableRegion } from '../../components/AccessibleTableRegion';
 import { clusterPuzzledConcepts } from './exit-ticket/concept-clustering-engine';
 import { onSocketInstance } from '../../services/socket-service';
+import { useAnswerHostEnabled } from '../answer/useAnswerChannelFlags';
 
 export interface PostClassWrapupViewProps {
   selectedLesson: string | null;
@@ -45,6 +46,86 @@ export interface PostClassWrapupViewProps {
   addToast: (title: string, message: string, type?: 'info' | 'success' | 'warning' | 'error') => void;
   /** IL02M5：与课前广播共用通道，ack 返回真实送达人数 */
   onBroadcastNotice?: (msg: string) => Promise<BroadcastNoticeResult> | BroadcastNoticeResult | void;
+}
+
+interface UnifiedExitTicketView {
+  submissions: any[];
+  totalCount: number;
+  avgRating: number;
+  tierDistribution: { passed: number; remediation: number; challenge_done: number };
+  puzzledConcepts: string[];
+}
+
+/**
+ * 统一读面映射（阶段 4）：课节最近一场课堂会话 → 通票 activity → summary/submissions。
+ *
+ * 只在 `answerChannel.read=unified` 时尝试；任一环节拿不到（开关回 legacy、镜像未开、
+ * 匿名姓名被裁剪）都返回 `null`，调用方回退旧 `exit-ticket-summary`，行为与现状一致。
+ * 匿名活动的 `studentId` 已由服务端置空，这里再把姓名降级为不显示。
+ */
+async function fetchUnifiedExitTicketView(
+  lessonId: string,
+  students: StudentType[],
+): Promise<UnifiedExitTicketView | null> {
+  try {
+    const sessionRes = await fetch(`/api/classroom/sessions/${encodeURIComponent(lessonId)}`);
+    if (!sessionRes.ok) return null;
+    const sessionJson: any = await sessionRes.json();
+    const sessionId = sessionJson?.session?.id ? String(sessionJson.session.id) : '';
+    if (!sessionId) return null;
+
+    const activityRes = await fetch(`/api/answer-activities/by-source/exit_ticket/${encodeURIComponent(sessionId)}`);
+    if (!activityRes.ok) return null;
+    const activityJson: any = await activityRes.json();
+    const activity = activityJson?.activity;
+    if (!activity?.id) return null;
+
+    const [summaryRes, submissionsRes] = await Promise.all([
+      fetch(`/api/answer-activities/${encodeURIComponent(activity.id)}/summary`),
+      fetch(`/api/answer-activities/${encodeURIComponent(activity.id)}/submissions`),
+    ]);
+    if (!summaryRes.ok || !submissionsRes.ok) return null;
+
+    const submissionsJson: any = await submissionsRes.json();
+    const rows: any[] = Array.isArray(submissionsJson?.submissions) ? submissionsJson.submissions : [];
+    const anonymous = activity.identityMode === 'anonymous';
+
+    const submissions = rows.map((row: any) => {
+      const responses: any[] = Array.isArray(row.responses) ? row.responses : [];
+      const core = responses.find((item) => item.itemKey === 'core');
+      const challenge = responses.find((item) => item.itemKey === 'challenge');
+      const corePayload = (core?.response ?? {}) as Record<string, any>;
+      const student = students.find((item: any) => item.id === row.studentId);
+      return {
+        student_id: anonymous ? null : (row.studentId ?? null),
+        student_name: anonymous ? null : (student?.name ?? null),
+        rating: corePayload.rating ?? null,
+        puzzled_concept: corePayload.puzzledConcept ?? null,
+        feedback: core?.feedback ?? null,
+        core_answer: corePayload.answer ?? null,
+        is_correct: core?.isCorrect ?? null,
+        tier_level: corePayload.tierLevel ?? null,
+        challenge_answer: (challenge?.response as any)?.answer ?? null,
+        created_at: row.submittedAt ?? row.updatedAt ?? Date.now(),
+      };
+    });
+
+    const totalCount = submissions.length;
+    const avgRating =
+      totalCount > 0
+        ? parseFloat((submissions.reduce((acc, row) => acc + (row.rating || 5), 0) / totalCount).toFixed(1))
+        : 0;
+    const tierDistribution = {
+      passed: submissions.filter((row) => row.tier_level === 'passed').length,
+      remediation: submissions.filter((row) => row.tier_level === 'remediation').length,
+      challenge_done: submissions.filter((row) => row.tier_level === 'challenge_done').length,
+    };
+    const puzzledConcepts = submissions.map((row) => row.puzzled_concept || '').filter(Boolean);
+
+    return { submissions, totalCount, avgRating, tierDistribution, puzzledConcepts };
+  } catch {
+    return null;
+  }
 }
 
 export function PostClassWrapupView({
@@ -98,8 +179,39 @@ export function PostClassWrapupView({
     return localStorage.getItem(`reflection_${selectedLesson}`) || '';
   });
 
+  const answersUnifiedReadEnabled = useAnswerHostEnabled();
+  const studentsRef = useRef(students);
+  useEffect(() => {
+    studentsRef.current = students;
+  }, [students]);
+
   const refreshExitTicketData = useCallback(() => {
     if (!selectedLesson) return;
+
+    // 旧读路径（开关关闭 / 统一读面不可用时的回退）：行为与阶段 4 之前完全一致。
+    const loadLegacyExitTickets = () => {
+      fetch(`/api/classroom/sessions/${selectedLesson}/exit-ticket-summary`)
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (data?.success) {
+            if (data.tierDistribution) setTierDistribution(data.tierDistribution);
+            if (data.submissions) setExitTickets(data.submissions);
+            if (data.puzzledConcepts && data.puzzledConcepts.length > 0) {
+              setRawPuzzledConcepts(data.puzzledConcepts);
+            }
+            if (data.totalCount !== undefined) {
+              setExitTicketStats((prev) => ({
+                ...prev,
+                count: data.totalCount,
+                avgRating: data.avgRating ?? prev.avgRating,
+                topConcepts:
+                  data.puzzledConcepts && data.puzzledConcepts.length > 0 ? data.puzzledConcepts : prev.topConcepts,
+              }));
+            }
+          }
+        })
+        .catch(() => {});
+    };
 
     fetch(`/api/classroom/sessions/${selectedLesson}/panoramic-report`)
       .then((res) => (res.ok ? res.json() : null))
@@ -117,28 +229,27 @@ export function PostClassWrapupView({
       })
       .catch(() => {});
 
-    fetch(`/api/classroom/sessions/${selectedLesson}/exit-ticket-summary`)
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (data?.success) {
-          if (data.tierDistribution) setTierDistribution(data.tierDistribution);
-          if (data.submissions) setExitTickets(data.submissions);
-          if (data.puzzledConcepts && data.puzzledConcepts.length > 0) {
-            setRawPuzzledConcepts(data.puzzledConcepts);
-          }
-          if (data.totalCount !== undefined) {
-            setExitTicketStats((prev) => ({
-              ...prev,
-              count: data.totalCount,
-              avgRating: data.avgRating ?? prev.avgRating,
-              topConcepts:
-                data.puzzledConcepts && data.puzzledConcepts.length > 0 ? data.puzzledConcepts : prev.topConcepts,
-            }));
-          }
-        }
-      })
-      .catch(() => {});
-  }, [selectedLesson]);
+    if (!answersUnifiedReadEnabled) {
+      loadLegacyExitTickets();
+      return;
+    }
+
+    void fetchUnifiedExitTicketView(selectedLesson, studentsRef.current).then((view) => {
+      if (!view) {
+        loadLegacyExitTickets();
+        return;
+      }
+      setExitTickets(view.submissions);
+      setTierDistribution(view.tierDistribution);
+      setRawPuzzledConcepts(view.puzzledConcepts);
+      setExitTicketStats((prev) => ({
+        ...prev,
+        count: view.totalCount,
+        avgRating: view.avgRating,
+        topConcepts: view.puzzledConcepts.length > 0 ? view.puzzledConcepts : prev.topConcepts,
+      }));
+    });
+  }, [selectedLesson, answersUnifiedReadEnabled]);
 
   useEffect(() => {
     refreshExitTicketData();
