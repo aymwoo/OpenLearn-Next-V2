@@ -103,6 +103,60 @@ const VALID_PROGRESS_STATUS = new Set(['not_started', 'in_progress', 'submitted'
 /** 学生可自报的状态：`graded` 是教师批阅结果，不能由学生写入。 */
 const STUDENT_PROGRESS_STATUS = new Set(['not_started', 'in_progress', 'submitted']);
 
+/** 学案提交载荷上限：与 `learning-surface-service` 的 64KB 口径对齐。 */
+export const XUEAN_SUBMISSION_MAX_BYTES = 64 * 1024;
+const XUEAN_SUBMISSION_TYPES = new Set(['text', 'file', 'link', 'video', 'form', 'rich_text', 'json']);
+
+function jsonDepth(value: unknown, depth = 0): number {
+  if (depth > 8) return depth;
+  if (!value || typeof value !== 'object') return depth;
+  const children = Array.isArray(value) ? value : Object.values(value as Record<string, unknown>);
+  return children.reduce((max, child) => Math.max(max, jsonDepth(child, depth + 1)), depth);
+}
+
+/**
+ * 学案进度载荷结构校验（阶段 5）。
+ *
+ * 允许两种形态：非空字符串（纯文本提交），或 `{ type, content | data, url? }` 对象；
+ * 拒绝数组、超深嵌套与超过 64KB 的载荷 —— 它们会直接写进
+ * `activity_progress.submission_json`，不设上限会让单行把库撑爆。
+ */
+export function validateXueanSubmissionPayload(
+  submission: unknown,
+): { ok: true; value: string | Record<string, unknown> } | { ok: false; error: string } {
+  if (typeof submission === 'string') {
+    if (!submission) return { ok: false, error: 'submission must be non-empty' };
+    if (Buffer.byteLength(submission, 'utf8') > XUEAN_SUBMISSION_MAX_BYTES) {
+      return { ok: false, error: 'submission exceeds 64KB' };
+    }
+    return { ok: true, value: submission };
+  }
+  if (!submission || typeof submission !== 'object' || Array.isArray(submission)) {
+    return { ok: false, error: 'submission must be a string or object' };
+  }
+  const record = submission as Record<string, unknown>;
+  if (typeof record.type !== 'string' || !XUEAN_SUBMISSION_TYPES.has(record.type)) {
+    return { ok: false, error: 'submission.type is not supported' };
+  }
+  if (record.content !== undefined && typeof record.content !== 'string') {
+    return { ok: false, error: 'submission.content must be a string' };
+  }
+  if (record.url !== undefined && typeof record.url !== 'string') {
+    return { ok: false, error: 'submission.url must be a string' };
+  }
+  if (jsonDepth(record) > 8) return { ok: false, error: 'submission is nested too deeply' };
+  let serialized: string;
+  try {
+    serialized = JSON.stringify(record);
+  } catch {
+    return { ok: false, error: 'submission is not JSON serializable' };
+  }
+  if (Buffer.byteLength(serialized, 'utf8') > XUEAN_SUBMISSION_MAX_BYTES) {
+    return { ok: false, error: 'submission exceeds 64KB' };
+  }
+  return { ok: true, value: record };
+}
+
 // ── 辅助函数 ─────────────────────────────────────────────────────────────
 interface ActivityRow extends Record<string, unknown> {
   id: string;
@@ -1366,11 +1420,18 @@ export function registerLessonActivitiesRoutes(ctx: ServerContext) {
     const { activity, activityId, studentId, status, progressPercent, submission, selfEval } = input;
     const ts = now();
 
-    // submission: string | { type: 'text'|'file'|'link', content: string, url?: string }
-    // 非空才写入；空字符串/undefined/null 不覆盖已有提交
+    // submission: 非空字符串，或 { type: 'text'|'file'|'link'|'video'|..., content / url }
+    // 非空才写入；空字符串/undefined/null 不覆盖已有提交。
     const hasSubmission =
       submission != null && submission !== '' && (typeof submission === 'string' || typeof submission === 'object');
-    const submissionJson = hasSubmission ? JSON.stringify(submission) : undefined;
+    let submissionJson: string | undefined;
+    if (hasSubmission) {
+      const validated = validateXueanSubmissionPayload(submission);
+      if (!validated.ok) {
+        throw commandError(validated.error, 400, 'XUEAN_PROGRESS_INVALID_PAYLOAD');
+      }
+      submissionJson = JSON.stringify(validated.value);
+    }
 
     // selfEval: { score: number, comment: string }
     const hasSelfEval = selfEval != null && typeof selfEval === 'object';

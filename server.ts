@@ -128,6 +128,8 @@ import { registerRuntimePolicyRoutes } from './server/routes/runtime-policies.js
 import { registerStudentUiPolicyRoutes } from './server/routes/student-ui-policy.js';
 import { registerLessonsRoutes } from './server/routes/lessons.js';
 import { registerLessonActivitiesRoutes } from './server/routes/lesson-activities.js';
+// 统一答题通道（阶段 1 只注册只读接口，见 server/routes/answers.ts）
+import { registerAnswerRoutes } from './server/routes/answers.js';
 import { registerModePackRoutes } from './server/routes/mode-packs.js';
 import { registerLearningSurfaceRoutes } from './server/routes/learning-surfaces.js';
 import { registerLearningSurfaceAssignmentRoutes } from './server/routes/learning-surface-assignments.js';
@@ -471,6 +473,8 @@ async function startServer() {
   registerStudentUiPolicyRoutes(ctx);
   registerLessonsRoutes(ctx);
   registerLessonActivitiesRoutes(ctx);
+  // 统一答题通道：/api/answer-* 与旧前缀不冲突，读接口先行（计划 §5.1 的注册位置）
+  registerAnswerRoutes(ctx);
   registerModePackRoutes(ctx);
   registerLearningSurfaceRoutes(ctx);
   registerLearningSurfaceAssignmentRoutes(ctx);

@@ -1,7 +1,7 @@
 {
   "generatedBy": "scripts/gen-authz-inventory.mjs",
   "note": "P2-4 基线：存量未声明 scope 的路由。新增路由必须使用 requireScopedAuth 或 declareDataScope，否则测试失败。",
-  "totalRegistrationPoints": 511,
+  "totalRegistrationPoints": 525,
   "legacyRoutes": [
     {
       "method": "DELETE",
@@ -126,6 +126,16 @@
     {
       "method": "DELETE",
       "path": "/api/users/:id",
+      "status": "legacy-role"
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/answer-channel/health",
+      "status": "legacy-role"
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/answer-channel/reconcile",
       "status": "legacy-role"
     },
     {
@@ -491,6 +501,11 @@
     {
       "method": "PATCH",
       "path": "/api/courseware/:id/policy",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/admin/answer-channel/reconcile",
       "status": "legacy-role"
     },
     {

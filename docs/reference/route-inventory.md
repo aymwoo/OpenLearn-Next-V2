@@ -9,14 +9,14 @@
 
 | 来源                 |  注册点 |
 | -------------------- | ------: |
-| `server/routes/*.ts` |     507 |
+| `server/routes/*.ts` |     521 |
 | `server.ts`（内联）  |       4 |
-| **合计**             | **511** |
+| **合计**             | **525** |
 
 | 方法   | 数量 |
 | ------ | ---: |
-| GET    |  212 |
-| POST   |  216 |
+| GET    |  222 |
+| POST   |  220 |
 | PUT    |   35 |
 | PATCH  |    6 |
 | DELETE |   39 |
@@ -24,8 +24,8 @@
 
 | 鉴权口径       | 数量 | 说明                                               |
 | -------------- | ---: | -------------------------------------------------- |
-| 已声明数据范围 |  230 | `requireScopedAuth(...)` / `declareDataScope(...)` |
-| 仅角色认证     |  238 | `requireAuth(...)`，未声明数据范围                 |
+| 已声明数据范围 |  241 | `requireScopedAuth(...)` / `declareDataScope(...)` |
+| 仅角色认证     |  241 | `requireAuth(...)`，未声明数据范围                 |
 | 自定义守卫     |   10 | 业务中间件（如白板写权限），需人工评估数据范围     |
 | 匿名           |   33 | 未挂认证中间件                                     |
 
@@ -47,6 +47,25 @@
 | POST | `/api/admin/seed-demo`          | `requireAuth('administrator')`            | —        |  94 |
 | POST | `/api/classes/import`           | `requireAuth('teacher', 'administrator')` | —        | 109 |
 | POST | `/api/students/import`          | `requireAuth('teacher', 'administrator')` | —        | 168 |
+
+## server/routes/answers.ts（14 个）
+
+| 方法 | 路径                                                     | 鉴权中间件                           | 数据范围        |  行 |
+| ---- | -------------------------------------------------------- | ------------------------------------ | --------------- | --: |
+| GET  | `/api/answer-renderers`                                  | `requireScopedAuth('authenticated')` | `authenticated` | 100 |
+| POST | `/api/answer-activities/plugin`                          | `requireScopedAuth('authenticated')` | `authenticated` | 125 |
+| POST | `/api/answer-activities/:activityId/sessions`            | `requireScopedAuth('authenticated')` | `authenticated` | 155 |
+| POST | `/api/answer-sessions/:sessionId/submit`                 | `requireScopedAuth('authenticated')` | `authenticated` | 179 |
+| GET  | `/api/answer-activities/by-source/:sourceType/:sourceId` | `requireScopedAuth('authenticated')` | `authenticated` | 214 |
+| GET  | `/api/answer-activities/:activityId`                     | `requireScopedAuth('authenticated')` | `authenticated` | 246 |
+| GET  | `/api/answer-activities/:activityId/summary`             | `requireScopedAuth('class-staff')`   | `class-staff`   | 268 |
+| GET  | `/api/answer-activities/:activityId/submissions`         | `requireScopedAuth('class-staff')`   | `class-staff`   | 287 |
+| GET  | `/api/answer-activities/:activityId/export`              | `requireScopedAuth('class-staff')`   | `class-staff`   | 310 |
+| GET  | `/api/answer-sessions/:sessionId`                        | `requireScopedAuth('self')`          | `self`          | 337 |
+| GET  | `/api/answer-sessions/:sessionId/events`                 | `requireScopedAuth('self')`          | `self`          | 392 |
+| GET  | `/api/admin/answer-channel/reconcile`                    | `requireAuth('administrator')`       | —               | 430 |
+| POST | `/api/admin/answer-channel/reconcile`                    | `requireAuth('administrator')`       | —               | 464 |
+| GET  | `/api/admin/answer-channel/health`                       | `requireAuth('administrator')`       | —               | 497 |
 
 ## server/routes/assessments.ts（38 个）
 
@@ -187,50 +206,50 @@
 
 ## server/routes/classroom.ts（42 个）
 
-| 方法   | 路径                                                         | 鉴权中间件                                           | 数据范围       |   行 |
-| ------ | ------------------------------------------------------------ | ---------------------------------------------------- | -------------- | ---: |
-| GET    | `/api/classroom/sessions`                                    | `requireAuth('teacher', 'administrator')`            | —              |  486 |
-| POST   | `/api/classroom/sessions/:sessionId/archive`                 | `requireAuth('teacher', 'administrator')`            | —              |  509 |
-| DELETE | `/api/classroom/sessions/:sessionId`                         | `requireAuth('teacher', 'administrator')`            | —              |  526 |
-| GET    | `/api/classroom/sessions/:lessonId`                          | `requireAuth('student', 'teacher', 'administrator')` | —              |  543 |
-| GET    | `/api/classroom/sessions/:lessonId/countdown`                | `requireAuth('student', 'teacher', 'administrator')` | —              |  633 |
-| POST   | `/api/classroom/sessions/:lessonId/countdown`                | `requireAuth('teacher', 'administrator')`            | —              |  650 |
-| POST   | `/api/classroom/sessions/:lessonId/init`                     | `requireAuth('teacher', 'administrator')`            | —              |  668 |
-| POST   | `/api/classroom/sessions/:lessonId/view-state`               | `requireAuth('teacher', 'administrator')`            | —              |  741 |
-| POST   | `/api/classroom/sessions/:lessonId/stage`                    | `requireAuth('teacher', 'administrator')`            | —              |  791 |
-| POST   | `/api/classroom/sessions/:lessonId/segment`                  | `requireAuth('teacher', 'administrator')`            | —              |  856 |
-| GET    | `/api/classroom/sessions/:lessonId/open-state`               | `requireAuth('teacher', 'administrator')`            | —              |  947 |
-| POST   | `/api/classroom/sessions/:lessonId/open-state`               | `requireAuth('teacher', 'administrator')`            | —              |  958 |
-| POST   | `/api/classroom/sessions/:lessonId/open-state/bulk`          | `requireAuth('teacher', 'administrator')`            | —              |  975 |
-| POST   | `/api/classroom/sessions/:lessonId/open-state/reset`         | `requireAuth('teacher', 'administrator')`            | —              |  999 |
-| POST   | `/api/classroom/sessions/:lessonId/segment-overrides`        | `requireAuth('teacher', 'administrator')`            | —              | 1015 |
-| DELETE | `/api/classroom/sessions/:lessonId/segment-overrides`        | `requireAuth('teacher', 'administrator')`            | —              | 1038 |
-| POST   | `/api/classroom/sessions/:lessonId/checkin`                  | `requireAuth('student', 'teacher', 'administrator')` | —              | 1063 |
-| POST   | `/api/classroom/sessions/:lessonId/quick-poll`               | `requireAuth('teacher', 'administrator')`            | —              | 1146 |
-| POST   | `/api/classroom/sessions/:lessonId/quick-poll/:pollId/vote`  | `requireAuth('student', 'teacher', 'administrator')` | —              | 1197 |
-| POST   | `/api/classroom/sessions/:lessonId/quick-poll/:pollId/close` | `requireAuth('teacher', 'administrator')`            | —              | 1275 |
-| POST   | `/api/classroom/sessions/:lessonId/assessment`               | `requireAuth('teacher', 'administrator')`            | —              | 1329 |
-| GET    | `/api/classroom/sessions/:lessonId/assessment-progress`      | `requireAuth('teacher', 'administrator')`            | —              | 1437 |
-| POST   | `/api/classroom/sessions/:lessonId/buzzer`                   | `requireAuth('teacher', 'administrator')`            | —              | 1473 |
-| POST   | `/api/classroom/sessions/:lessonId/buzzer/:buzzerId/buzz`    | `requireAuth('student', 'teacher', 'administrator')` | —              | 1519 |
-| POST   | `/api/classroom/sessions/:lessonId/buzzer/:buzzerId/reset`   | `requireAuth('teacher', 'administrator')`            | —              | 1613 |
-| POST   | `/api/classroom/sessions/:lessonId/pacing`                   | `requireAuth('student', 'teacher', 'administrator')` | —              | 1664 |
-| GET    | `/api/classroom/sessions/:lessonId/pacing-summary`           | `requireAuth('student', 'teacher', 'administrator')` | —              | 1753 |
-| POST   | `/api/classroom/sessions/:lessonId/exit-ticket`              | `requireAuth('student', 'teacher', 'administrator')` | —              | 1823 |
-| POST   | `/api/classroom/sessions/:lessonId/exit-ticket/complete`     | `requireAuth('student')`                             | —              | 1972 |
-| GET    | `/api/classroom/sessions/:lessonId/exit-ticket-summary`      | `requireAuth('teacher', 'administrator')`            | —              | 2025 |
-| GET    | `/api/classroom/stage/:lessonId/data`                        | `requireScopedAuth('class-member')`                  | `class-member` | 2112 |
-| GET    | `/api/classroom/sessions/:lessonId/panoramic-report`         | `requireAuth('teacher', 'administrator')`            | —              | 2404 |
-| GET    | `/api/student/active-session`                                | `requireAuth('student', 'teacher', 'administrator')` | —              | 2668 |
-| GET    | `/api/classroom/active-sessions`                             | `requireAuth('teacher', 'administrator')`            | —              | 2699 |
-| GET    | `/api/lessons/:lessonId/rollcall-counts`                     | `requireAuth('teacher', 'administrator')`            | —              | 2711 |
-| PUT    | `/api/classroom/sessions/:lessonId/teaching-mode`            | `requireAuth('teacher', 'administrator')`            | —              | 2742 |
-| GET    | `/api/classroom/sessions/:lessonId/mood-tracker`             | `requireAuth('teacher', 'administrator')`            | —              | 2779 |
-| POST   | `/api/classroom/sessions/:lessonId/pulse-check`              | `requireAuth('teacher', 'administrator')`            | —              | 2954 |
-| GET    | `/api/classroom/sessions/:lessonId/top-performers`           | `requireAuth('teacher', 'administrator')`            | —              | 2995 |
-| GET    | `/api/classroom/top-performers`                              | `requireAuth('teacher', 'administrator')`            | —              | 3019 |
-| POST   | `/api/classroom/sessions/:lessonId/simulate-quiz-responses`  | `requireAuth('teacher', 'administrator')`            | —              | 3048 |
-| GET    | `/api/presence`                                              | `requireAuth('teacher', 'administrator')`            | —              | 3071 |
+| 方法   | 路径                                                         | 鉴权中间件                                           | 数据范围      |   行 |
+| ------ | ------------------------------------------------------------ | ---------------------------------------------------- | ------------- | ---: |
+| GET    | `/api/classroom/sessions`                                    | `requireAuth('teacher', 'administrator')`            | —             |  490 |
+| POST   | `/api/classroom/sessions/:sessionId/archive`                 | `requireAuth('teacher', 'administrator')`            | —             |  513 |
+| DELETE | `/api/classroom/sessions/:sessionId`                         | `requireAuth('teacher', 'administrator')`            | —             |  530 |
+| GET    | `/api/classroom/sessions/:lessonId`                          | `requireAuth('student', 'teacher', 'administrator')` | —             |  547 |
+| GET    | `/api/classroom/sessions/:lessonId/countdown`                | `requireAuth('student', 'teacher', 'administrator')` | —             |  637 |
+| POST   | `/api/classroom/sessions/:lessonId/countdown`                | `requireAuth('teacher', 'administrator')`            | —             |  654 |
+| POST   | `/api/classroom/sessions/:lessonId/init`                     | `requireAuth('teacher', 'administrator')`            | —             |  672 |
+| POST   | `/api/classroom/sessions/:lessonId/view-state`               | `requireAuth('teacher', 'administrator')`            | —             |  745 |
+| POST   | `/api/classroom/sessions/:lessonId/stage`                    | `requireAuth('teacher', 'administrator')`            | —             |  795 |
+| POST   | `/api/classroom/sessions/:lessonId/segment`                  | `requireAuth('teacher', 'administrator')`            | —             |  860 |
+| GET    | `/api/classroom/sessions/:lessonId/open-state`               | `requireAuth('teacher', 'administrator')`            | —             |  951 |
+| POST   | `/api/classroom/sessions/:lessonId/open-state`               | `requireAuth('teacher', 'administrator')`            | —             |  962 |
+| POST   | `/api/classroom/sessions/:lessonId/open-state/bulk`          | `requireAuth('teacher', 'administrator')`            | —             |  979 |
+| POST   | `/api/classroom/sessions/:lessonId/open-state/reset`         | `requireAuth('teacher', 'administrator')`            | —             | 1003 |
+| POST   | `/api/classroom/sessions/:lessonId/segment-overrides`        | `requireAuth('teacher', 'administrator')`            | —             | 1019 |
+| DELETE | `/api/classroom/sessions/:lessonId/segment-overrides`        | `requireAuth('teacher', 'administrator')`            | —             | 1042 |
+| POST   | `/api/classroom/sessions/:lessonId/checkin`                  | `requireAuth('student', 'teacher', 'administrator')` | —             | 1067 |
+| POST   | `/api/classroom/sessions/:lessonId/quick-poll`               | `requireAuth('teacher', 'administrator')`            | —             | 1150 |
+| POST   | `/api/classroom/sessions/:lessonId/quick-poll/:pollId/vote`  | `requireAuth('student', 'teacher', 'administrator')` | —             | 1225 |
+| POST   | `/api/classroom/sessions/:lessonId/quick-poll/:pollId/close` | `requireAuth('teacher', 'administrator')`            | —             | 1339 |
+| POST   | `/api/classroom/sessions/:lessonId/assessment`               | `requireAuth('teacher', 'administrator')`            | —             | 1419 |
+| GET    | `/api/classroom/sessions/:lessonId/assessment-progress`      | `requireAuth('teacher', 'administrator')`            | —             | 1527 |
+| POST   | `/api/classroom/sessions/:lessonId/buzzer`                   | `requireAuth('teacher', 'administrator')`            | —             | 1563 |
+| POST   | `/api/classroom/sessions/:lessonId/buzzer/:buzzerId/buzz`    | `requireAuth('student', 'teacher', 'administrator')` | —             | 1609 |
+| POST   | `/api/classroom/sessions/:lessonId/buzzer/:buzzerId/reset`   | `requireAuth('teacher', 'administrator')`            | —             | 1703 |
+| POST   | `/api/classroom/sessions/:lessonId/pacing`                   | `requireAuth('student', 'teacher', 'administrator')` | —             | 1754 |
+| GET    | `/api/classroom/sessions/:lessonId/pacing-summary`           | `requireAuth('student', 'teacher', 'administrator')` | —             | 1843 |
+| POST   | `/api/classroom/sessions/:lessonId/exit-ticket`              | `requireAuth('student', 'teacher', 'administrator')` | —             | 1913 |
+| POST   | `/api/classroom/sessions/:lessonId/exit-ticket/complete`     | `requireAuth('student')`                             | —             | 2103 |
+| GET    | `/api/classroom/sessions/:lessonId/exit-ticket-summary`      | `requireAuth('teacher', 'administrator')`            | —             | 2156 |
+| GET    | `/api/classroom/stage/:lessonId/data`                        | `requireScopedAuth('class-staff')`                   | `class-staff` | 2245 |
+| GET    | `/api/classroom/sessions/:lessonId/panoramic-report`         | `requireAuth('teacher', 'administrator')`            | —             | 2551 |
+| GET    | `/api/student/active-session`                                | `requireAuth('student', 'teacher', 'administrator')` | —             | 2815 |
+| GET    | `/api/classroom/active-sessions`                             | `requireAuth('teacher', 'administrator')`            | —             | 2846 |
+| GET    | `/api/lessons/:lessonId/rollcall-counts`                     | `requireAuth('teacher', 'administrator')`            | —             | 2858 |
+| PUT    | `/api/classroom/sessions/:lessonId/teaching-mode`            | `requireAuth('teacher', 'administrator')`            | —             | 2889 |
+| GET    | `/api/classroom/sessions/:lessonId/mood-tracker`             | `requireAuth('teacher', 'administrator')`            | —             | 2926 |
+| POST   | `/api/classroom/sessions/:lessonId/pulse-check`              | `requireAuth('teacher', 'administrator')`            | —             | 3101 |
+| GET    | `/api/classroom/sessions/:lessonId/top-performers`           | `requireAuth('teacher', 'administrator')`            | —             | 3142 |
+| GET    | `/api/classroom/top-performers`                              | `requireAuth('teacher', 'administrator')`            | —             | 3166 |
+| POST   | `/api/classroom/sessions/:lessonId/simulate-quiz-responses`  | `requireAuth('teacher', 'administrator')`            | —             | 3195 |
+| GET    | `/api/presence`                                              | `requireAuth('teacher', 'administrator')`            | —             | 3218 |
 
 ## server/routes/classroomflowserver.ts（15 个）
 
@@ -399,97 +418,97 @@
 
 | 方法   | 路径                                                            | 鉴权中间件                                                       | 数据范围        |   行 |
 | ------ | --------------------------------------------------------------- | ---------------------------------------------------------------- | --------------- | ---: |
-| GET    | `/api/lessons/:lessonId/activities`                             | `requireScopedAuth('authenticated')`                             | `authenticated` |  510 |
-| GET    | `/api/xuean/activity-types`                                     | `requireScopedAuth('authenticated')`                             | `authenticated` |  537 |
-| GET    | `/api/xuean/editor-fields`                                      | `requireScopedAuth('class-staff')`                               | `class-staff`   |  546 |
-| GET    | `/api/lessons/:lessonId/linked-classes`                         | `requireScopedAuth('class-staff')`                               | `class-staff`   |  564 |
-| POST   | `/api/lessons/:lessonId/activities/assessment`                  | `requireScopedAuth('class-staff')`                               | `class-staff`   |  584 |
-| POST   | `/api/lessons/:lessonId/activities`                             | `requireScopedAuth('class-staff')`                               | `class-staff`   |  740 |
-| PUT    | `/api/activities/:id`                                           | `requireScopedAuth('class-staff')` + `markLegacyActivityRoute`   | `class-staff`   |  853 |
-| PUT    | `/api/lesson-activities/:id`                                    | `requireScopedAuth('class-staff')`                               | `class-staff`   |  856 |
-| PUT    | `/api/lessons/:lessonId/activities/:activityId`                 | `requireScopedAuth('class-staff')` + `requireActivityInLesson`   | `class-staff`   |  857 |
-| DELETE | `/api/activities/:id`                                           | `requireScopedAuth('class-staff')` + `markLegacyActivityRoute`   | `class-staff`   |  888 |
-| DELETE | `/api/lesson-activities/:id`                                    | `requireScopedAuth('class-staff')`                               | `class-staff`   |  891 |
-| DELETE | `/api/lessons/:lessonId/activities/:activityId`                 | `requireScopedAuth('class-staff')` + `requireActivityInLesson`   | `class-staff`   |  892 |
-| POST   | `/api/lessons/:lessonId/activities/reorder`                     | `requireScopedAuth('class-staff')`                               | `class-staff`   |  900 |
-| GET    | `/api/lessons/:lessonId/blocks`                                 | `requireScopedAuth('authenticated')`                             | `authenticated` |  939 |
-| POST   | `/api/lessons/:lessonId/blocks`                                 | `requireScopedAuth('class-staff')`                               | `class-staff`   |  955 |
-| PUT    | `/api/blocks/:id`                                               | `requireScopedAuth('class-staff')`                               | `class-staff`   |  993 |
-| DELETE | `/api/blocks/:id`                                               | `requireScopedAuth('class-staff')`                               | `class-staff`   | 1031 |
-| POST   | `/api/lessons/:lessonId/blocks/reorder`                         | `requireScopedAuth('class-staff')`                               | `class-staff`   | 1048 |
-| GET    | `/api/lessons/:lessonId/xuean/export`                           | `requireScopedAuth('class-staff')`                               | `class-staff`   | 1085 |
-| POST   | `/api/lessons/:lessonId/xuean/import`                           | `requireScopedAuth('class-staff')`                               | `class-staff`   | 1126 |
-| GET    | `/api/lessons/:lessonId/xuean`                                  | `requireScopedAuth('authenticated')`                             | `authenticated` | 1221 |
-| POST   | `/api/activities/:id/progress`                                  | `requireScopedAuth('authenticated')` + `markLegacyActivityRoute` | `authenticated` | 1561 |
-| POST   | `/api/lesson-activities/:id/progress`                           | `requireScopedAuth('authenticated')`                             | `authenticated` | 1564 |
-| POST   | `/api/lessons/:lessonId/activities/:activityId/progress`        | `requireScopedAuth('authenticated')` + `requireActivityInLesson` | `authenticated` | 1565 |
-| POST   | `/api/activities/:id/progress/verify`                           | `requireScopedAuth('class-staff')` + `markLegacyActivityRoute`   | `class-staff`   | 1800 |
-| POST   | `/api/lesson-activities/:id/progress/verify`                    | `requireScopedAuth('class-staff')`                               | `class-staff`   | 1807 |
-| POST   | `/api/lessons/:lessonId/activities/:activityId/progress/verify` | `requireScopedAuth('class-staff')` + `requireActivityInLesson`   | `class-staff`   | 1808 |
-| POST   | `/api/lesson-activities/:id/sync-grade`                         | `requireScopedAuth('class-staff')`                               | `class-staff`   | 2029 |
-| POST   | `/api/lessons/:lessonId/activities/:activityId/sync-grade`      | `requireScopedAuth('class-staff')` + `requireActivityInLesson`   | `class-staff`   | 2030 |
-| POST   | `/api/lessons/:lessonId/activity-grades/sync`                   | `requireScopedAuth('class-staff')`                               | `class-staff`   | 2036 |
-| POST   | `/api/activities/:id/nudge`                                     | `requireScopedAuth('class-staff')` + `markLegacyActivityRoute`   | `class-staff`   | 2095 |
-| POST   | `/api/lesson-activities/:id/nudge`                              | `requireScopedAuth('class-staff')`                               | `class-staff`   | 2098 |
-| POST   | `/api/lessons/:lessonId/activities/:activityId/nudge`           | `requireScopedAuth('class-staff')` + `requireActivityInLesson`   | `class-staff`   | 2099 |
-| POST   | `/api/activities/:id/peer-review`                               | `requireScopedAuth('class-member')` + `markLegacyActivityRoute`  | `class-member`  | 2142 |
-| POST   | `/api/lesson-activities/:id/peer-review`                        | `requireScopedAuth('class-member')`                              | `class-member`  | 2145 |
-| POST   | `/api/lessons/:lessonId/activities/:activityId/peer-review`     | `requireScopedAuth('class-member')` + `requireActivityInLesson`  | `class-member`  | 2146 |
-| GET    | `/api/activities/:id/peer-reviews`                              | `requireScopedAuth('class-member')` + `markLegacyActivityRoute`  | `class-member`  | 2169 |
-| GET    | `/api/lesson-activities/:id/peer-reviews`                       | `requireScopedAuth('class-member')`                              | `class-member`  | 2172 |
-| GET    | `/api/lessons/:lessonId/activities/:activityId/peer-reviews`    | `requireScopedAuth('class-member')` + `requireActivityInLesson`  | `class-member`  | 2173 |
-| GET    | `/api/activities/:id/discussions`                               | `requireScopedAuth('class-member')` + `markLegacyActivityRoute`  | `class-member`  | 2201 |
-| GET    | `/api/lesson-activities/:id/discussions`                        | `requireScopedAuth('class-member')`                              | `class-member`  | 2204 |
-| GET    | `/api/lessons/:lessonId/activities/:activityId/discussions`     | `requireScopedAuth('class-member')` + `requireActivityInLesson`  | `class-member`  | 2205 |
-| POST   | `/api/activities/:id/discussions`                               | `requireScopedAuth('class-member')` + `markLegacyActivityRoute`  | `class-member`  | 2312 |
-| POST   | `/api/lesson-activities/:id/discussions`                        | `requireScopedAuth('class-member')`                              | `class-member`  | 2315 |
-| POST   | `/api/lessons/:lessonId/activities/:activityId/discussions`     | `requireScopedAuth('class-member')` + `requireActivityInLesson`  | `class-member`  | 2316 |
-| ALL    | `/api/activities/:id`                                           | —（匿名）                                                        | —               | 2324 |
-| DELETE | `/api/discussions/:id`                                          | `requireScopedAuth('class-member')`                              | `class-member`  | 2339 |
-| GET    | `/api/lessons/:lessonId/activity-progress`                      | `requireScopedAuth('class-staff')`                               | `class-staff`   | 2365 |
-| GET    | `/api/courses`                                                  | `requireScopedAuth('class-staff')`                               | `class-staff`   | 2472 |
-| POST   | `/api/courses`                                                  | `requireScopedAuth('class-staff')`                               | `class-staff`   | 2482 |
-| GET    | `/api/courses/:id`                                              | `requireScopedAuth('class-staff')`                               | `class-staff`   | 2501 |
-| PUT    | `/api/courses/:id`                                              | `requireScopedAuth('class-staff')`                               | `class-staff`   | 2517 |
-| DELETE | `/api/courses/:id`                                              | `requireScopedAuth('class-staff')`                               | `class-staff`   | 2533 |
-| PUT    | `/api/courses/:courseId/lessons/:lessonId`                      | `requireScopedAuth('class-staff')`                               | `class-staff`   | 2546 |
-| POST   | `/api/courses/:id/enroll`                                       | `requireScopedAuth('class-staff')`                               | `class-staff`   | 2560 |
+| GET    | `/api/lessons/:lessonId/activities`                             | `requireScopedAuth('authenticated')`                             | `authenticated` |  564 |
+| GET    | `/api/xuean/activity-types`                                     | `requireScopedAuth('authenticated')`                             | `authenticated` |  591 |
+| GET    | `/api/xuean/editor-fields`                                      | `requireScopedAuth('class-staff')`                               | `class-staff`   |  600 |
+| GET    | `/api/lessons/:lessonId/linked-classes`                         | `requireScopedAuth('class-staff')`                               | `class-staff`   |  618 |
+| POST   | `/api/lessons/:lessonId/activities/assessment`                  | `requireScopedAuth('class-staff')`                               | `class-staff`   |  638 |
+| POST   | `/api/lessons/:lessonId/activities`                             | `requireScopedAuth('class-staff')`                               | `class-staff`   |  794 |
+| PUT    | `/api/activities/:id`                                           | `requireScopedAuth('class-staff')` + `markLegacyActivityRoute`   | `class-staff`   |  907 |
+| PUT    | `/api/lesson-activities/:id`                                    | `requireScopedAuth('class-staff')`                               | `class-staff`   |  910 |
+| PUT    | `/api/lessons/:lessonId/activities/:activityId`                 | `requireScopedAuth('class-staff')` + `requireActivityInLesson`   | `class-staff`   |  911 |
+| DELETE | `/api/activities/:id`                                           | `requireScopedAuth('class-staff')` + `markLegacyActivityRoute`   | `class-staff`   |  942 |
+| DELETE | `/api/lesson-activities/:id`                                    | `requireScopedAuth('class-staff')`                               | `class-staff`   |  945 |
+| DELETE | `/api/lessons/:lessonId/activities/:activityId`                 | `requireScopedAuth('class-staff')` + `requireActivityInLesson`   | `class-staff`   |  946 |
+| POST   | `/api/lessons/:lessonId/activities/reorder`                     | `requireScopedAuth('class-staff')`                               | `class-staff`   |  954 |
+| GET    | `/api/lessons/:lessonId/blocks`                                 | `requireScopedAuth('authenticated')`                             | `authenticated` |  993 |
+| POST   | `/api/lessons/:lessonId/blocks`                                 | `requireScopedAuth('class-staff')`                               | `class-staff`   | 1009 |
+| PUT    | `/api/blocks/:id`                                               | `requireScopedAuth('class-staff')`                               | `class-staff`   | 1047 |
+| DELETE | `/api/blocks/:id`                                               | `requireScopedAuth('class-staff')`                               | `class-staff`   | 1085 |
+| POST   | `/api/lessons/:lessonId/blocks/reorder`                         | `requireScopedAuth('class-staff')`                               | `class-staff`   | 1102 |
+| GET    | `/api/lessons/:lessonId/xuean/export`                           | `requireScopedAuth('class-staff')`                               | `class-staff`   | 1139 |
+| POST   | `/api/lessons/:lessonId/xuean/import`                           | `requireScopedAuth('class-staff')`                               | `class-staff`   | 1180 |
+| GET    | `/api/lessons/:lessonId/xuean`                                  | `requireScopedAuth('authenticated')`                             | `authenticated` | 1275 |
+| POST   | `/api/activities/:id/progress`                                  | `requireScopedAuth('authenticated')` + `markLegacyActivityRoute` | `authenticated` | 1622 |
+| POST   | `/api/lesson-activities/:id/progress`                           | `requireScopedAuth('authenticated')`                             | `authenticated` | 1625 |
+| POST   | `/api/lessons/:lessonId/activities/:activityId/progress`        | `requireScopedAuth('authenticated')` + `requireActivityInLesson` | `authenticated` | 1626 |
+| POST   | `/api/activities/:id/progress/verify`                           | `requireScopedAuth('class-staff')` + `markLegacyActivityRoute`   | `class-staff`   | 1861 |
+| POST   | `/api/lesson-activities/:id/progress/verify`                    | `requireScopedAuth('class-staff')`                               | `class-staff`   | 1868 |
+| POST   | `/api/lessons/:lessonId/activities/:activityId/progress/verify` | `requireScopedAuth('class-staff')` + `requireActivityInLesson`   | `class-staff`   | 1869 |
+| POST   | `/api/lesson-activities/:id/sync-grade`                         | `requireScopedAuth('class-staff')`                               | `class-staff`   | 2090 |
+| POST   | `/api/lessons/:lessonId/activities/:activityId/sync-grade`      | `requireScopedAuth('class-staff')` + `requireActivityInLesson`   | `class-staff`   | 2091 |
+| POST   | `/api/lessons/:lessonId/activity-grades/sync`                   | `requireScopedAuth('class-staff')`                               | `class-staff`   | 2097 |
+| POST   | `/api/activities/:id/nudge`                                     | `requireScopedAuth('class-staff')` + `markLegacyActivityRoute`   | `class-staff`   | 2156 |
+| POST   | `/api/lesson-activities/:id/nudge`                              | `requireScopedAuth('class-staff')`                               | `class-staff`   | 2159 |
+| POST   | `/api/lessons/:lessonId/activities/:activityId/nudge`           | `requireScopedAuth('class-staff')` + `requireActivityInLesson`   | `class-staff`   | 2160 |
+| POST   | `/api/activities/:id/peer-review`                               | `requireScopedAuth('class-member')` + `markLegacyActivityRoute`  | `class-member`  | 2203 |
+| POST   | `/api/lesson-activities/:id/peer-review`                        | `requireScopedAuth('class-member')`                              | `class-member`  | 2206 |
+| POST   | `/api/lessons/:lessonId/activities/:activityId/peer-review`     | `requireScopedAuth('class-member')` + `requireActivityInLesson`  | `class-member`  | 2207 |
+| GET    | `/api/activities/:id/peer-reviews`                              | `requireScopedAuth('class-member')` + `markLegacyActivityRoute`  | `class-member`  | 2230 |
+| GET    | `/api/lesson-activities/:id/peer-reviews`                       | `requireScopedAuth('class-member')`                              | `class-member`  | 2233 |
+| GET    | `/api/lessons/:lessonId/activities/:activityId/peer-reviews`    | `requireScopedAuth('class-member')` + `requireActivityInLesson`  | `class-member`  | 2234 |
+| GET    | `/api/activities/:id/discussions`                               | `requireScopedAuth('class-member')` + `markLegacyActivityRoute`  | `class-member`  | 2262 |
+| GET    | `/api/lesson-activities/:id/discussions`                        | `requireScopedAuth('class-member')`                              | `class-member`  | 2265 |
+| GET    | `/api/lessons/:lessonId/activities/:activityId/discussions`     | `requireScopedAuth('class-member')` + `requireActivityInLesson`  | `class-member`  | 2266 |
+| POST   | `/api/activities/:id/discussions`                               | `requireScopedAuth('class-member')` + `markLegacyActivityRoute`  | `class-member`  | 2373 |
+| POST   | `/api/lesson-activities/:id/discussions`                        | `requireScopedAuth('class-member')`                              | `class-member`  | 2376 |
+| POST   | `/api/lessons/:lessonId/activities/:activityId/discussions`     | `requireScopedAuth('class-member')` + `requireActivityInLesson`  | `class-member`  | 2377 |
+| ALL    | `/api/activities/:id`                                           | —（匿名）                                                        | —               | 2385 |
+| DELETE | `/api/discussions/:id`                                          | `requireScopedAuth('class-member')`                              | `class-member`  | 2400 |
+| GET    | `/api/lessons/:lessonId/activity-progress`                      | `requireScopedAuth('class-staff')`                               | `class-staff`   | 2426 |
+| GET    | `/api/courses`                                                  | `requireScopedAuth('class-staff')`                               | `class-staff`   | 2533 |
+| POST   | `/api/courses`                                                  | `requireScopedAuth('class-staff')`                               | `class-staff`   | 2543 |
+| GET    | `/api/courses/:id`                                              | `requireScopedAuth('class-staff')`                               | `class-staff`   | 2562 |
+| PUT    | `/api/courses/:id`                                              | `requireScopedAuth('class-staff')`                               | `class-staff`   | 2578 |
+| DELETE | `/api/courses/:id`                                              | `requireScopedAuth('class-staff')`                               | `class-staff`   | 2594 |
+| PUT    | `/api/courses/:courseId/lessons/:lessonId`                      | `requireScopedAuth('class-staff')`                               | `class-staff`   | 2607 |
+| POST   | `/api/courses/:id/enroll`                                       | `requireScopedAuth('class-staff')`                               | `class-staff`   | 2621 |
 
 ## server/routes/lessons.ts（31 个）
 
 | 方法   | 路径                                                            | 鉴权中间件                                                  | 数据范围        |  行 |
 | ------ | --------------------------------------------------------------- | ----------------------------------------------------------- | --------------- | --: |
-| GET    | `/api/lessons`                                                  | `requireScopedAuth('authenticated')`                        | `authenticated` | 174 |
-| GET    | `/api/lessons/:id`                                              | `requireScopedAuth('authenticated')`                        | `authenticated` | 182 |
-| GET    | `/api/lessons/:lessonId/eval-submissions`                       | `requireScopedAuth('class-member')`                         | `class-member`  | 202 |
-| GET    | `/api/lessons/:lessonId/eval-grades`                            | `requireAuth('teacher', 'administrator')`                   | —               | 217 |
-| GET    | `/api/eval-submissions/:submissionId/reviews`                   | `requireScopedAuth('self')`                                 | `self`          | 229 |
-| GET    | `/api/lessons/:lessonId/students/:studentId/eval-status`        | `requireScopedAuth('self')`                                 | `self`          | 248 |
-| POST   | `/api/lessons/:lessonId/eval-submissions`                       | `requireScopedAuth('self')`                                 | `self`          | 265 |
-| POST   | `/api/lessons/:lessonId/eval-submissions/:submissionId/reviews` | `requireScopedAuth('self')`                                 | `self`          | 269 |
-| POST   | `/api/lessons/generate-outline`                                 | `requireAuth('teacher', 'administrator')` + `safeAiLimiter` | —               | 279 |
-| POST   | `/api/lessons`                                                  | `requireAuth('teacher', 'administrator')`                   | —               | 305 |
-| PUT    | `/api/lessons/:id/timeline`                                     | `requireAuth('teacher', 'administrator')`                   | —               | 318 |
-| PUT    | `/api/lessons/:id/progress-mode`                                | `requireAuth('teacher', 'administrator')`                   | —               | 335 |
-| PUT    | `/api/lessons/:id/default-lock-mode`                            | `requireAuth('teacher', 'administrator')`                   | —               | 352 |
-| GET    | `/api/lessons/:id/whiteboard`                                   | `requireScopedAuth('class-member')`                         | `class-member`  | 369 |
-| POST   | `/api/lessons/:id/whiteboard/reset`                             | `requireWhiteboardWriteAccess()`                            | —               | 386 |
-| POST   | `/api/lessons/:id/whiteboard`                                   | `requireWhiteboardWriteAccess()`                            | —               | 395 |
-| PUT    | `/api/lessons/:id/whiteboard/:elementId`                        | `requireWhiteboardWriteAccess()`                            | —               | 415 |
-| DELETE | `/api/lessons/:id/whiteboard`                                   | `requireWhiteboardWriteAccess()`                            | —               | 432 |
-| DELETE | `/api/lessons/:id/whiteboard/:elementId`                        | `requireWhiteboardWriteAccess()`                            | —               | 443 |
-| POST   | `/api/lessons/:id/stage-access`                                 | `requireAuth('student', 'teacher', 'administrator')`        | —               | 455 |
-| POST   | `/api/lessons/:id/segment-access`                               | `requireAuth('student', 'teacher', 'administrator')`        | —               | 483 |
-| POST   | `/api/lessons/:id/quiz-submit`                                  | `requireAuth('student', 'teacher', 'administrator')`        | —               | 520 |
-| GET    | `/api/lessons/:id/quiz-counts`                                  | `requireScopedAuth('authenticated')`                        | `authenticated` | 555 |
-| GET    | `/api/lessons/:id/quiz-submissions`                             | `requireAuth('teacher', 'administrator')`                   | —               | 566 |
-| POST   | `/api/lessons/:id/ai-tutor`                                     | `requireAuth('student', 'teacher', 'administrator')`        | —               | 578 |
-| DELETE | `/api/lessons/:id`                                              | `requireAuth('teacher', 'administrator')`                   | —               | 590 |
-| GET    | `/api/lessons/:id/stats`                                        | `requireScopedAuth('authenticated')`                        | `authenticated` | 610 |
-| POST   | `/api/lessons/:id/clone`                                        | `requireAuth('teacher', 'administrator')`                   | —               | 619 |
-| GET    | `/api/lessons/:lessonId/pre-class-diagnostic`                   | `requireScopedAuth('authenticated')`                        | `authenticated` | 632 |
-| POST   | `/api/classes/:classId/checkin/icebreaker`                      | `requireScopedAuth('class-member')`                         | `class-member`  | 644 |
-| GET    | `/api/classes/:classId/preflight-health`                        | `requireScopedAuth('class-staff')`                          | `class-staff`   | 677 |
+| GET    | `/api/lessons`                                                  | `requireScopedAuth('authenticated')`                        | `authenticated` | 178 |
+| GET    | `/api/lessons/:id`                                              | `requireScopedAuth('authenticated')`                        | `authenticated` | 186 |
+| GET    | `/api/lessons/:lessonId/eval-submissions`                       | `requireScopedAuth('class-member')`                         | `class-member`  | 206 |
+| GET    | `/api/lessons/:lessonId/eval-grades`                            | `requireAuth('teacher', 'administrator')`                   | —               | 221 |
+| GET    | `/api/eval-submissions/:submissionId/reviews`                   | `requireScopedAuth('self')`                                 | `self`          | 233 |
+| GET    | `/api/lessons/:lessonId/students/:studentId/eval-status`        | `requireScopedAuth('self')`                                 | `self`          | 252 |
+| POST   | `/api/lessons/:lessonId/eval-submissions`                       | `requireScopedAuth('self')`                                 | `self`          | 269 |
+| POST   | `/api/lessons/:lessonId/eval-submissions/:submissionId/reviews` | `requireScopedAuth('self')`                                 | `self`          | 273 |
+| POST   | `/api/lessons/generate-outline`                                 | `requireAuth('teacher', 'administrator')` + `safeAiLimiter` | —               | 283 |
+| POST   | `/api/lessons`                                                  | `requireAuth('teacher', 'administrator')`                   | —               | 309 |
+| PUT    | `/api/lessons/:id/timeline`                                     | `requireAuth('teacher', 'administrator')`                   | —               | 322 |
+| PUT    | `/api/lessons/:id/progress-mode`                                | `requireAuth('teacher', 'administrator')`                   | —               | 339 |
+| PUT    | `/api/lessons/:id/default-lock-mode`                            | `requireAuth('teacher', 'administrator')`                   | —               | 356 |
+| GET    | `/api/lessons/:id/whiteboard`                                   | `requireScopedAuth('class-member')`                         | `class-member`  | 373 |
+| POST   | `/api/lessons/:id/whiteboard/reset`                             | `requireWhiteboardWriteAccess()`                            | —               | 390 |
+| POST   | `/api/lessons/:id/whiteboard`                                   | `requireWhiteboardWriteAccess()`                            | —               | 399 |
+| PUT    | `/api/lessons/:id/whiteboard/:elementId`                        | `requireWhiteboardWriteAccess()`                            | —               | 419 |
+| DELETE | `/api/lessons/:id/whiteboard`                                   | `requireWhiteboardWriteAccess()`                            | —               | 436 |
+| DELETE | `/api/lessons/:id/whiteboard/:elementId`                        | `requireWhiteboardWriteAccess()`                            | —               | 447 |
+| POST   | `/api/lessons/:id/stage-access`                                 | `requireAuth('student', 'teacher', 'administrator')`        | —               | 459 |
+| POST   | `/api/lessons/:id/segment-access`                               | `requireAuth('student', 'teacher', 'administrator')`        | —               | 487 |
+| POST   | `/api/lessons/:id/quiz-submit`                                  | `requireAuth('student', 'teacher', 'administrator')`        | —               | 524 |
+| GET    | `/api/lessons/:id/quiz-counts`                                  | `requireScopedAuth('authenticated')`                        | `authenticated` | 602 |
+| GET    | `/api/lessons/:id/quiz-submissions`                             | `requireAuth('teacher', 'administrator')`                   | —               | 613 |
+| POST   | `/api/lessons/:id/ai-tutor`                                     | `requireAuth('student', 'teacher', 'administrator')`        | —               | 625 |
+| DELETE | `/api/lessons/:id`                                              | `requireAuth('teacher', 'administrator')`                   | —               | 637 |
+| GET    | `/api/lessons/:id/stats`                                        | `requireScopedAuth('authenticated')`                        | `authenticated` | 657 |
+| POST   | `/api/lessons/:id/clone`                                        | `requireAuth('teacher', 'administrator')`                   | —               | 666 |
+| GET    | `/api/lessons/:lessonId/pre-class-diagnostic`                   | `requireScopedAuth('authenticated')`                        | `authenticated` | 679 |
+| POST   | `/api/classes/:classId/checkin/icebreaker`                      | `requireScopedAuth('class-member')`                         | `class-member`  | 691 |
+| GET    | `/api/classes/:classId/preflight-health`                        | `requireScopedAuth('class-staff')`                          | `class-staff`   | 724 |
 
 ## server/routes/mode-packs.ts（1 个）
 
@@ -666,10 +685,10 @@
 
 | 方法 | 路径                          | 鉴权中间件                           | 数据范围        |  行 |
 | ---- | ----------------------------- | ------------------------------------ | --------------- | --: |
-| GET  | `/api/bridge/hook-telemetry`  | `requireScopedAuth('authenticated')` | `authenticated` | 115 |
-| GET  | `/api/feature-flags`          | —（匿名）                            | —               | 124 |
-| GET  | `/api/admin/runtime-policies` | `requireAuth('administrator')`       | —               | 136 |
-| PUT  | `/api/admin/runtime-policies` | `requireAuth('administrator')`       | —               | 150 |
+| GET  | `/api/bridge/hook-telemetry`  | `requireScopedAuth('authenticated')` | `authenticated` | 126 |
+| GET  | `/api/feature-flags`          | —（匿名）                            | —               | 135 |
+| GET  | `/api/admin/runtime-policies` | `requireAuth('administrator')`       | —               | 161 |
+| PUT  | `/api/admin/runtime-policies` | `requireAuth('administrator')`       | —               | 175 |
 
 ## server/routes/schedules.ts（9 个）
 
@@ -740,7 +759,7 @@
 
 | 方法 | 路径                             | 鉴权中间件 | 数据范围 |  行 |
 | ---- | -------------------------------- | ---------- | -------- | --: |
-| GET  | `/plugin-sandbox/view-bridge.js` | —（匿名）  | —        | 397 |
-| GET  | `/plugin-sandbox/frame`          | —（匿名）  | —        | 404 |
-| ALL  | `/api/*`                         | —（匿名）  | —        | 618 |
-| GET  | `*`                              | —（匿名）  | —        | 666 |
+| GET  | `/plugin-sandbox/view-bridge.js` | —（匿名）  | —        | 399 |
+| GET  | `/plugin-sandbox/frame`          | —（匿名）  | —        | 406 |
+| ALL  | `/api/*`                         | —（匿名）  | —        | 622 |
+| GET  | `*`                              | —（匿名）  | —        | 670 |

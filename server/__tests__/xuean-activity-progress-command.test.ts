@@ -180,4 +180,52 @@ describe('xuean.activity_progress.report 命令', () => {
     expect(res.error.status).toBe(404);
     expect(res.error.code).toBe('XUEAN_PROGRESS_ACTIVITY_NOT_FOUND');
   });
+
+  it('学案提交载荷超过 64KB → 400，且不落库', async () => {
+    const before = db
+      .prepare('SELECT submission_json FROM activity_progress WHERE activity_id = ? AND student_id = ?')
+      .get(activityId, studentId) as { submission_json: string | null } | undefined;
+    const res = await executeReport({
+      activityId,
+      progressPercent: 100,
+      submission: 'x'.repeat(64 * 1024 + 1),
+    });
+    expect(res.ok).toBe(false);
+    if (res.ok) return;
+    expect(res.error.status).toBe(400);
+    expect(res.error.code).toBe('XUEAN_PROGRESS_INVALID_PAYLOAD');
+    const after = db
+      .prepare('SELECT submission_json FROM activity_progress WHERE activity_id = ? AND student_id = ?')
+      .get(activityId, studentId) as { submission_json: string | null } | undefined;
+    expect(after?.submission_json ?? null).toBe(before?.submission_json ?? null);
+  });
+
+  it('学案提交载荷结构非法（未知 type / 数组）→ 400', async () => {
+    const unknownType = await executeReport({
+      activityId,
+      progressPercent: 100,
+      submission: { type: 'binary', content: 'x' },
+    });
+    expect(unknownType.ok).toBe(false);
+    if (!unknownType.ok) expect(unknownType.error.code).toBe('XUEAN_PROGRESS_INVALID_PAYLOAD');
+
+    const arrayPayload = await executeReport({ activityId, progressPercent: 100, submission: ['x'] });
+    expect(arrayPayload.ok).toBe(false);
+    if (!arrayPayload.ok) expect(arrayPayload.error.code).toBe('XUEAN_PROGRESS_INVALID_PAYLOAD');
+  });
+
+  it('合法对象载荷按 JSON 落库', async () => {
+    const res = await executeReport({
+      activityId,
+      progressPercent: 100,
+      status: 'submitted',
+      submission: { type: 'text', content: '阶段5提交' },
+    });
+    expect(res.ok).toBe(true);
+    if (!res.ok) throw res.error;
+    const row = db
+      .prepare('SELECT submission_json FROM activity_progress WHERE activity_id = ? AND student_id = ?')
+      .get(activityId, studentId) as { submission_json: string };
+    expect(JSON.parse(row.submission_json)).toEqual({ type: 'text', content: '阶段5提交' });
+  });
 });
