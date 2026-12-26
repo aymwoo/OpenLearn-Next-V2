@@ -46,7 +46,9 @@ describe('迁移 099：098 升级与空库全量迁移结构一致，且可重�
     // 后续新增表由 line 48 之后的全量迁移覆盖，不能反过来要求旧库预先具备。
     const legacySnapshot = extractSchemaSnapshot(db);
     for (const [table, columns] of Object.entries(legacySnapshot)) {
-      expect(golden.tables[table]).toEqual(columns);
+      // 后续迁移还会给旧表加列（如 102 的 site_settings.answer_channel_json），
+      // 因此旧库只要求「当时已有的列」被金样包含，而不是与金样逐列相等。
+      expect(golden.tables[table]).toEqual(expect.arrayContaining(columns));
     }
     expect(legacySnapshot).not.toHaveProperty('answer_activities');
 
