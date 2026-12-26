@@ -42,7 +42,13 @@ describe('迁移 099：098 升级与空库全量迁移结构一致，且可重�
     const db = new Database(':memory:');
     dbs.push(db);
     runMigrations(db, legacy);
-    expect(extractSchemaSnapshot(db)).toEqual(golden.tables);
+    // 金样随迁移演进（101 起新增 answer_* 表）：098 旧库只需与「当时已存在」的表结构一致，
+    // 后续新增表由 line 48 之后的全量迁移覆盖，不能反过来要求旧库预先具备。
+    const legacySnapshot = extractSchemaSnapshot(db);
+    for (const [table, columns] of Object.entries(legacySnapshot)) {
+      expect(golden.tables[table]).toEqual(columns);
+    }
+    expect(legacySnapshot).not.toHaveProperty('answer_activities');
 
     // 098 → 099：结构不变（这些列在 003/016/017 已建立），但台账补上条目
     runMigrations(db, all);
