@@ -8,7 +8,6 @@
  * - 会话粒度 = `courseware_attempt.id`，投影 id 为 `proj:courseware:<attemptId>`；
  * - 两个伪项：`score`（`submission_result.score`）与 `completion`。
  */
-import type Database from 'better-sqlite3';
 import type { AnswerActivityDto, AnswerSessionStatus } from '../../../../packages/core/answer-contract/index.js';
 import type { AnswerProjectionAdapter, ProjectedActivitySeed, ProjectedSubmission } from '../projection-types.js';
 

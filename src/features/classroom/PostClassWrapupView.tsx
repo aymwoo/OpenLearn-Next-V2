@@ -48,8 +48,33 @@ export interface PostClassWrapupViewProps {
   onBroadcastNotice?: (msg: string) => Promise<BroadcastNoticeResult> | BroadcastNoticeResult | void;
 }
 
+interface UnifiedExitTicketRow {
+  student_id: string | null;
+  student_name: string | null;
+  rating: number | null;
+  puzzled_concept: string | null;
+  feedback: string | null;
+  core_answer: unknown;
+  is_correct: boolean | null;
+  tier_level: string | null;
+  challenge_answer: unknown;
+  created_at: number;
+}
+
+interface UnifiedSubmissionRow {
+  studentId?: string | null;
+  submittedAt?: number | null;
+  updatedAt?: number | null;
+  responses?: Array<{
+    itemKey: string;
+    response?: Record<string, unknown>;
+    feedback?: string | null;
+    isCorrect?: boolean | null;
+  }>;
+}
+
 interface UnifiedExitTicketView {
-  submissions: any[];
+  submissions: UnifiedExitTicketRow[];
   totalCount: number;
   avgRating: number;
   tierDistribution: { passed: number; remediation: number; challenge_done: number };
@@ -70,13 +95,15 @@ async function fetchUnifiedExitTicketView(
   try {
     const sessionRes = await fetch(`/api/classroom/sessions/${encodeURIComponent(lessonId)}`);
     if (!sessionRes.ok) return null;
-    const sessionJson: any = await sessionRes.json();
+    const sessionJson = (await sessionRes.json()) as { session?: { id?: string } };
     const sessionId = sessionJson?.session?.id ? String(sessionJson.session.id) : '';
     if (!sessionId) return null;
 
     const activityRes = await fetch(`/api/answer-activities/by-source/exit_ticket/${encodeURIComponent(sessionId)}`);
     if (!activityRes.ok) return null;
-    const activityJson: any = await activityRes.json();
+    const activityJson = (await activityRes.json()) as {
+      activity?: { id?: string; identityMode?: string };
+    };
     const activity = activityJson?.activity;
     if (!activity?.id) return null;
 
@@ -86,26 +113,26 @@ async function fetchUnifiedExitTicketView(
     ]);
     if (!summaryRes.ok || !submissionsRes.ok) return null;
 
-    const submissionsJson: any = await submissionsRes.json();
-    const rows: any[] = Array.isArray(submissionsJson?.submissions) ? submissionsJson.submissions : [];
+    const submissionsJson = (await submissionsRes.json()) as { submissions?: UnifiedSubmissionRow[] };
+    const rows: UnifiedSubmissionRow[] = Array.isArray(submissionsJson?.submissions) ? submissionsJson.submissions : [];
     const anonymous = activity.identityMode === 'anonymous';
 
-    const submissions = rows.map((row: any) => {
-      const responses: any[] = Array.isArray(row.responses) ? row.responses : [];
+    const submissions = rows.map((row) => {
+      const responses = Array.isArray(row.responses) ? row.responses : [];
       const core = responses.find((item) => item.itemKey === 'core');
       const challenge = responses.find((item) => item.itemKey === 'challenge');
-      const corePayload = (core?.response ?? {}) as Record<string, any>;
-      const student = students.find((item: any) => item.id === row.studentId);
+      const corePayload = (core?.response ?? {}) as Record<string, unknown>;
+      const student = students.find((item) => item.id === row.studentId);
       return {
         student_id: anonymous ? null : (row.studentId ?? null),
         student_name: anonymous ? null : (student?.name ?? null),
-        rating: corePayload.rating ?? null,
-        puzzled_concept: corePayload.puzzledConcept ?? null,
+        rating: (corePayload.rating as number | null | undefined) ?? null,
+        puzzled_concept: (corePayload.puzzledConcept as string | null | undefined) ?? null,
         feedback: core?.feedback ?? null,
         core_answer: corePayload.answer ?? null,
         is_correct: core?.isCorrect ?? null,
-        tier_level: corePayload.tierLevel ?? null,
-        challenge_answer: (challenge?.response as any)?.answer ?? null,
+        tier_level: (corePayload.tierLevel as string | null | undefined) ?? null,
+        challenge_answer: challenge?.response?.answer ?? null,
         created_at: row.submittedAt ?? row.updatedAt ?? Date.now(),
       };
     });

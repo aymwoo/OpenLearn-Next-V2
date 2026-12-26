@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- 路由/测试层沿用仓库既有的动态 JSON 读取口径，字段校验由契约与用例保证 */
 /**
  * 归属：答题通道 / Answer Channel —— 统一读面与投影适配器（阶段 4）
  *

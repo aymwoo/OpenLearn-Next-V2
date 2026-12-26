@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- 路由/测试层沿用仓库既有的动态 JSON 读取口径，字段校验由契约与用例保证 */
 /**
  * 迁移 101 · 统一答题通道表约束（阶段 1，纯加法）。
  *

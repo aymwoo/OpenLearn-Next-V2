@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- 运行时策略夹具按动态 JSON 构造，字段由 answerChannel 契约校验 */
 /**
  * @vitest-environment node
  */
