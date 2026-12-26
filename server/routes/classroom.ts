@@ -30,7 +30,8 @@ import {
   type ActiveCountdownState,
 } from '../shared-state.js';
 import { segmentGateService } from '../services/segment-gate-service.js';
-import { CLASSROOM_EVENTS, publishClassroomEventDetached } from '../classroom-events.js';
+import { ANSWER_EVENTS, CLASSROOM_EVENTS, publishClassroomEventDetached } from '../classroom-events.js';
+import { ensureAnswerActivityForEvent, publishAnswerEvent } from '../services/answer/answer-events.js';
 import {
   EMPTY_OPEN_STATE,
   mergeOpenState,
@@ -54,6 +55,9 @@ import { assessmentService } from '../services/assessment-service.js';
 import { BUILTIN_TEACHING_MODES, TEACHING_MODE_ID_PATTERN } from '../services/teaching-modes.js';
 import type { TeachingMode } from '../services/teaching-modes.js';
 import { classroomSessionService, type ClassroomActorScope } from '../services/classroom-session-service.js';
+import { withAnswerMirror } from '../services/answer/answer-mirror.js';
+import { writePollCloseMirror, writePollVoteMirror } from '../services/answer/adapters/poll.js';
+import { writeExitTicketMirror } from '../services/answer/adapters/exit-ticket.js';
 import { registerClassroomTeachingModeRoutes } from './classroom-teaching-modes.js';
 import { registerClassroomPresetPollRoutes } from './classroom-preset-polls.js';
 import { registerClassroomFlowServerRoutes } from './classroomflowserver.js';
@@ -1186,6 +1190,30 @@ export function registerClassroomRoutes(
         // 开启新投票后失效大屏与报表只读缓存
         invalidateClassroomReadCache(lessonId, session.id);
 
+        // 阶段 3 事件收口：开关打开时登记活动并发布 `answer.activity_opened`；
+        // 默认 events=legacy 时 ensure/publish 都是 no-op，旧事件与响应完全不变。
+        const openedActivity = ensureAnswerActivityForEvent(db, {
+          sourceType: 'poll',
+          sourceId: String((pollData as any)?.id ?? ''),
+          title: String((pollData as any)?.title || title || '极速投票'),
+          adapter: 'poll',
+          lessonId,
+          classId: session.class_id ?? null,
+          classroomSessionId: String(session.id),
+          gradingPolicy: correctOption ? 'auto' : 'none',
+          submitPolicy: 'replace',
+          config: { questionType },
+        });
+        if (openedActivity) {
+          publishAnswerEvent(db, {
+            activity: openedActivity,
+            type: ANSWER_EVENTS.ACTIVITY_OPENED,
+            status: 'open',
+            actorId: teacherId,
+            actorKind: 'teacher',
+          });
+        }
+
         res.json({ success: true, poll: pollData });
       } catch (e: any) {
         sendSafeError(res, e, 500);
@@ -1246,6 +1274,42 @@ export function registerClassroomRoutes(
           votedOption,
         );
 
+        // 阶段 2 影子双写：开关关闭时 no-op；异常只记日志，旧投票响应不变。
+        // 放在旧事务之外（voteQuickPoll 已提交），避免放大 SQLite 单写者锁。
+        withAnswerMirror(db, 'poll', () =>
+          writePollVoteMirror(db, {
+            pollId: String(pollId),
+            lessonId,
+            classroomSessionId: String(poll.sessionId || ''),
+            classId: pollSession?.class_id ?? null,
+            studentId: String(studentId),
+            option: votedOption,
+          }),
+        );
+
+        // 阶段 3 事件收口：开关打开时发布逐生进度 + 聚合变化；
+        // 聚合事件刻意不带 studentId（路由会投课节/班级房间，不能泄露谁投了）。
+        const voteActivity = ensureAnswerActivityForEvent(db, {
+          sourceType: 'poll',
+          sourceId: String(pollId),
+          title: String((poll as any)?.title || '极速投票'),
+          adapter: 'poll',
+          lessonId,
+          classId: pollSession?.class_id ?? null,
+          classroomSessionId: String(poll.sessionId || ''),
+          gradingPolicy: (poll as any)?.correctOption ? 'auto' : 'none',
+          submitPolicy: 'replace',
+        });
+        if (voteActivity) {
+          publishAnswerEvent(db, {
+            activity: voteActivity,
+            type: ANSWER_EVENTS.PROGRESS_UPDATED,
+            studentId: String(studentId),
+            status: 'submitted',
+          });
+          publishAnswerEvent(db, { activity: voteActivity, type: ANSWER_EVENTS.AGGREGATE_CHANGED, status: 'open' });
+        }
+
         // 实时广播聚合数据。
         // 不再携带 latestVoter：投票应匿名，聚合分布已足够驱动大屏动画，
         // 而投票人姓名不应被同班其他学生从 socket 帧里读到。
@@ -1293,6 +1357,32 @@ export function registerClassroomRoutes(
         if (rejectUnless(res, control)) return;
 
         const { distribution, totalVotes: total } = classroomSessionService.closeQuickPoll(pollId);
+
+        // 阶段 2 影子双写：同步 activity 状态（无绑定或开关关闭时自动 no-op）。
+        withAnswerMirror(db, 'poll', () => writePollCloseMirror(db, String(pollId)));
+
+        // 阶段 3 事件收口：关闭事件 + 聚合变化（开关关闭时 no-op）。
+        const closeActivity = ensureAnswerActivityForEvent(db, {
+          sourceType: 'poll',
+          sourceId: String(pollId),
+          title: String((poll as any)?.title || '极速投票'),
+          adapter: 'poll',
+          lessonId,
+          classId: pollSession?.class_id ?? null,
+          classroomSessionId: String(poll.sessionId || ''),
+          gradingPolicy: (poll as any)?.correctOption ? 'auto' : 'none',
+          submitPolicy: 'replace',
+        });
+        if (closeActivity) {
+          publishAnswerEvent(db, {
+            activity: closeActivity,
+            type: ANSWER_EVENTS.ACTIVITY_CLOSED,
+            status: 'closed',
+            actorId: getActorId(req) || null,
+            actorKind: 'teacher',
+          });
+          publishAnswerEvent(db, { activity: closeActivity, type: ANSWER_EVENTS.AGGREGATE_CHANGED, status: 'closed' });
+        }
 
         publishActivityCompleted(kernelContainer.eventBus, {
           source: 'classroom-interaction',
@@ -1924,6 +2014,47 @@ export function registerClassroomRoutes(
           .prepare('SELECT COUNT(*) as count FROM classroom_exit_tickets WHERE session_id = ?')
           .get(sessionId) as any;
 
+        // 阶段 2 影子双写：旧表 UPSERT 已提交，镜像失败只记日志，不影响学生端响应。
+        withAnswerMirror(db, 'exit_ticket', () =>
+          writeExitTicketMirror(db, {
+            classroomSessionId: String(sessionId),
+            lessonId,
+            classId: activeSession.class_id ?? null,
+            studentId: String(studentId),
+            rating,
+            puzzledConcept,
+            feedback: feedback || feedbackNotes,
+            coreAnswer,
+            isCorrect: !!isCorrect,
+            tierLevel,
+            challengeAnswer,
+            submittedAt: now,
+          }),
+        );
+
+        // 阶段 3 事件收口：提交事件带学生定位（只投本人 + 教师面），
+        // 聚合事件不带身份（投课节 + 班级房间，供大屏回拉）。
+        const ticketActivity = ensureAnswerActivityForEvent(db, {
+          sourceType: 'exit_ticket',
+          sourceId: String(sessionId),
+          title: '结课通票',
+          adapter: 'exit_ticket',
+          lessonId,
+          classId: activeSession.class_id ?? null,
+          classroomSessionId: String(sessionId),
+          gradingPolicy: 'auto',
+          submitPolicy: 'replace',
+        });
+        if (ticketActivity) {
+          publishAnswerEvent(db, {
+            activity: ticketActivity,
+            type: ANSWER_EVENTS.SUBMITTED,
+            studentId: String(studentId),
+            status: 'submitted',
+          });
+          publishAnswerEvent(db, { activity: ticketActivity, type: ANSWER_EVENTS.AGGREGATE_CHANGED, status: 'open' });
+        }
+
         publishActivityCompleted(kernelContainer.eventBus, {
           source: 'classroom-interaction',
           activityId: 'classroom-legacy:exit-ticket',
@@ -2107,9 +2238,11 @@ export function registerClassroomRoutes(
     },
   );
 
-  // ── 6. 大屏公开脱敏数据接口 (Stage Display) ────────────────────────────
+  // ── 6. 大屏脱敏数据接口 (Stage Display) ────────────────────────────────
+  // 只服务教师展台 / 驾驶舱 / 课堂简报；返回含入课口令（checkinCode）与课堂动态
+  // （feed，含他人姓名），学生侧没有任何消费方，因此 scope 收窄到 class-staff。
 
-  app.get('/api/classroom/stage/:lessonId/data', requireScopedAuth('class-member'), (req: Request, res: Response) => {
+  app.get('/api/classroom/stage/:lessonId/data', requireScopedAuth('class-staff'), (req: Request, res: Response) => {
     try {
       const { lessonId } = req.params;
 
@@ -2286,19 +2419,33 @@ export function registerClassroomRoutes(
           }
 
           // ── 互动课件参与（提交 / 参与人数 / 完成度） ────────────────────
+          // 必须按课节过滤：此前是全库聚合，别节课的提交会串进本节大屏。
+          // 课节归属有两个来源（同 courseware-score-view 口径）：
+          //   1. courseware_attempt.lesson_id（迁移 098 起由 access-token / adopt 写入）；
+          //   2. migration 085 的 Surface 关联，用于 098 之前创建、尚未回填的旧行。
           let courseware: { attempts: number; participants: number; completed: number; avgCompletion: number } | null;
           try {
             const row = db
               .prepare(
                 `SELECT COUNT(*) AS attempts,
-                        COUNT(DISTINCT student_id) AS participants,
-                        SUM(CASE WHEN status IN ('completed','submitted','finished') THEN 1 ELSE 0 END) AS completed,
+                        COUNT(DISTINCT a.student_id) AS participants,
+                        SUM(CASE WHEN a.status IN ('completed','submitted','finished') THEN 1 ELSE 0 END) AS completed,
                         AVG(COALESCE(r.completion, 0)) AS avg_completion
                  FROM courseware_attempt a
                  LEFT JOIN submission_result r ON r.attempt_id = a.id
-                 WHERE a.student_id NOT IN ('guest','teacher','teacher_preview','')`,
+                 WHERE a.student_id NOT IN ('guest','teacher','teacher_preview','')
+                   AND (
+                     a.lesson_id = ?
+                     OR a.id IN (
+                       SELECT sa_link.courseware_attempt_id
+                         FROM learning_surface_attempts sa_link
+                        WHERE sa_link.courseware_attempt_id IS NOT NULL
+                          AND sa_link.lesson_id = ?
+                          AND sa_link.is_preview = 0
+                     )
+                   )`,
               )
-              .get() as any;
+              .get(lessonId, lessonId) as any;
             courseware = {
               attempts: Number(row?.attempts) || 0,
               participants: Number(row?.participants) || 0,

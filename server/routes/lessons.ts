@@ -27,6 +27,10 @@ import {
   teacherCanSeeStudent,
 } from '../services/class-access.js';
 import { IStageGuardServiceToken } from '../../packages/core/di/interfaces.js';
+import { withAnswerMirror } from '../services/answer/answer-mirror.js';
+import { writeQuizSubmitMirror } from '../services/answer/adapters/quiz.js';
+import { ANSWER_EVENTS } from '../classroom-events.js';
+import { ensureAnswerActivityForEvent, publishAnswerEvent } from '../services/answer/answer-events.js';
 
 export { LessonService };
 
@@ -544,6 +548,49 @@ export function registerLessonsRoutes(ctx: ServerContext) {
         timeSpentMs,
         role: session?.role || 'student',
       });
+
+      // 阶段 2 影子双写（白板随堂测）：旧表已落库，镜像失败只记日志、不改响应。
+      withAnswerMirror(kernelContainer.db, 'whiteboard_quiz', () =>
+        writeQuizSubmitMirror(kernelContainer.db, {
+          lessonId,
+          elementId: String(elementId),
+          studentId: String(studentId),
+          answer,
+          score: Number(result?.score ?? 0),
+          isCorrect: result?.isCorrect === true,
+        }),
+      );
+
+      // 阶段 3 事件收口：提交 + 自动判分 + 聚合变化；开关关闭时全部 no-op。
+      const quizActivity = ensureAnswerActivityForEvent(kernelContainer.db, {
+        sourceType: 'whiteboard_quiz',
+        sourceId: String(elementId),
+        title: '白板随堂测',
+        adapter: 'quiz',
+        lessonId,
+        gradingPolicy: 'auto',
+        submitPolicy: 'first_wins',
+        revealPolicy: { afterSubmit: 'answer_index', analysis: true },
+      });
+      if (quizActivity) {
+        publishAnswerEvent(kernelContainer.db, {
+          activity: quizActivity,
+          type: ANSWER_EVENTS.SUBMITTED,
+          studentId: String(studentId),
+          status: 'submitted',
+        });
+        publishAnswerEvent(kernelContainer.db, {
+          activity: quizActivity,
+          type: ANSWER_EVENTS.GRADED,
+          studentId: String(studentId),
+          status: 'graded',
+        });
+        publishAnswerEvent(kernelContainer.db, {
+          activity: quizActivity,
+          type: ANSWER_EVENTS.AGGREGATE_CHANGED,
+          status: 'open',
+        });
+      }
 
       res.json(result);
     } catch (e: any) {

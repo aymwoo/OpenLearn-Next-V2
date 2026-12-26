@@ -7,6 +7,8 @@ import {
   resolveCorrectIndex,
   resolveSubmittedIndex,
 } from '../../../../packages/core/whiteboard/quiz-answer.js';
+import { AnswerHost } from '../../answer/AnswerHost';
+import { useAnswerHostEnabled } from '../../answer/useAnswerChannelFlags';
 
 interface QuizSubmission {
   answer?: number | string;
@@ -43,6 +45,8 @@ export const QuizFullscreenView: React.FC<FullscreenRendererProps> = ({ data, le
   const [localSubmissions, setLocalSubmissions] = useState<Record<string, QuizSubmission>>(
     (data.submissions || {}) as Record<string, QuizSubmission>,
   );
+  // 阶段 5：随堂测学生端切到 AnswerHost 统一渲染器；默认（关）仍走本文件旧 UI。
+  const answerHostEnabled = useAnswerHostEnabled();
 
   useEffect(() => {
     setLocalSubmissions((data.submissions || {}) as Record<string, QuizSubmission>);
@@ -138,13 +142,14 @@ export const QuizFullscreenView: React.FC<FullscreenRendererProps> = ({ data, le
     return idx === null ? undefined : idx;
   };
 
-  const handleStudentSubmit = async () => {
-    if (selectedIdx === null || isSubmitting) return;
+  const handleStudentSubmit = async (overrideIndex?: number) => {
+    const index = overrideIndex ?? selectedIdx;
+    if (index === null || index === undefined || isSubmitting) return;
     setIsSubmitting(true);
-    const chosenLetter = LETTERS[selectedIdx] || String(selectedIdx);
+    const chosenLetter = LETTERS[index] || String(index);
     // Issue #107：提交统一发**选项索引**。旧实现按「correctAnswer 是否像字母」猜该发字母还是选项文本，
     // 选项本身是单个字母或文本重复时会误判；现在服务端按索引归一化判分，不需要再猜。
-    const answerToSend: number = selectedIdx;
+    const answerToSend: number = index;
 
     try {
       const targetLessonId = lessonId || 'current';
@@ -170,7 +175,7 @@ export const QuizFullscreenView: React.FC<FullscreenRendererProps> = ({ data, le
         setLocalSubmissions((prev) => ({
           ...prev,
           [sid]: {
-            answer: selectedIdx,
+            answer: index,
             score: resData.score,
             time: Date.now(),
           },
@@ -211,6 +216,46 @@ export const QuizFullscreenView: React.FC<FullscreenRendererProps> = ({ data, le
     if (isNaN(d.getTime())) return '-';
     return d.toLocaleTimeString();
   };
+
+  // 学生端统一渲染（双闸：VITE_ANSWER_HOST + answerChannel.read=unified）。
+  // 关闭时继续走下面的旧 UI；教师统计视图保持原样。
+  if (answerHostEnabled && isStudent) {
+    return (
+      <div className="max-w-2xl mx-auto space-y-4">
+        {submitFeedback && (
+          <div
+            data-testid="quiz-feedback"
+            className={`p-4 rounded-xl border text-sm font-bold ${
+              submitFeedback.isCorrect
+                ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
+                : 'bg-rose-50 border-rose-300 text-rose-800'
+            }`}
+          >
+            {submitFeedback.isCorrect
+              ? `🎉 回答正确！得分：${submitFeedback.score} 分`
+              : `❌ 回答错误。得分：${submitFeedback.score} 分`}
+          </div>
+        )}
+        <AnswerHost
+          activity={{
+            id: elementId || data.id || 'quiz',
+            adapter: 'quiz',
+            title: data.question,
+            options: quizOptions,
+            selectedKey: selectedIdx === null ? null : String(selectedIdx),
+          }}
+          lang="zh"
+          submitted={hasSubmitted}
+          onSubmit={async (itemKey) => {
+            const index = Number(itemKey);
+            if (!Number.isFinite(index)) return;
+            setSelectedIdx(index);
+            await handleStudentSubmit(index);
+          }}
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="max-w-2xl mx-auto space-y-6">
@@ -277,7 +322,7 @@ export const QuizFullscreenView: React.FC<FullscreenRendererProps> = ({ data, le
           <button
             data-testid="quiz-submit-btn"
             disabled={selectedIdx === null || isSubmitting}
-            onClick={handleStudentSubmit}
+            onClick={() => void handleStudentSubmit()}
             className="px-6 py-2.5 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold text-sm rounded-xl shadow-sm transition-all cursor-pointer"
           >
             {isSubmitting ? '提交中...' : '提交答案'}

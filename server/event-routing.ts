@@ -148,6 +148,31 @@ function refreshMessage(event: PlatformEvent<any>) {
   return { roomId: event.payload?.lessonId, type: 'refresh' as const };
 }
 
+/** 答题通道事件：课节 + 班级（学生端弹卡 / 大屏刷新）。 */
+function answerLessonAndClassRooms(event: PlatformEvent<any>, deps: SocketRouteDeps): string[] {
+  const payload = event.payload as { lessonId?: unknown; classId?: unknown } | null;
+  const lessonId = payload?.lessonId;
+  if (typeof lessonId !== 'string' || !lessonId) return [];
+  const rooms = new Set<string>([lessonId]);
+  const classId =
+    typeof payload?.classId === 'string' && payload.classId ? payload.classId : lessonClassId(event, deps);
+  if (classId) rooms.add(classRoom(classId));
+  return [...rooms];
+}
+
+/** 答题通道事件：课节教师房间 + 班主任个人房间（学生不收）。 */
+function answerStaffRooms(event: PlatformEvent<any>, deps: SocketRouteDeps): string[] {
+  const payload = event.payload as { lessonId?: unknown; classId?: unknown } | null;
+  const lessonId = payload?.lessonId;
+  if (typeof lessonId !== 'string' || !lessonId) return [];
+  const rooms = new Set<string>([lessonStaffRoom(lessonId)]);
+  const classId =
+    typeof payload?.classId === 'string' && payload.classId ? payload.classId : lessonClassId(event, deps);
+  const ownerRoom = classId ? classOwnerRoom(deps.db, classId) : null;
+  if (ownerRoom) rooms.add(ownerRoom);
+  return [...rooms];
+}
+
 /**
  * 白板元素更新的广播策略。
  *
@@ -584,6 +609,51 @@ export const SOCKET_ROUTES: readonly SocketRoute[] = [
     socketEvent: 'open-state-changed',
     rooms: lessonRoom,
     description: '教师切换环节 / 活动开放状态 → 课节房间，学生端重新核对进入条件',
+  },
+
+  // ── 统一答题通道（阶段 3：仅投票 / 通票 / 白板随堂测发布）────────────────
+  {
+    eventType: 'answer.activity_opened',
+    socketEvent: 'answer:activity_opened',
+    rooms: answerLessonAndClassRooms,
+    description: '答题活动开放 → 课节 + 班级房间（学生弹卡、大屏刷新）',
+  },
+  {
+    eventType: 'answer.aggregate_changed',
+    socketEvent: 'answer:aggregate_changed',
+    // 载荷只带定位，客户端回拉只读聚合；可以进学生房间。
+    rooms: answerLessonAndClassRooms,
+    description: '答题聚合变化 → 课节 + 班级房间（只带定位，客户端回拉）',
+  },
+  {
+    eventType: 'answer.progress_updated',
+    socketEvent: 'answer:progress_updated',
+    // 含某个学生的进度定位：只投课节教师房间 + 班主任房间，学生不收。
+    rooms: answerStaffRooms,
+    description: '答题逐生进度 → 课节教师房间 + 班主任房间（不下发学生）',
+  },
+  {
+    eventType: 'answer.submitted',
+    socketEvent: 'answer:submitted',
+    // 本人确认 + 教师面刷新；不投课节/班级房间，避免把「谁提交了」推给全班。
+    rooms: (event, deps) => {
+      const payload = event.payload as { studentId?: unknown } | null;
+      const rooms = new Set(answerStaffRooms(event, deps));
+      const studentId = payload?.studentId;
+      if (typeof studentId === 'string' && studentId) rooms.add(userRoom(studentId));
+      return [...rooms];
+    },
+    description: '答题提交 → 本人 + 课节教师房间 + 班主任房间（不含作答内容）',
+  },
+  {
+    eventType: 'answer.graded',
+    socketEvent: 'answer:graded',
+    // 成绩是个人事实：只投本人房间；教师面已有 submissions/summary 可回拉。
+    rooms: (event) => {
+      const studentId = (event.payload as { studentId?: unknown } | null)?.studentId;
+      return typeof studentId === 'string' && studentId ? [userRoom(studentId)] : [];
+    },
+    description: '答题判分 → 学生本人房间（成绩通知）',
   },
   {
     eventType: 'points.awarded',

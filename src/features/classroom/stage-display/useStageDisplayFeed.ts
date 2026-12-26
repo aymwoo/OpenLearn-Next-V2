@@ -181,6 +181,8 @@ const LIVE_EVENTS = [
   'classroom:activity_run_finished',
   // Issue IL1C2T 阶段 3：白板随堂测作答即时刷新正确率
   'whiteboard-quiz-answered',
+  // 统一答题通道：聚合变化只带定位，收到后回拉；与旧事件并存（幂等回拉）。
+  'answer:aggregate_changed',
 ] as const;
 
 /** 对账轮询间隔：Socket 漏事件时的兜底，同时让倒计时/时钟类数据不会长时间不更新 */

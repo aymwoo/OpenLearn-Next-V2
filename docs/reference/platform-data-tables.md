@@ -593,7 +593,7 @@ MFE 远端登记。MFE 执行边界已移除，表保留作历史数据兼容。
 
 <!-- AUTO-GENERATED:table-inventory BEGIN -->
 
-共 **119** 张表（迁移 97 个，金样生成于 2026-12-08T08:10:39.431Z）。列清单为列名（类型与约束见迁移 SQL）：
+共 **125** 张表（迁移 103 个，金样生成于 2026-12-24T03:12:52.750Z）。列清单为列名（类型与约束见迁移 SQL）：
 
 - `_academic_year_backfill`: backfilled_at, id
 - `_class_passcode_encryption`: id, note
@@ -606,6 +606,12 @@ MFE 远端登记。MFE 执行边界已移除，表保留作历史数据兼容。
 - `ai_persona_governance`: description_en, description_zh, enabled, persona_id, preferred_provider_id
 - `ai_personas`: base_policy, created_at, default_for_role_json, icon, id, instruction_en, instruction_zh, max_turns, mode, name_en, name_zh, plugin_id, source, tool_policy_json, updated_at, visibility_json
 - `ai_providers`: api_key, api_url, created_at, id, is_shared, model_name, name, owner_id, updated_at
+- `answer_activities`: adapter, class_id, classroom_session_id, config_json, created_at, created_by, grading_policy, id, identity_mode, lesson_id, mode, plugin_id, reveal_policy_json, run_id, source_id, source_type, status, submit_policy, title, updated_at
+- `answer_events`: activity_id, actor_id, actor_kind, created_at, event_type, id, payload_json, seq, session_id
+- `answer_idempotency`: client_request_id, created_at, request_hash, response_json, response_status, session_id
+- `answer_items`: activity_id, answer_key_json, created_at, id, item_key, max_score, ordinal, payload_json, type
+- `answer_responses`: feedback, grader, is_correct, item_key, manual_override, response_json, revision, score, session_id, updated_at
+- `answer_sessions`: activity_id, anon_key, attempt_no, created_at, deadline_at, id, max_score, needs_manual_review, revision, score, started_at, status, student_id, submitted_at, updated_at
 - `assessment_answers`: ai_suggestion_json, answer_json, attempt_id, feedback, graded_at, graded_by, grader, is_correct, item_id, manual_override, max_score, score, updated_at
 - `assessment_assignments`: academic_year, assessment_id, class_id, closes_at, created_at, created_by, duration_sec, exam_id, id, lesson_id, opens_at, schedule_id, score_released, session_id, status
 - `assessment_attempts`: academic_year, anon_key, assignment_id, attempt_no, deadline_at, id, max_score, needs_manual_review, paper_json, proctor_json, score, started_at, status, student_id, submitted_at
@@ -641,7 +647,7 @@ MFE 远端登记。MFE 执行边界已移除，表保留作历史数据兼容。
 - `courses`: created_at, description, id, owner_user_id, term, thumbnail, title, updated_at, visibility
 - `courseware`: auto_submit_policy, content_sha256, created_at, entry, id, mime, name, network_policy, original_name, size_bytes, type, uploader_id, uploader_name, uuid
 - `courseware_answer_details`: attempt_id, changes, elapsed_ms, first_at, id, is_correct, item_id, kind, label, last_at, max_score, qid, response_json, score, source, stem
-- `courseware_attempt`: courseware_id, finished_at, id, started_at, status, student_id
+- `courseware_attempt`: courseware_id, finished_at, id, lesson_id, started_at, status, student_id
 - `courseware_bridge_events`: attempt_id, class_id, courseware_id, created_at, detail_json, error_code, event_type, id, lesson_id, student_id
 - `courseware_idempotency`: attempt_id, created_at, message_id, request_hash, response_json, response_status
 - `courseware_score_config`: auto_record_enabled, auto_record_min_completion, auto_record_strategy, courseware_id, courseware_name, lesson_id, raw_full_score, score_fields, score_policy, target_full_score, updated_at, weight_percentage
@@ -691,7 +697,7 @@ MFE 远端登记。MFE 执行边界已移除，表保留作历史数据兼容。
 - `schedules`: academic_year, class_id, created_at, id, lesson_id, notes, scheduled_date, status, time_slot
 - `segment_gate_overrides`: actor_id, created_at, lesson_id, reason, segment_id, student_id
 - `segment_visits`: entered_at, id, left_at, lesson_id, segment_id, student_id
-- `site_settings`: academic_start_month, allow_public_student_lookup, allow_teacher_registration, allow_unsigned_plugins, api_body_limit_mb, bridge_hook_telemetry, community_install_enabled, community_registry_url, current_academic_year, default_theme_id, file_storage_config, http_access_log_ignore, http_access_log_mode, http_slow_ms, id, logo_url, logout_clear_site_data, mode_pack_show_xuean_tab, mode_packs_enabled, question_import_max_file_mb, site_name, slogan, upload_max_file_mb
+- `site_settings`: academic_start_month, allow_public_student_lookup, allow_teacher_registration, allow_unsigned_plugins, answer_channel_json, api_body_limit_mb, bridge_hook_telemetry, community_install_enabled, community_registry_url, current_academic_year, default_theme_id, file_storage_config, http_access_log_ignore, http_access_log_mode, http_slow_ms, id, logo_url, logout_clear_site_data, mode_pack_show_xuean_tab, mode_packs_enabled, question_import_max_file_mb, site_name, slogan, upload_max_file_mb
 - `skill_bindings`: enabled, id, roles_json, scope_id, scope_type, skill_id, surface, updated_at, updated_by
 - `skill_config_rollbacks`: applied_by, created_at, id, patch_json, previous_json, rolled_back_at, rolled_back_by, run_id
 - `skill_runs`: actor_id, artifact_kind, created_at, error, finished_at, id, scope_json, skill_id, status, surface

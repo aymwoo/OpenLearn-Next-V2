@@ -3,6 +3,8 @@
  * 设置是唯一来源：未配置（NULL）时使用历史默认，不再读取环境变量。
  * 列缺失时按未配置处理，避免旧库在迁移完成前改变默认行为。
  */
+import { ANSWER_SOURCE_TYPES, type AnswerSourceType } from '../../packages/core/answer-contract/index.js';
+
 export type HttpAccessLogMode = 'off' | 'errors' | 'all';
 export const DEFAULT_HTTP_SLOW_MS = 1000;
 
@@ -23,6 +25,7 @@ export interface StoredRuntimePolicyRow {
   allow_unsigned_plugins?: number | boolean | null;
   mode_packs_enabled?: number | boolean | null;
   mode_pack_show_xuean_tab?: number | boolean | null;
+  answer_channel_json?: string | null;
 }
 
 export interface HookTelemetryPolicy {
@@ -61,11 +64,68 @@ export interface ModePackPolicy {
   showXueanTabSource: PolicyConfigSource;
 }
 
+/** 答题通道总体模式。阶段 2 只使用 `off` / `shadow`。 */
+export type AnswerChannelMode = 'off' | 'shadow' | 'dual' | 'on';
+export type AnswerChannelReadMode = 'legacy' | 'unified';
+export type AnswerChannelEventsMode = 'legacy' | 'dual' | 'unified';
+/** `shadow` = 旧表为事实源、新表影子双写；`answer` 预留给阶段 3 切主。 */
+export type AnswerChannelSourceWrite = 'legacy' | 'shadow' | 'answer';
+export type AnswerChannelSourceRead = 'legacy' | 'projection';
+
+export interface AnswerChannelSourcePolicy {
+  write: AnswerChannelSourceWrite;
+  read: AnswerChannelSourceRead;
+  /** 0–1，1 = 全量镜像；仅 `write=shadow` 时生效。 */
+  sampleRate: number;
+}
+
+export interface AnswerChannelPolicy {
+  mode: AnswerChannelMode;
+  read: AnswerChannelReadMode;
+  events: AnswerChannelEventsMode;
+  plugins: boolean;
+  sources: Record<AnswerSourceType, AnswerChannelSourcePolicy>;
+}
+
+export interface ResolvedAnswerChannelPolicy extends AnswerChannelPolicy {
+  storedValue: AnswerChannelPolicy | null;
+  configSource: PolicyConfigSource;
+}
+
+/** 投影型来源默认 `read=projection`（阶段 4 起参与统一读面，旧表仍是事实源）。 */
+const ANSWER_PROJECTION_SOURCES: ReadonlySet<AnswerSourceType> = new Set([
+  'buzzer',
+  'assessment',
+  'xuean_activity',
+  'courseware',
+  'surface_assignment',
+]);
+
+function defaultAnswerChannelSourcePolicy(source: AnswerSourceType): AnswerChannelSourcePolicy {
+  return {
+    write: 'legacy',
+    read: ANSWER_PROJECTION_SOURCES.has(source) ? 'projection' : 'legacy',
+    sampleRate: 1,
+  };
+}
+
+/** 默认全关：不双写、不切读、不发新事件、不开放插件。 */
+export const DEFAULT_ANSWER_CHANNEL_POLICY: AnswerChannelPolicy = {
+  mode: 'off',
+  read: 'legacy',
+  events: 'legacy',
+  plugins: false,
+  sources: Object.fromEntries(
+    ANSWER_SOURCE_TYPES.map((source) => [source, defaultAnswerChannelSourcePolicy(source)]),
+  ) as Record<AnswerSourceType, AnswerChannelSourcePolicy>,
+};
+
 export interface RuntimePoliciesSnapshot {
   hookTelemetry: HookTelemetryPolicy;
   httpAccessLog: HttpAccessLogPolicy;
   allowUnsigned: AllowUnsignedPolicy;
   modePacks: ModePackPolicy;
+  answerChannel: ResolvedAnswerChannelPolicy;
 }
 
 const GLOBAL_ID = 'global';
@@ -126,7 +186,7 @@ export function getStoredRuntimePolicyRow(db: RuntimePolicyDbLike): StoredRuntim
     const row = db
       .prepare(
         `SELECT bridge_hook_telemetry, http_access_log_mode, http_access_log_ignore, http_slow_ms,
-                allow_unsigned_plugins, mode_packs_enabled, mode_pack_show_xuean_tab
+                allow_unsigned_plugins, mode_packs_enabled, mode_pack_show_xuean_tab, answer_channel_json
          FROM site_settings WHERE id = ?`,
       )
       .get(GLOBAL_ID) as StoredRuntimePolicyRow | undefined;
@@ -204,6 +264,135 @@ export function resolveRuntimePolicies(db: RuntimePolicyDbLike | null): RuntimeP
     httpAccessLog: resolveHttpAccessLogPolicy(db),
     allowUnsigned: resolveAllowUnsignedPolicy(db),
     modePacks: resolveModePackPolicy(db),
+    answerChannel: resolveAnswerChannelPolicy(db),
+  };
+}
+
+// ── 答题通道开关（阶段 2） ──────────────────────────────────────────
+
+export interface AnswerChannelPolicyInput {
+  mode?: AnswerChannelMode;
+  read?: AnswerChannelReadMode;
+  events?: AnswerChannelEventsMode;
+  plugins?: boolean;
+  sources?: Partial<Record<AnswerSourceType, Partial<AnswerChannelSourcePolicy>>>;
+}
+
+const ANSWER_CHANNEL_MODES: readonly AnswerChannelMode[] = ['off', 'shadow', 'dual', 'on'];
+const ANSWER_CHANNEL_READ_MODES: readonly AnswerChannelReadMode[] = ['legacy', 'unified'];
+const ANSWER_CHANNEL_EVENTS_MODES: readonly AnswerChannelEventsMode[] = ['legacy', 'dual', 'unified'];
+const ANSWER_CHANNEL_SOURCE_WRITES: readonly AnswerChannelSourceWrite[] = ['legacy', 'shadow', 'answer'];
+const ANSWER_CHANNEL_SOURCE_READS: readonly AnswerChannelSourceRead[] = ['legacy', 'projection'];
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+
+function readEnum<T extends string>(value: unknown, allowed: readonly T[], name: string): T {
+  if (typeof value !== 'string' || !(allowed as readonly string[]).includes(value)) {
+    throw new RuntimePolicyError(`${name} 必须是 ${allowed.join('、')} 之一`);
+  }
+  return value as T;
+}
+
+function isAnswerSourceKey(value: string): value is AnswerSourceType {
+  return (ANSWER_SOURCE_TYPES as readonly string[]).includes(value);
+}
+
+function normalizeSampleRate(value: unknown, name: string): number {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 1) {
+    throw new RuntimePolicyError(`${name} 必须是 0–1 之间的数字`);
+  }
+  return value;
+}
+
+/**
+ * 严格校验管理员下发的 `answerChannel` 配置。
+ *
+ * 语义：**整份替换**（缺省字段回落默认），不与被存配置做字段合并 —— 与其它
+ * 运行时策略的「patch 即新值」口径一致；`null` 表示清空配置回到全关。
+ * 未知来源 / 未知字段直接拒绝（fail-closed），避免拼错来源名后静默不生效。
+ */
+export function normalizeAnswerChannelPolicyInput(raw: unknown): AnswerChannelPolicy {
+  if (!isPlainObject(raw)) throw new RuntimePolicyError('answerChannel 必须是对象或 null');
+
+  const knownKeys = new Set(['mode', 'read', 'events', 'plugins', 'sources']);
+  for (const key of Object.keys(raw)) {
+    if (!knownKeys.has(key)) throw new RuntimePolicyError(`answerChannel 含未知字段：${key}`);
+  }
+
+  const sources: Record<AnswerSourceType, AnswerChannelSourcePolicy> = {
+    ...DEFAULT_ANSWER_CHANNEL_POLICY.sources,
+  };
+  if (raw.sources !== undefined) {
+    if (!isPlainObject(raw.sources)) throw new RuntimePolicyError('answerChannel.sources 必须是对象');
+    for (const [key, value] of Object.entries(raw.sources)) {
+      if (!isAnswerSourceKey(key)) throw new RuntimePolicyError(`answerChannel.sources 含未知来源：${key}`);
+      if (!isPlainObject(value)) throw new RuntimePolicyError(`answerChannel.sources.${key} 必须是对象`);
+      const current = sources[key];
+      sources[key] = {
+        write:
+          value.write === undefined
+            ? current.write
+            : readEnum(value.write, ANSWER_CHANNEL_SOURCE_WRITES, `answerChannel.sources.${key}.write`),
+        read:
+          value.read === undefined
+            ? current.read
+            : readEnum(value.read, ANSWER_CHANNEL_SOURCE_READS, `answerChannel.sources.${key}.read`),
+        sampleRate:
+          value.sampleRate === undefined
+            ? current.sampleRate
+            : normalizeSampleRate(value.sampleRate, `answerChannel.sources.${key}.sampleRate`),
+      };
+    }
+  }
+
+  return {
+    mode:
+      raw.mode === undefined
+        ? DEFAULT_ANSWER_CHANNEL_POLICY.mode
+        : readEnum(raw.mode, ANSWER_CHANNEL_MODES, 'answerChannel.mode'),
+    read:
+      raw.read === undefined
+        ? DEFAULT_ANSWER_CHANNEL_POLICY.read
+        : readEnum(raw.read, ANSWER_CHANNEL_READ_MODES, 'answerChannel.read'),
+    events:
+      raw.events === undefined
+        ? DEFAULT_ANSWER_CHANNEL_POLICY.events
+        : readEnum(raw.events, ANSWER_CHANNEL_EVENTS_MODES, 'answerChannel.events'),
+    plugins: raw.plugins === undefined ? DEFAULT_ANSWER_CHANNEL_POLICY.plugins : raw.plugins === true,
+    sources,
+  };
+}
+
+/**
+ * 读取已存配置。
+ *
+ * 坏 JSON / 非法字段一律按「未配置」处理并回落默认（全关）——
+ * 宁可少双写，也不能让一个手改坏的配置把某个来源意外打开。
+ */
+export function resolveAnswerChannelPolicy(db: RuntimePolicyDbLike | null): ResolvedAnswerChannelPolicy {
+  const row = db ? getStoredRuntimePolicyRow(db) : null;
+  const raw = typeof row?.answer_channel_json === 'string' ? row.answer_channel_json : null;
+
+  let storedValue: AnswerChannelPolicy | null = null;
+  if (raw) {
+    try {
+      storedValue = normalizeAnswerChannelPolicyInput(JSON.parse(raw));
+    } catch {
+      storedValue = null;
+    }
+  }
+
+  const policy = storedValue ?? DEFAULT_ANSWER_CHANNEL_POLICY;
+  return {
+    mode: policy.mode,
+    read: policy.read,
+    events: policy.events,
+    plugins: policy.plugins,
+    sources: { ...policy.sources },
+    storedValue,
+    configSource: storedValue ? 'database' : 'default',
   };
 }
 
@@ -215,6 +404,8 @@ export interface RuntimePolicyPatch {
   allowUnsignedByDefault?: boolean | null;
   modePacksEnabled?: boolean | null;
   modePackShowXueanTab?: boolean | null;
+  /** 整份替换；`null` = 清空配置回到默认全关。 */
+  answerChannel?: AnswerChannelPolicyInput | null;
 }
 
 function upsertColumn(db: RuntimePolicyDbLike, column: string, value: unknown): void {
@@ -283,6 +474,13 @@ export function setRuntimePolicies(db: RuntimePolicyDbLike, patch: RuntimePolicy
       db,
       'mode_pack_show_xuean_tab',
       patch.modePackShowXueanTab === null ? null : patch.modePackShowXueanTab ? 1 : 0,
+    );
+  }
+  if (patch.answerChannel !== undefined) {
+    upsertColumn(
+      db,
+      'answer_channel_json',
+      patch.answerChannel === null ? null : JSON.stringify(normalizeAnswerChannelPolicyInput(patch.answerChannel)),
     );
   }
   return resolveRuntimePolicies(db);
