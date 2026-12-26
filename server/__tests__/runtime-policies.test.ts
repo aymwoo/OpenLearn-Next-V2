@@ -115,6 +115,34 @@ describe('runtime policy resolvers', () => {
     });
   });
 
+  it('答题通道默认全关；写入后按来源生效；坏 JSON 回落默认', () => {
+    const defaults = resolveRuntimePolicies(memoryPolicyDb());
+    expect(defaults.answerChannel).toMatchObject({
+      mode: 'off',
+      read: 'legacy',
+      events: 'legacy',
+      plugins: false,
+      storedValue: null,
+      configSource: 'default',
+    });
+    expect(defaults.answerChannel.sources.poll).toEqual({ write: 'legacy', read: 'legacy', sampleRate: 1 });
+
+    const shadow = resolveRuntimePolicies(
+      memoryPolicyDb({
+        answer_channel_json: JSON.stringify({
+          mode: 'shadow',
+          sources: { poll: { write: 'shadow', sampleRate: 0.5 } },
+        }),
+      }),
+    );
+    expect(shadow.answerChannel).toMatchObject({ mode: 'shadow', configSource: 'database' });
+    expect(shadow.answerChannel.sources.poll).toMatchObject({ write: 'shadow', sampleRate: 0.5 });
+    expect(shadow.answerChannel.sources.exit_ticket.write).toBe('legacy');
+
+    const broken = resolveRuntimePolicies(memoryPolicyDb({ answer_channel_json: '{"mode":"shadow",' }));
+    expect(broken.answerChannel).toMatchObject({ mode: 'off', configSource: 'default', storedValue: null });
+  });
+
   it('环境变量与 LOG_LEVEL 不再改变功能开关', () => {
     process.env.BRIDGE_HOOK_TELEMETRY = 'off';
     process.env.HTTP_ACCESS_LOG = 'all';
@@ -361,11 +389,17 @@ describe('runtime policy routes and execution gates', () => {
     process.env.VITE_OPENLEARN_MODE_PACKS = '1';
     const off = await fetch(`${baseUrl}/api/feature-flags`);
     expect(off.status).toBe(200);
-    expect(await off.json()).toEqual({ modePacksEnabled: false, modePackShowXueanTab: false });
+    const offBody = (await off.json()) as any;
+    expect(offBody).toMatchObject({ modePacksEnabled: false, modePackShowXueanTab: false });
+    // 阶段 2：统一答题通道默认全关，公开端点只回生效值（不含 storedValue/configSource）
+    expect(offBody.answerChannel).toMatchObject({ mode: 'off', read: 'legacy', events: 'legacy', plugins: false });
+    expect(offBody.answerChannel.sources.poll).toEqual({ write: 'legacy', read: 'legacy', sampleRate: 1 });
 
     setRuntimePolicies(kernelContainer.db, { modePacksEnabled: true, modePackShowXueanTab: true });
     const on = await fetch(`${baseUrl}/api/feature-flags`);
-    expect(await on.json()).toEqual({ modePacksEnabled: true, modePackShowXueanTab: true });
+    const onBody = (await on.json()) as any;
+    expect(onBody).toMatchObject({ modePacksEnabled: true, modePackShowXueanTab: true });
+    expect(onBody.answerChannel).toMatchObject({ mode: 'off', plugins: false });
     setRuntimePolicies(kernelContainer.db, { modePacksEnabled: null, modePackShowXueanTab: null });
     delete process.env.VITE_OPENLEARN_MODE_PACKS;
   });
@@ -417,5 +451,43 @@ describe('runtime policy routes and execution gates', () => {
     expect(res.status).toBe(400);
     const snap = resolveHttpAccessLogPolicy(kernelContainer.db);
     expect(snap.storedIgnore).toBeNull();
+  });
+
+  it('管理员可下发 answerChannel；未知来源被拒绝且不写入', async () => {
+    const ok = await fetch(`${baseUrl}/api/admin/runtime-policies`, {
+      method: 'PUT',
+      headers: { ...cookie(adminToken), 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        answerChannel: { mode: 'shadow', sources: { poll: { write: 'shadow' }, exit_ticket: { write: 'shadow' } } },
+      }),
+    });
+    expect(ok.status).toBe(200);
+    const okBody = (await ok.json()) as any;
+    expect(okBody.policies.answerChannel).toMatchObject({
+      mode: 'shadow',
+      configSource: 'database',
+      storedValue: { mode: 'shadow' },
+    });
+    expect(okBody.policies.answerChannel.sources.poll).toEqual({ write: 'shadow', read: 'legacy', sampleRate: 1 });
+
+    const bad = await fetch(`${baseUrl}/api/admin/runtime-policies`, {
+      method: 'PUT',
+      headers: { ...cookie(adminToken), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ answerChannel: { sources: { poll_typo: { write: 'shadow' } } } }),
+    });
+    expect(bad.status).toBe(400);
+    expect(resolveRuntimePolicies(kernelContainer.db).answerChannel.mode).toBe('shadow');
+
+    const cleared = await fetch(`${baseUrl}/api/admin/runtime-policies`, {
+      method: 'PUT',
+      headers: { ...cookie(adminToken), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ answerChannel: null }),
+    });
+    expect(cleared.status).toBe(200);
+    expect(resolveRuntimePolicies(kernelContainer.db).answerChannel).toMatchObject({
+      mode: 'off',
+      storedValue: null,
+      configSource: 'default',
+    });
   });
 });

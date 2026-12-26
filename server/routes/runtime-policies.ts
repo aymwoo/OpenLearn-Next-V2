@@ -98,6 +98,17 @@ function serializePolicies(snapshot: RuntimePoliciesSnapshot, db: Parameters<typ
       effect:
         '保存后无需重启。已打开的页面在重新获得焦点或刷新后切换 Mode Pack。未配置时默认关闭，课中行为与既有白板中栏一致。',
     },
+    answerChannel: {
+      mode: snapshot.answerChannel.mode,
+      read: snapshot.answerChannel.read,
+      events: snapshot.answerChannel.events,
+      plugins: snapshot.answerChannel.plugins,
+      sources: snapshot.answerChannel.sources,
+      configSource: snapshot.answerChannel.configSource,
+      storedValue: snapshot.answerChannel.storedValue,
+      effect:
+        '保存后下一次写入即生效，无需重启。未配置时默认全关（mode=off、所有来源 write=legacy），旧通道行为与未接入统一通道前完全一致。阶段 2 只支持 shadow（旧表为事实源、新表影子双写）；对账见 GET /api/admin/answer-channel/reconcile。',
+    },
     communityInstall: {
       enabled: community.enabled,
       storedValue: community.storedValue,
@@ -123,13 +134,27 @@ export function registerRuntimePolicyRoutes(ctx: ServerContext) {
 
   app.get('/api/feature-flags', (_req, res) => {
     try {
-      const modePacks = resolveRuntimePolicies(kernelContainer.db).modePacks;
+      const policies = resolveRuntimePolicies(kernelContainer.db);
+      const modePacks = policies.modePacks;
+      const answerChannel = policies.answerChannel;
       res.json({
         modePacksEnabled: modePacks.enabled,
         modePackShowXueanTab: modePacks.showXueanTab,
+        // 前端只读有效值：不含 storedValue / configSource 等管理端元数据。
+        answerChannel: {
+          mode: answerChannel.mode,
+          read: answerChannel.read,
+          events: answerChannel.events,
+          plugins: answerChannel.plugins,
+          sources: answerChannel.sources,
+        },
       });
     } catch {
-      res.json({ modePacksEnabled: false, modePackShowXueanTab: false });
+      res.json({
+        modePacksEnabled: false,
+        modePackShowXueanTab: false,
+        answerChannel: null,
+      });
     }
   });
 
@@ -158,6 +183,7 @@ export function registerRuntimePolicyRoutes(ctx: ServerContext) {
         allowUnsignedByDefault: body.allowUnsignedByDefault,
         modePacksEnabled: body.modePacksEnabled,
         modePackShowXueanTab: body.modePackShowXueanTab,
+        answerChannel: body.answerChannel,
       };
       const hasRuntimePatch = Object.values(runtimePatch).some((value) => value !== undefined);
       const hasCommunityPatch = Object.prototype.hasOwnProperty.call(body, 'communityInstallEnabled');
@@ -187,6 +213,8 @@ export function registerRuntimePolicyRoutes(ctx: ServerContext) {
         allowUnsignedSource: snapshot.allowUnsigned.configSource,
         modePacksEnabled: snapshot.modePacks.enabled,
         modePackShowXueanTab: snapshot.modePacks.showXueanTab,
+        answerChannelMode: snapshot.answerChannel.mode,
+        answerChannelSource: snapshot.answerChannel.configSource,
         communityInstallEnabled: community.enabled,
         communityInstallSource: community.configSource,
       });
