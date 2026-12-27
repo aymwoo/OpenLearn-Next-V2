@@ -1,11 +1,13 @@
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import React from 'react';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { WhiteboardToolbar, type WhiteboardToolbarProps } from '../components/WhiteboardToolbar';
+import { resetClassroomToolbarVisibility, setClassroomToolbarPreset } from '../../classroom/classroomToolbarVisibility';
 
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  resetClassroomToolbarVisibility();
 });
 
 // Mock ExtensionPointRenderer
@@ -14,6 +16,11 @@ vi.mock('../../../plugin-host/extension-point-renderer', () => ({
 }));
 
 describe('Whiteboard Canvas & Toolbar Interactive Journey Tests', () => {
+  // 这些用例覆盖平铺布局（专业档）；精简档把插入类与画布布局收进二级分组。
+  beforeEach(() => {
+    setClassroomToolbarPreset('pro');
+  });
+
   const defaultToolbarProps: WhiteboardToolbarProps = {
     tool: 'cursor',
     setTool: vi.fn(),
@@ -171,5 +178,26 @@ describe('Whiteboard Canvas & Toolbar Interactive Journey Tests', () => {
         code: expect.stringContaining('Interactive Web Courseware'),
       }),
     );
+  });
+
+  it('7. 精简档：插入类与清空入口收进二级分组后仍可找到并触发', () => {
+    setClassroomToolbarPreset('minimal');
+    const onElementAdd = vi.fn(async () => {});
+    const handleClearBoard = vi.fn();
+
+    render(
+      <WhiteboardToolbar {...defaultToolbarProps} onElementAdd={onElementAdd} handleClearBoard={handleClearBoard} />,
+    );
+
+    // 首屏不再平铺插入类按钮，但入口仍在工具栏里
+    expect(screen.queryByTitle('插入代码沙箱 (Code Sandbox)')).toBeNull();
+    fireEvent.click(screen.getByTitle('插入教学组件'));
+    fireEvent.click(screen.getByTitle('插入代码沙箱 (Code Sandbox)'));
+    expect(onElementAdd).toHaveBeenCalledWith('code-sandbox', expect.objectContaining({ page: 0 }));
+
+    // 破坏性操作在「画布」分组里，且仍可触发
+    fireEvent.click(screen.getByTitle('画布布局与清空'));
+    fireEvent.click(screen.getByTitle('清空白板 (Clear Board)'));
+    expect(handleClearBoard).toHaveBeenCalled();
   });
 });

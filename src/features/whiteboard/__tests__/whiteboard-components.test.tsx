@@ -8,9 +8,11 @@ import { wrapSrcDocWithBridge } from '../utils/bridgeUtils';
 import { CoursewareHost } from '../../courseware/CoursewareHost';
 import { frontendEventBus } from '../../../services/event-bus';
 import { WidgetTitleBar } from '../widgets/WidgetTitleBar';
+import { resetClassroomToolbarVisibility, setClassroomToolbarPreset } from '../../classroom/classroomToolbarVisibility';
 
 afterEach(() => {
   cleanup();
+  resetClassroomToolbarVisibility();
 });
 
 // Mock ExtensionPointRenderer to avoid needing full PluginHostContext in unit test
@@ -104,6 +106,8 @@ describe('Whiteboard Extracted Components & Utilities', () => {
     }
 
     it('renders the auto-tiling toggle and flips its label with the mode', () => {
+      // 平铺布局（专业档）保留逐项入口；精简档把网格/平铺收进「画布」二级分组。
+      setClassroomToolbarPreset('pro');
       const onToggleAutoTile = vi.fn();
       const { unmount } = renderToolbar({ autoTileEnabled: false, onToggleAutoTile });
 
@@ -126,6 +130,7 @@ describe('Whiteboard Extracted Components & Utilities', () => {
     });
 
     it('IL0QDB: 网格与平铺按钮之间有分隔线并加大间距，图标按钮带无障碍名称', () => {
+      setClassroomToolbarPreset('pro');
       const { unmount } = renderToolbar({ showGrid: false, autoTileEnabled: false, onToggleAutoTile: vi.fn() });
 
       const gridBtn = screen.getByTitle('开启网格背景');
