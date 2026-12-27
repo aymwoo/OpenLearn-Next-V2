@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach, beforeAll } from 'vitest';
 import React from 'react';
-import { render, screen, cleanup } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent } from '@testing-library/react';
 
 /**
  * 全班专注锁定 → 白板只读跟随模式的回归测试。
@@ -96,6 +96,8 @@ describe('InteractiveWhiteboard readOnly (全班专注锁定)', () => {
   it('renders the authoring toolbar and page bar for a normal student', () => {
     renderBoard(false);
     expect(screen.getByTitle('画笔工具 (Pen)')).toBeTruthy();
+    // 精简档下重置/清空收进「画布」二级分组，展开后仍可触达。
+    fireEvent.click(screen.getByTitle('画布布局与清空'));
     expect(screen.getByTitle('重置白板 (Reset Board)')).toBeTruthy();
   });
 

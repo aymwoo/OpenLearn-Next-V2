@@ -22,10 +22,12 @@ import {
   LayoutGrid,
   RotateCcw,
   Undo2,
+  ChevronDown,
 } from 'lucide-react';
 import { v7 as uuidv7 } from 'uuid';
 import { frontendEventBus } from '../../../services/event-bus';
 import { ExtensionPointRenderer } from '../../../plugin-host/extension-point-renderer';
+import { useClassroomToolbarVisibility } from '../../classroom/classroomToolbarVisibility';
 
 export interface WhiteboardToolbarProps {
   tool: 'cursor' | 'rect' | 'circle' | 'pen' | 'text' | 'presentation' | 'highlighter';
@@ -80,6 +82,166 @@ export interface WhiteboardToolbarProps {
   orientation?: 'horizontal' | 'vertical';
 }
 
+type AnchorStyle = React.CSSProperties & {
+  anchorName?: string;
+  positionAnchor?: string;
+};
+
+/**
+ * 工具栏二级分组弹出层（Issue IL67I4）。
+ *
+ * 优先用原生 Popover + CSS Anchor Positioning（`wb-anchored-popover` 已含
+ * `position-area` 与 `position-try-fallbacks` 的边界翻转），不支持时降级为
+ * portal + fixed 手动定位 —— 与顶栏「更多」菜单同一套降级策略。
+ *
+ * 无障碍口径：这是「按钮触发一个按钮组」的 disclosure 模式，不用
+ * `role="menu"` / `aria-haspopup`（没有实现方向键导航就不该承诺 menu 语义）。
+ */
+function ToolbarMenu({
+  label,
+  title,
+  icon,
+  children,
+  active = false,
+  badge,
+  width = 'w-56',
+}: {
+  label?: string;
+  title: string;
+  icon: React.ReactNode;
+  children: React.ReactNode;
+  active?: boolean;
+  badge?: number;
+  width?: string;
+}) {
+  const uid = useId().replace(/:/g, '');
+  const anchorName = `--wb-menu-anchor-${uid}`;
+  const popoverId = `wb-menu-popover-${uid}`;
+  const native = supportsNativePopover() && supportsCssAnchorPositioning();
+  const [open, setOpen] = useState(false);
+  const buttonRef = useRef<HTMLButtonElement | null>(null);
+  const popoverRef = useRef<HTMLDivElement | null>(null);
+  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
+
+  useEffect(() => {
+    const el = popoverRef.current;
+    if (!native || !el) return;
+    const handleToggle = (e: Event) => {
+      const toggleEvent = e as Event & { newState?: string };
+      setOpen(toggleEvent.newState === 'open');
+    };
+    el.addEventListener('toggle', handleToggle);
+    return () => el.removeEventListener('toggle', handleToggle);
+  }, [native]);
+
+  const openMenu = useCallback(() => {
+    if (native) return;
+    const rect = buttonRef.current?.getBoundingClientRect();
+    if (rect) {
+      setPos({
+        top: rect.bottom + 6,
+        left: Math.max(8, Math.min(rect.left, window.innerWidth - 300)),
+      });
+    }
+    setOpen((v) => !v);
+  }, [native]);
+
+  useEffect(() => {
+    if (native || !open) return;
+    const onScrollOrResize = () => setOpen(false);
+    window.addEventListener('scroll', onScrollOrResize, true);
+    window.addEventListener('resize', onScrollOrResize);
+    return () => {
+      window.removeEventListener('scroll', onScrollOrResize, true);
+      window.removeEventListener('resize', onScrollOrResize);
+    };
+  }, [open, native]);
+
+  const panelClass = `${width} max-h-[70vh] overflow-y-auto bg-surface border border-theme rounded-xl shadow-xl p-2 font-sans text-main flex flex-col gap-0.5`;
+
+  return (
+    <>
+      <button
+        ref={buttonRef}
+        type="button"
+        popoverTarget={native ? popoverId : undefined}
+        onClick={openMenu}
+        style={native ? ({ anchorName } as AnchorStyle) : undefined}
+        aria-expanded={open}
+        aria-controls={native ? popoverId : undefined}
+        title={title}
+        aria-label={title}
+        className={`relative inline-flex h-7 items-center gap-1 rounded-lg px-1.5 transition-all cursor-pointer shrink-0 ${
+          open || active ? 'bg-primary-theme text-white shadow-2xs' : 'text-muted hover:bg-surface hover:text-main'
+        }`}
+      >
+        {icon}
+        {label ? <span className="text-xs font-semibold">{label}</span> : null}
+        <ChevronDown size={10} aria-hidden="true" />
+        {typeof badge === 'number' && badge > 0 ? (
+          <span className="absolute -top-1 -right-1 min-w-[14px] h-[14px] px-0.5 rounded-full bg-primary-theme text-white text-[9px] font-bold flex items-center justify-center leading-none">
+            {badge}
+          </span>
+        ) : null}
+      </button>
+      {native ? (
+        <div
+          id={popoverId}
+          ref={popoverRef}
+          popover="auto"
+          className={`wb-anchored-popover ${panelClass}`}
+          style={{ positionAnchor: anchorName } as AnchorStyle}
+        >
+          {children}
+        </div>
+      ) : open && pos ? (
+        createPortal(
+          <>
+            <div className="fixed inset-0 z-[9998]" onPointerDown={() => setOpen(false)} />
+            <div className={`fixed z-[9999] ${panelClass}`} style={{ top: pos.top, left: pos.left }}>
+              {children}
+            </div>
+          </>,
+          document.body,
+        )
+      ) : null}
+    </>
+  );
+}
+
+/** 二级分组里的行内条目：带文字标签，避免纯图标靠 tooltip 识别。 */
+function ToolbarMenuItem({
+  icon,
+  label,
+  onClick,
+  tone = 'default',
+  title,
+}: {
+  icon: React.ReactNode;
+  label: string;
+  onClick: () => void;
+  tone?: 'default' | 'danger';
+  title?: string;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      title={title || label}
+      className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs font-semibold transition-colors cursor-pointer ${
+        tone === 'danger' ? 'text-rose-600 hover:bg-rose-500/10' : 'text-main hover:bg-surface-secondary'
+      }`}
+    >
+      <span className="shrink-0" aria-hidden="true">
+        {icon}
+      </span>
+      <span className="truncate">{label}</span>
+    </button>
+  );
+}
+
+const menuSectionTitleClass = 'px-2 pt-1.5 pb-0.5 text-2xs font-black uppercase tracking-wider text-muted';
+
 export const WhiteboardToolbar: React.FC<WhiteboardToolbarProps> = ({
   tool,
   setTool,
@@ -116,122 +278,121 @@ export const WhiteboardToolbar: React.FC<WhiteboardToolbarProps> = ({
   position = 'top',
   orientation = 'horizontal',
 }) => {
-  // ── 课堂插件工具区（Popover + CSS Anchor Positioning，无支持时降级为 portal）──
-  const uid = useId().replace(/:/g, '');
-  const anchorName = `--wb-plugin-anchor-${uid}`;
-  const popoverId = `wb-plugin-popover-${uid}`;
-  const useNativeAnchorPopover = supportsNativePopover() && supportsCssAnchorPositioning();
+  // 专业档保留原有平铺布局；极简/标准档把插入类与画布布局类收进二级分组。
+  const { preset, pinnedPlugins } = useClassroomToolbarVisibility();
+  const flatLayout = preset === 'pro';
 
-  const [pluginMenuOpen, setPluginMenuOpen] = useState(false);
-  const pluginBtnRef = useRef<HTMLButtonElement | null>(null);
-  const popoverRef = useRef<HTMLDivElement | null>(null);
-  const [menuPos, setMenuPos] = useState<{ top: number; left: number } | null>(null);
+  const insertElement = useCallback(
+    async (type: string, data: Record<string, unknown>) => {
+      setIsSyncing(true);
+      try {
+        await onElementAdd(type, {
+          ...data,
+          page: currentPage,
+          pageId: currentPageId,
+          segmentId: activeSegmentId,
+        });
+        frontendEventBus.publish({
+          id: uuidv7(),
+          type: 'whiteboard.element_updated',
+          source: 'whiteboard',
+          payload: { lessonId },
+          timestamp: Date.now(),
+          correlationId: lessonId,
+        });
+      } finally {
+        setIsSyncing(false);
+      }
+    },
+    [activeSegmentId, currentPage, currentPageId, lessonId, onElementAdd, setIsSyncing],
+  );
 
-  type AnchorStyle = React.CSSProperties & {
-    anchorName?: string;
-    positionAnchor?: string;
+  const addPresentation = () => {
+    setDialogInput('# Title Slide\n---\n## Slide 2');
+    setDialog({
+      type: 'prompt',
+      title: '添加演示文稿',
+      message: '请输入演示文稿的 Markdown 内容 (使用 --- 拆分新幻灯片):',
+      placeholder: '# Title Slide\n---\n## Slide 2',
+      onConfirm: async (inputValue: string) => {
+        const md = inputValue || '# Title Slide\n---\n## Slide 2';
+        try {
+          await insertElement('presentation', {
+            markdown: md,
+            x: 50,
+            y: 50,
+            width: 600,
+            height: 400,
+            slideX: 0,
+            slideY: 0,
+          });
+        } finally {
+          setDialog(null);
+        }
+      },
+    });
   };
 
-  useEffect(() => {
-    const el = popoverRef.current;
-    if (!useNativeAnchorPopover || !el) return;
-    const handleToggle = (e: Event) => {
-      const toggleEvent = e as Event & { newState?: string };
-      setPluginMenuOpen(toggleEvent.newState === 'open');
-    };
-    el.addEventListener('toggle', handleToggle);
-    return () => el.removeEventListener('toggle', handleToggle);
-  }, [useNativeAnchorPopover]);
+  const addCodeSandbox = () =>
+    void insertElement('code-sandbox', {
+      code: "console.log('Hello Sandbox!');",
+      x: 100,
+      y: 100,
+    });
 
-  const openPluginMenu = useCallback(() => {
-    if (useNativeAnchorPopover) return;
-    const rect = pluginBtnRef.current?.getBoundingClientRect();
-    if (rect) {
-      setMenuPos({
-        top: rect.bottom + 6,
-        left: Math.max(8, Math.min(rect.left, window.innerWidth - 340)),
+  const addMathGraph = () =>
+    void insertElement('math-graph', {
+      equation: 'Math.sin(x)',
+      x: 100,
+      y: 150,
+    });
+
+  const addCourseware = () =>
+    void insertElement('html-applet', {
+      code: `<!-- Interactive Web Courseware -->\n<div style='padding:20px; text-align:center;'>\n  <h2>Interactive Web Courseware</h2>\n  <p>可在右侧属性栏中选择本地 ZIP/HTML 部署包。</p>\n</div>`,
+      x: 100,
+      y: 150,
+    });
+
+  const addRollCall = () =>
+    void insertElement('rollcall', {
+      title: '随机点名助手',
+      x: 120,
+      y: 120,
+    });
+
+  const askAiTutor = async () => {
+    setIsSyncing(true);
+    try {
+      const res = await fetch(`/api/lessons/${lessonId}/ai-tutor`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          elements: safeElements.map((e) => ({ type: e.type, data: JSON.parse(e.data) })),
+        }),
       });
+      if (res.ok) {
+        frontendEventBus.publish({
+          id: uuidv7(),
+          type: 'whiteboard.element_updated',
+          source: 'whiteboard',
+          payload: { lessonId },
+          timestamp: Date.now(),
+          correlationId: lessonId,
+        });
+        if (onRefresh) onRefresh();
+      } else {
+        setDialog({
+          type: 'alert',
+          title: 'AI 辅导提示',
+          message: '无法获取 AI 授课助手的帮助，请稍后再试。',
+          onConfirm: () => setDialog(null),
+        });
+      }
+    } finally {
+      setIsSyncing(false);
     }
-    setPluginMenuOpen((v) => !v);
-  }, [useNativeAnchorPopover]);
-
-  useEffect(() => {
-    if (useNativeAnchorPopover || !pluginMenuOpen) return;
-    const onScrollOrResize = () => setPluginMenuOpen(false);
-    window.addEventListener('scroll', onScrollOrResize, true);
-    window.addEventListener('resize', onScrollOrResize);
-    return () => {
-      window.removeEventListener('scroll', onScrollOrResize, true);
-      window.removeEventListener('resize', onScrollOrResize);
-    };
-  }, [pluginMenuOpen, useNativeAnchorPopover]);
-
-  const runTool = useCallback(
-    (tool: any) => {
-      setPluginMenuOpen(false);
-      (popoverRef.current as (HTMLDivElement & { hidePopover?: () => void }) | null)?.hidePopover?.();
-      void onExecuteTool?.(tool);
-    },
-    [onExecuteTool],
-  );
-
-  const pluginMenuContent = (
-    <>
-      <div className="px-2 py-1.5 text-2xs font-black uppercase tracking-wider text-muted flex items-center gap-1.5 sticky top-0 bg-surface">
-        <Puzzle size={11} className="text-primary-theme" />
-        {classroomTools.length > 0 ? `互动工具 · ${classroomTools.length} 个插件` : '互动工具'}
-      </div>
-      {classroomTools.length > 0 ? (
-        classroomTools.map((tool) => (
-          <button
-            key={`${tool.pluginId}/${tool.id}`}
-            onClick={() => runTool(tool)}
-            disabled={!lessonId}
-            title={tool.description}
-            className="w-full flex items-start gap-2.5 px-2 py-2 rounded-lg hover:bg-surface-secondary text-left transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
-          >
-            <span className="p-1.5 rounded-lg bg-primary-theme/10 text-primary-theme border border-primary-theme/20 shrink-0">
-              <Puzzle size={13} />
-            </span>
-            <span className="min-w-0 flex-1">
-              <span className="block text-xs font-bold text-main truncate">{tool.name}</span>
-              <span className="block text-2xs text-muted truncate mt-0.5">{tool.description || tool.name}</span>
-            </span>
-          </button>
-        ))
-      ) : (
-        <div className="px-2 py-3 text-xs text-muted italic text-center">
-          暂无可用的互动工具。请在应用商店启用插件。
-        </div>
-      )}
-    </>
-  );
-
-  const pluginMenu = useNativeAnchorPopover ? (
-    <div
-      id={popoverId}
-      ref={popoverRef}
-      popover="auto"
-      className="wb-anchored-popover w-[320px] max-h-[420px] overflow-y-auto bg-surface border border-theme rounded-xl shadow-xl p-2 font-sans text-main"
-      style={{ positionAnchor: anchorName } as AnchorStyle}
-    >
-      {pluginMenuContent}
-    </div>
-  ) : pluginMenuOpen && menuPos ? (
-    createPortal(
-      <>
-        {/* 点击遮罩：关闭面板（透明） */}
-        <div className="fixed inset-0 z-[9998]" onPointerDown={() => setPluginMenuOpen(false)} />
-        <div
-          className="fixed z-[9999] w-[320px] max-h-[420px] overflow-y-auto bg-surface border border-theme rounded-xl shadow-xl p-2 font-sans text-main"
-          style={{ top: menuPos.top, left: menuPos.left }}
-        >
-          {pluginMenuContent}
-        </div>
-      </>,
-      document.body,
-    )
-  ) : null;
+  };
 
   const isVertical = orientation === 'vertical';
   const rootClass = isVertical
@@ -250,23 +411,136 @@ export const WhiteboardToolbar: React.FC<WhiteboardToolbarProps> = ({
     ? 'flex flex-col items-center gap-1 shrink-0 mt-1 w-full'
     : 'flex items-center gap-1 shrink-0 ml-auto';
 
+  const toolButtonClass = (isActive: boolean, extra = '') =>
+    `w-7 h-7 flex items-center justify-center rounded-lg transition-all cursor-pointer ${extra} ${
+      isActive ? 'bg-primary-theme text-white shadow-2xs' : 'text-muted hover:bg-surface hover:text-main'
+    }`;
+
+  const insertGroupNode = (
+    <>
+      <ExtensionPointRenderer slot="anchor:whiteboard-toolbar:presentation" placement="before" />
+      <ToolbarMenuItem
+        icon={<Presentation size={13} />}
+        label="插入演示幻灯片"
+        title="插入演示幻灯片 (Presentation)"
+        onClick={addPresentation}
+      />
+      <ExtensionPointRenderer slot="anchor:whiteboard-toolbar:presentation" placement="after" />
+      <ExtensionPointRenderer slot="anchor:whiteboard-toolbar:code-sandbox" placement="before" />
+      <ToolbarMenuItem
+        icon={<Terminal size={13} />}
+        label="插入代码沙箱"
+        title="插入代码沙箱 (Code Sandbox)"
+        onClick={addCodeSandbox}
+      />
+      <ExtensionPointRenderer slot="anchor:whiteboard-toolbar:code-sandbox" placement="after" />
+      <ExtensionPointRenderer slot="anchor:whiteboard-toolbar:math-graph" placement="before" />
+      <ToolbarMenuItem
+        icon={<Activity size={13} />}
+        label="插入数学函数图"
+        title="插入数学函数图表 (Math Graph)"
+        onClick={addMathGraph}
+      />
+      <ExtensionPointRenderer slot="anchor:whiteboard-toolbar:math-graph" placement="after" />
+      <ExtensionPointRenderer slot="anchor:whiteboard-toolbar:courseware" placement="before" />
+      <ToolbarMenuItem
+        icon={<Globe size={13} />}
+        label="插入交互网页课件"
+        title="插入交互网页课件 (Interactive Courseware)"
+        onClick={addCourseware}
+      />
+      <ExtensionPointRenderer slot="anchor:whiteboard-toolbar:courseware" placement="after" />
+      <div className="my-1 h-px bg-theme" />
+      <ExtensionPointRenderer slot="anchor:whiteboard-toolbar:rollcall" placement="before" />
+      <ToolbarMenuItem
+        icon={<UserCheck size={13} />}
+        label="插入随机点名组件"
+        title="插入随机点名组件 (Roll Call)"
+        onClick={addRollCall}
+      />
+      <ExtensionPointRenderer slot="anchor:whiteboard-toolbar:rollcall" placement="after" />
+    </>
+  );
+
+  const canvasGroupNode = (
+    <>
+      <ExtensionPointRenderer slot="anchor:whiteboard-toolbar:grid" placement="before" />
+      <ToolbarMenuItem
+        icon={<Grid size={13} />}
+        label={showGrid ? '关闭网格背景' : '开启网格背景'}
+        title={showGrid ? '关闭网格背景' : '开启网格背景'}
+        onClick={() => setShowGrid((g) => !g)}
+      />
+      <ExtensionPointRenderer slot="anchor:whiteboard-toolbar:grid" placement="after" />
+      {!readOnly && onToggleAutoTile ? (
+        <ToolbarMenuItem
+          icon={<LayoutGrid size={13} />}
+          label={autoTileEnabled ? '关闭自动平铺，恢复自由布局' : '开启自动平铺（i3 式镶嵌布局）'}
+          title={autoTileEnabled ? '关闭自动平铺，恢复自由布局' : '开启自动平铺（i3 式镶嵌布局）'}
+          onClick={onToggleAutoTile}
+        />
+      ) : null}
+      {canManageBoard ? (
+        <>
+          <div className="my-1 h-px bg-theme" />
+          <span className={menuSectionTitleClass}>破坏性操作（需确认）</span>
+          {userRole !== 'student' ? (
+            <ToolbarMenuItem
+              icon={<Eraser size={13} />}
+              label="清空白板"
+              title="清空白板 (Clear Board)"
+              tone="danger"
+              onClick={() => void handleClearBoard()}
+            />
+          ) : (
+            <ToolbarMenuItem
+              icon={<RotateCcw size={13} />}
+              label="重置白板"
+              title="重置白板 (Reset Board)"
+              tone="danger"
+              onClick={() => void handleResetBoard()}
+            />
+          )}
+        </>
+      ) : null}
+    </>
+  );
+
+  const pluginToolsNode =
+    classroomTools.length > 0 ? (
+      classroomTools.map((item) => (
+        <button
+          key={`${item.pluginId}/${item.id}`}
+          onClick={() => void onExecuteTool?.(item)}
+          disabled={!lessonId}
+          title={item.description}
+          className="w-full flex items-start gap-2.5 px-2 py-2 rounded-lg hover:bg-surface-secondary text-left transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+        >
+          <span className="p-1.5 rounded-lg bg-primary-theme/10 text-primary-theme border border-primary-theme/20 shrink-0">
+            <Puzzle size={13} />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-xs font-bold text-main truncate">{item.name}</span>
+            <span className="block text-2xs text-muted truncate mt-0.5">{item.description || item.name}</span>
+          </span>
+        </button>
+      ))
+    ) : (
+      <div className="px-2 py-3 text-xs text-muted italic text-center">暂无可用的互动工具。请在应用商店启用插件。</div>
+    );
+
   return (
     <div className={rootClass} data-wb-toolbar-position={position} data-wb-toolbar-orientation={orientation}>
       {/* 左侧及中间主要工具集合 */}
       <div className={mainGroupClass}>
-        {/* Group 1 & 2 & 3: 核心画笔与几何文字工具胶囊 */}
+        {/* 核心画笔与几何文字工具胶囊：精简与平铺两种布局都常驻 */}
         <div className={capsuleClass}>
-          {/* 选择工具 */}
           <button
             onClick={() => {
               setTool('cursor');
               setSelectedShapeId(null);
             }}
-            className={`w-7 h-7 flex items-center justify-center rounded-lg transition-all cursor-pointer ${
-              tool === 'cursor'
-                ? 'bg-primary-theme text-white shadow-2xs'
-                : 'text-muted hover:bg-surface hover:text-main'
-            }`}
+            className={toolButtonClass(tool === 'cursor')}
             title="选择工具 (Pointer / Selector)"
           >
             <MousePointer2 size={14} />
@@ -274,18 +548,10 @@ export const WhiteboardToolbar: React.FC<WhiteboardToolbarProps> = ({
 
           <div className={dividerClass} />
 
-          {/* 画笔工具 */}
-          <button
-            onClick={() => setTool('pen')}
-            className={`w-7 h-7 flex items-center justify-center rounded-lg transition-all cursor-pointer ${
-              tool === 'pen' ? 'bg-primary-theme text-white shadow-2xs' : 'text-muted hover:bg-surface hover:text-main'
-            }`}
-            title="画笔工具 (Pen)"
-          >
+          <button onClick={() => setTool('pen')} className={toolButtonClass(tool === 'pen')} title="画笔工具 (Pen)">
             <PenTool size={14} />
           </button>
 
-          {/* 荧光高亮笔 */}
           <button
             onClick={() => setTool('highlighter')}
             className={`w-7 h-7 flex items-center justify-center rounded-lg transition-all cursor-pointer ${
@@ -322,280 +588,121 @@ export const WhiteboardToolbar: React.FC<WhiteboardToolbarProps> = ({
 
           <div className={dividerClass} />
 
-          {/* 几何形状与文本 */}
           <button
             onClick={() => setTool('rect')}
-            className={`w-7 h-7 flex items-center justify-center rounded-lg transition-all cursor-pointer ${
-              tool === 'rect' ? 'bg-primary-theme text-white shadow-2xs' : 'text-muted hover:bg-surface hover:text-main'
-            }`}
+            className={toolButtonClass(tool === 'rect')}
             title="矩形工具 (Rectangle)"
           >
             <Square size={14} />
           </button>
           <button
             onClick={() => setTool('circle')}
-            className={`w-7 h-7 flex items-center justify-center rounded-lg transition-all cursor-pointer ${
-              tool === 'circle'
-                ? 'bg-primary-theme text-white shadow-2xs'
-                : 'text-muted hover:bg-surface hover:text-main'
-            }`}
+            className={toolButtonClass(tool === 'circle')}
             title="圆形工具 (Circle)"
           >
             <CircleIcon size={14} />
           </button>
-          <button
-            onClick={() => setTool('text')}
-            className={`w-7 h-7 flex items-center justify-center rounded-lg transition-all cursor-pointer ${
-              tool === 'text' ? 'bg-primary-theme text-white shadow-2xs' : 'text-muted hover:bg-surface hover:text-main'
-            }`}
-            title="文本工具 (Text)"
-          >
+          <button onClick={() => setTool('text')} className={toolButtonClass(tool === 'text')} title="文本工具 (Text)">
             <Type size={14} />
           </button>
         </div>
 
-        {/* Group 4 & 5: 课件微组件插入区 */}
-        <div className={capsuleClass}>
-          <ExtensionPointRenderer slot="anchor:whiteboard-toolbar:presentation" placement="before" />
-          <button
-            onClick={() => {
-              setDialogInput('# Title Slide\n---\n## Slide 2');
-              setDialog({
-                type: 'prompt',
-                title: '添加演示文稿',
-                message: '请输入演示文稿的 Markdown 内容 (使用 --- 拆分新幻灯片):',
-                placeholder: '# Title Slide\n---\n## Slide 2',
-                onConfirm: async (inputValue: string) => {
-                  const md = inputValue || '# Title Slide\n---\n## Slide 2';
-                  setIsSyncing(true);
-                  try {
-                    await onElementAdd('presentation', {
-                      markdown: md,
-                      x: 50,
-                      y: 50,
-                      width: 600,
-                      height: 400,
-                      slideX: 0,
-                      slideY: 0,
-                      page: currentPage,
-                      pageId: currentPageId,
-                      segmentId: activeSegmentId,
-                    });
-                    frontendEventBus.publish({
-                      id: uuidv7(),
-                      type: 'whiteboard.element_updated',
-                      source: 'whiteboard',
-                      payload: { lessonId },
-                      timestamp: Date.now(),
-                      correlationId: lessonId,
-                    });
-                  } finally {
-                    setIsSyncing(false);
-                    setDialog(null);
-                  }
-                },
-              });
-            }}
-            className="w-7 h-7 flex items-center justify-center rounded-lg text-muted hover:bg-surface hover:text-main transition-all cursor-pointer"
-            title="插入演示幻灯片 (Presentation)"
-          >
-            <Presentation size={14} />
-          </button>
-          <ExtensionPointRenderer slot="anchor:whiteboard-toolbar:presentation" placement="after" />
+        {flatLayout ? (
+          <>
+            {/* 平铺布局（专业档）：保留逐项入口 */}
+            <div className={capsuleClass}>
+              <ExtensionPointRenderer slot="anchor:whiteboard-toolbar:presentation" placement="before" />
+              <button
+                onClick={addPresentation}
+                className="w-7 h-7 flex items-center justify-center rounded-lg text-muted hover:bg-surface hover:text-main transition-all cursor-pointer"
+                title="插入演示幻灯片 (Presentation)"
+              >
+                <Presentation size={14} />
+              </button>
+              <ExtensionPointRenderer slot="anchor:whiteboard-toolbar:presentation" placement="after" />
 
-          <ExtensionPointRenderer slot="anchor:whiteboard-toolbar:code-sandbox" placement="before" />
-          <button
-            onClick={async () => {
-              setIsSyncing(true);
-              try {
-                await onElementAdd('code-sandbox', {
-                  code: "console.log('Hello Sandbox!');",
-                  x: 100,
-                  y: 100,
-                  page: currentPage,
-                  pageId: currentPageId,
-                  segmentId: activeSegmentId,
-                });
-                frontendEventBus.publish({
-                  id: uuidv7(),
-                  type: 'whiteboard.element_updated',
-                  source: 'whiteboard',
-                  payload: { lessonId },
-                  timestamp: Date.now(),
-                  correlationId: lessonId,
-                });
-              } finally {
-                setIsSyncing(false);
-              }
-            }}
-            className="w-7 h-7 flex items-center justify-center rounded-lg text-muted hover:bg-surface hover:text-main transition-all cursor-pointer"
-            title="插入代码沙箱 (Code Sandbox)"
-          >
-            <Terminal size={14} />
-          </button>
-          <ExtensionPointRenderer slot="anchor:whiteboard-toolbar:code-sandbox" placement="after" />
+              <ExtensionPointRenderer slot="anchor:whiteboard-toolbar:code-sandbox" placement="before" />
+              <button
+                onClick={addCodeSandbox}
+                className="w-7 h-7 flex items-center justify-center rounded-lg text-muted hover:bg-surface hover:text-main transition-all cursor-pointer"
+                title="插入代码沙箱 (Code Sandbox)"
+              >
+                <Terminal size={14} />
+              </button>
+              <ExtensionPointRenderer slot="anchor:whiteboard-toolbar:code-sandbox" placement="after" />
 
-          <ExtensionPointRenderer slot="anchor:whiteboard-toolbar:math-graph" placement="before" />
-          <button
-            onClick={async () => {
-              setIsSyncing(true);
-              try {
-                await onElementAdd('math-graph', {
-                  equation: 'Math.sin(x)',
-                  x: 100,
-                  y: 150,
-                  page: currentPage,
-                  pageId: currentPageId,
-                  segmentId: activeSegmentId,
-                });
-                frontendEventBus.publish({
-                  id: uuidv7(),
-                  type: 'whiteboard.element_updated',
-                  source: 'whiteboard',
-                  payload: { lessonId },
-                  timestamp: Date.now(),
-                  correlationId: lessonId,
-                });
-              } finally {
-                setIsSyncing(false);
-              }
-            }}
-            className="w-7 h-7 flex items-center justify-center rounded-lg text-muted hover:bg-surface hover:text-main transition-all cursor-pointer"
-            title="插入数学函数图表 (Math Graph)"
-          >
-            <Activity size={14} />
-          </button>
-          <ExtensionPointRenderer slot="anchor:whiteboard-toolbar:math-graph" placement="after" />
+              <ExtensionPointRenderer slot="anchor:whiteboard-toolbar:math-graph" placement="before" />
+              <button
+                onClick={addMathGraph}
+                className="w-7 h-7 flex items-center justify-center rounded-lg text-muted hover:bg-surface hover:text-main transition-all cursor-pointer"
+                title="插入数学函数图表 (Math Graph)"
+              >
+                <Activity size={14} />
+              </button>
+              <ExtensionPointRenderer slot="anchor:whiteboard-toolbar:math-graph" placement="after" />
 
-          <ExtensionPointRenderer slot="anchor:whiteboard-toolbar:courseware" placement="before" />
-          <button
-            onClick={async () => {
-              setIsSyncing(true);
-              try {
-                await onElementAdd('html-applet', {
-                  code: `<!-- Interactive Web Courseware -->\n<div style='padding:20px; text-align:center;'>\n  <h2>Interactive Web Courseware</h2>\n  <p>可在右侧属性栏中选择本地 ZIP/HTML 部署包。</p>\n</div>`,
-                  x: 100,
-                  y: 150,
-                  page: currentPage,
-                  pageId: currentPageId,
-                  segmentId: activeSegmentId,
-                });
-                frontendEventBus.publish({
-                  id: uuidv7(),
-                  type: 'whiteboard.element_updated',
-                  source: 'whiteboard',
-                  payload: { lessonId },
-                  timestamp: Date.now(),
-                  correlationId: lessonId,
-                });
-              } finally {
-                setIsSyncing(false);
-              }
-            }}
-            className="w-7 h-7 flex items-center justify-center rounded-lg text-muted hover:bg-surface hover:text-main transition-all cursor-pointer"
-            title="插入交互网页课件 (Interactive Courseware)"
-          >
-            <Globe size={14} />
-          </button>
-          <ExtensionPointRenderer slot="anchor:whiteboard-toolbar:courseware" placement="after" />
+              <ExtensionPointRenderer slot="anchor:whiteboard-toolbar:courseware" placement="before" />
+              <button
+                onClick={addCourseware}
+                className="w-7 h-7 flex items-center justify-center rounded-lg text-muted hover:bg-surface hover:text-main transition-all cursor-pointer"
+                title="插入交互网页课件 (Interactive Courseware)"
+              >
+                <Globe size={14} />
+              </button>
+              <ExtensionPointRenderer slot="anchor:whiteboard-toolbar:courseware" placement="after" />
 
-          <div className={dividerClass} />
+              <div className={dividerClass} />
 
-          <ExtensionPointRenderer slot="anchor:whiteboard-toolbar:rollcall" placement="before" />
-          <button
-            onClick={async () => {
-              setIsSyncing(true);
-              try {
-                await onElementAdd('rollcall', {
-                  title: '随机点名助手',
-                  x: 120,
-                  y: 120,
-                  page: currentPage,
-                  pageId: currentPageId,
-                  segmentId: activeSegmentId,
-                });
-                frontendEventBus.publish({
-                  id: uuidv7(),
-                  type: 'whiteboard.element_updated',
-                  source: 'whiteboard',
-                  payload: { lessonId },
-                  timestamp: Date.now(),
-                  correlationId: lessonId,
-                });
-              } finally {
-                setIsSyncing(false);
-              }
-            }}
-            className="w-7 h-7 flex items-center justify-center rounded-lg text-primary-theme hover:bg-primary-theme-light transition-all cursor-pointer"
-            title="插入随机点名组件 (Roll Call)"
-          >
-            <UserCheck size={14} />
-          </button>
-          <ExtensionPointRenderer slot="anchor:whiteboard-toolbar:rollcall" placement="after" />
-        </div>
+              <ExtensionPointRenderer slot="anchor:whiteboard-toolbar:rollcall" placement="before" />
+              <button
+                onClick={addRollCall}
+                className="w-7 h-7 flex items-center justify-center rounded-lg text-primary-theme hover:bg-primary-theme-light transition-all cursor-pointer"
+                title="插入随机点名组件 (Roll Call)"
+              >
+                <UserCheck size={14} />
+              </button>
+              <ExtensionPointRenderer slot="anchor:whiteboard-toolbar:rollcall" placement="after" />
+            </div>
 
-        {/* Group 6: 课堂插件与 AI 助教 */}
-        <ExtensionPointRenderer slot="classroom.tool" />
+            {/* 课堂插件槽位（平铺） */}
+            <ExtensionPointRenderer slot="classroom.tool" />
+          </>
+        ) : (
+          <>
+            {/* 精简布局：插入类与插件工具各收敛为一个二级分组 */}
+            <ToolbarMenu label="插入" title="插入教学组件" icon={<Presentation size={14} />} width="w-56">
+              {insertGroupNode}
+            </ToolbarMenu>
 
-        {/* 插件工具区（原授课页底部「互动工具」面板，收敛为工具栏下拉） */}
-        <div className={capsuleClass}>
-          <button
-            ref={pluginBtnRef}
-            type="button"
-            popoverTarget={useNativeAnchorPopover ? popoverId : undefined}
-            onClick={openPluginMenu}
-            style={useNativeAnchorPopover ? ({ anchorName } as AnchorStyle) : undefined}
-            className={`relative w-7 h-7 flex items-center justify-center rounded-lg transition-all cursor-pointer ${
-              pluginMenuOpen
-                ? 'bg-primary-theme text-white shadow-2xs'
-                : 'text-primary-theme hover:bg-primary-theme-light'
-            } ${classroomTools.length === 0 ? 'opacity-50' : ''}`}
-            title="互动工具 (插件扩展)"
-          >
-            <Puzzle size={14} />
-            {classroomTools.length > 0 && (
-              <span className="absolute -top-1 -right-1 min-w-[14px] h-[14px] px-0.5 rounded-full bg-primary-theme text-white text-[9px] font-bold flex items-center justify-center leading-none">
-                {classroomTools.length}
-              </span>
-            )}
-          </button>
-        </div>
-        {pluginMenu}
+            <div className={capsuleClass}>
+              <ToolbarMenu
+                title="互动工具 (插件扩展)"
+                icon={<Puzzle size={14} />}
+                badge={classroomTools.length}
+                width="w-80"
+                active={classroomTools.length > 0}
+              >
+                <div className="px-2 py-1.5 text-2xs font-black uppercase tracking-wider text-muted flex items-center gap-1.5">
+                  <Puzzle size={11} className="text-primary-theme" />
+                  {classroomTools.length > 0 ? `互动工具 · ${classroomTools.length} 个插件` : '互动工具'}
+                </div>
+                {pluginToolsNode}
+                <div className="my-1 h-px bg-theme" />
+                <span className={menuSectionTitleClass}>插件扩展</span>
+                <ExtensionPointRenderer slot="classroom.tool" excludeExtensionIds={pinnedPlugins} />
+              </ToolbarMenu>
+              {pinnedPlugins.length > 0 ? (
+                <div className="flex items-center gap-0.5" data-testid="wb-pinned-plugin-tools">
+                  <ExtensionPointRenderer slot="classroom.tool" includeExtensionIds={pinnedPlugins} />
+                </div>
+              ) : null}
+            </div>
+          </>
+        )}
 
         <ExtensionPointRenderer slot="anchor:whiteboard-toolbar:ai-tutor" placement="before" />
         <button
-          onClick={async () => {
-            setIsSyncing(true);
-            try {
-              const res = await fetch(`/api/lessons/${lessonId}/ai-tutor`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                  elements: safeElements.map((e) => ({ type: e.type, data: JSON.parse(e.data) })),
-                }),
-              });
-              if (res.ok) {
-                frontendEventBus.publish({
-                  id: uuidv7(),
-                  type: 'whiteboard.element_updated',
-                  source: 'whiteboard',
-                  payload: { lessonId },
-                  timestamp: Date.now(),
-                  correlationId: lessonId,
-                });
-                if (onRefresh) onRefresh();
-              } else {
-                setDialog({
-                  type: 'alert',
-                  title: 'AI 辅导提示',
-                  message: '无法获取 AI 授课助手的帮助，请稍后再试。',
-                  onConfirm: () => setDialog(null),
-                });
-              }
-            } finally {
-              setIsSyncing(false);
-            }
-          }}
+          onClick={() => void askAiTutor()}
           className="w-7 h-7 flex items-center justify-center rounded-lg text-purple-600 hover:bg-purple-500/10 transition-all cursor-pointer shrink-0"
           title="请求 AI 助教建议 (Ask AI Tutor)"
         >
@@ -607,55 +714,87 @@ export const WhiteboardToolbar: React.FC<WhiteboardToolbarProps> = ({
       {/* 右侧画布控制与状态 */}
       <div className={rightGroupClass}>
         {toolbarExtras}
-        <ExtensionPointRenderer slot="anchor:whiteboard-toolbar:grid" placement="before" />
-        <button
-          onClick={() => setShowGrid((g) => !g)}
-          className={`w-7 h-7 flex items-center justify-center rounded-lg transition-all cursor-pointer ${
-            showGrid
-              ? 'text-primary-theme bg-primary-theme-light'
-              : 'text-muted hover:bg-surface-secondary hover:text-main'
-          }`}
-          title={showGrid ? '关闭网格背景' : '开启网格背景'}
-          aria-label={showGrid ? '关闭网格背景' : '开启网格背景'}
-        >
-          <Grid size={14} aria-hidden="true" />
-        </button>
-        <ExtensionPointRenderer slot="anchor:whiteboard-toolbar:grid" placement="after" />
-
-        {!readOnly && onToggleAutoTile && (
+        {flatLayout ? (
           <>
-            {/* IL0QDB：网格背景与自动平铺是两类操作，用分隔线 + 加大间距避免误触。
-                分隔线用 border 而非 background，避免 forced-colors 模式下被替换成页面色。 */}
-            <div
-              className={
-                isVertical
-                  ? 'h-px w-4 border-t border-theme my-1 shrink-0'
-                  : 'w-px h-4 border-l border-theme mx-1.5 shrink-0'
-              }
-              role="separator"
-              aria-orientation={isVertical ? 'horizontal' : 'vertical'}
-            />
+            <ExtensionPointRenderer slot="anchor:whiteboard-toolbar:grid" placement="before" />
             <button
-              onClick={onToggleAutoTile}
+              onClick={() => setShowGrid((g) => !g)}
               className={`w-7 h-7 flex items-center justify-center rounded-lg transition-all cursor-pointer ${
-                autoTileEnabled
+                showGrid
                   ? 'text-primary-theme bg-primary-theme-light'
                   : 'text-muted hover:bg-surface-secondary hover:text-main'
               }`}
-              title={autoTileEnabled ? '关闭自动平铺，恢复自由布局' : '开启自动平铺（i3 式镶嵌布局）'}
-              aria-label={autoTileEnabled ? '关闭自动平铺，恢复自由布局' : '开启自动平铺（i3 式镶嵌布局）'}
+              title={showGrid ? '关闭网格背景' : '开启网格背景'}
+              aria-label={showGrid ? '关闭网格背景' : '开启网格背景'}
             >
-              <LayoutGrid size={14} aria-hidden="true" />
+              <Grid size={14} aria-hidden="true" />
             </button>
-            {autoTileEnabled && (
-              <span
-                className="text-2xs font-semibold text-primary-theme whitespace-nowrap"
-                title="当前为自动平铺模式，新组件会自动落入下一个格子"
-              >
-                平铺中
-              </span>
+            <ExtensionPointRenderer slot="anchor:whiteboard-toolbar:grid" placement="after" />
+
+            {!readOnly && onToggleAutoTile && (
+              <>
+                <div
+                  className={
+                    isVertical
+                      ? 'h-px w-4 border-t border-theme my-1 shrink-0'
+                      : 'w-px h-4 border-l border-theme mx-1.5 shrink-0'
+                  }
+                  role="separator"
+                  aria-orientation={isVertical ? 'horizontal' : 'vertical'}
+                />
+                <button
+                  onClick={onToggleAutoTile}
+                  className={`w-7 h-7 flex items-center justify-center rounded-lg transition-all cursor-pointer ${
+                    autoTileEnabled
+                      ? 'text-primary-theme bg-primary-theme-light'
+                      : 'text-muted hover:bg-surface-secondary hover:text-main'
+                  }`}
+                  title={autoTileEnabled ? '关闭自动平铺，恢复自由布局' : '开启自动平铺（i3 式镶嵌布局）'}
+                  aria-label={autoTileEnabled ? '关闭自动平铺，恢复自由布局' : '开启自动平铺（i3 式镶嵌布局）'}
+                >
+                  <LayoutGrid size={14} aria-hidden="true" />
+                </button>
+                {autoTileEnabled && (
+                  <span
+                    className="text-2xs font-semibold text-primary-theme whitespace-nowrap"
+                    title="当前为自动平铺模式，新组件会自动落入下一个格子"
+                  >
+                    平铺中
+                  </span>
+                )}
+              </>
             )}
+
+            {canManageBoard ? (
+              userRole !== 'student' ? (
+                <button
+                  onClick={handleClearBoard}
+                  className="w-7 h-7 flex items-center justify-center rounded-lg text-muted hover:text-rose-500 hover:bg-rose-500/10 transition-all cursor-pointer"
+                  title="清空白板 (Clear Board)"
+                >
+                  <Eraser size={14} />
+                </button>
+              ) : (
+                <button
+                  onClick={handleResetBoard}
+                  className="w-7 h-7 flex items-center justify-center rounded-lg text-muted hover:text-amber-500 hover:bg-amber-500/10 transition-all cursor-pointer"
+                  title="重置白板 (Reset Board)"
+                >
+                  <RotateCcw size={14} />
+                </button>
+              )
+            ) : null}
           </>
+        ) : (
+          <ToolbarMenu
+            label="画布"
+            title="画布布局与清空"
+            icon={<LayoutGrid size={14} />}
+            width="w-56"
+            active={showGrid || autoTileEnabled}
+          >
+            {canvasGroupNode}
+          </ToolbarMenu>
         )}
 
         {selectedShapeId && (
@@ -683,26 +822,6 @@ export const WhiteboardToolbar: React.FC<WhiteboardToolbarProps> = ({
             <Undo2 size={14} />
           </button>
         )}
-
-        {canManageBoard ? (
-          userRole !== 'student' ? (
-            <button
-              onClick={handleClearBoard}
-              className="w-7 h-7 flex items-center justify-center rounded-lg text-muted hover:text-rose-500 hover:bg-rose-500/10 transition-all cursor-pointer"
-              title="清空白板 (Clear Board)"
-            >
-              <Eraser size={14} />
-            </button>
-          ) : (
-            <button
-              onClick={handleResetBoard}
-              className="w-7 h-7 flex items-center justify-center rounded-lg text-muted hover:text-amber-500 hover:bg-amber-500/10 transition-all cursor-pointer"
-              title="重置白板 (Reset Board)"
-            >
-              <RotateCcw size={14} />
-            </button>
-          )
-        ) : null}
 
         {isSyncing && <Loader2 size={13} className="text-primary-theme animate-spin ml-0.5" />}
       </div>

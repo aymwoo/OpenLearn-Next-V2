@@ -80,9 +80,6 @@ describe('Classroom Plugin Slots & Real Wiring Integration', () => {
         onOpenMacroRunner={vi.fn()}
         onOpenHardwareSettings={vi.fn()}
         selectedLesson="les-1"
-        syncChannel={null}
-        onlineStudentCount={0}
-        onTimeRemainingChange={vi.fn()}
       />,
     );
     expect(screen.getByTestId('ext-slot-classroom.toolbar.quick_action')).toBeTruthy();

@@ -306,6 +306,13 @@ export interface ExtensionPointRendererProps {
   /** 隐藏指定扩展（`pluginId/extensionId`），用于更细粒度的学生端收敛。 */
   excludeExtensionIds?: string[];
   /**
+   * 只渲染指定扩展（`pluginId/extensionId`）。
+   *
+   * 与 `excludeExtensionIds` 成对使用，把同一个槽位拆到两个渲染位置：
+   * 教师置顶的插件工具在顶栏常驻区渲染（include），其余在「课堂工具」分组里渲染（exclude）。
+   */
+  includeExtensionIds?: string[];
+  /**
    * 可选：按扩展声明解析额外 props。
    *
    * 典型用途是测评 L2 槽位的敏感字段投影（`requiresSensitive` + 授予集合）。
@@ -475,6 +482,7 @@ export function ExtensionPointRenderer({
   locked = false,
   excludePluginIds,
   excludeExtensionIds,
+  includeExtensionIds,
   resolveExtensionProps,
 }: ExtensionPointRendererProps) {
   // 熔断降级告警去重（每个组件实例只告警一次/插件）
@@ -517,6 +525,10 @@ export function ExtensionPointRenderer({
   if (excludeExtensionIds && excludeExtensionIds.length > 0) {
     const hidden = new Set(excludeExtensionIds);
     extensions = extensions.filter((ext) => !hidden.has(`${ext.pluginId}/${ext.id}`));
+  }
+  if (includeExtensionIds) {
+    const allowed = new Set(includeExtensionIds);
+    extensions = extensions.filter((ext) => allowed.has(`${ext.pluginId}/${ext.id}`));
   }
 
   // v0.2.6: anchor slot placement filtering —— 宿主在锚点按钮前后各渲染一次，

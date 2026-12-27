@@ -8,6 +8,7 @@ import { uiStore } from '../../store/uiStore';
 import {
   resetClassroomToolbarVisibility,
   setClassroomToolbarFeatureEnabled,
+  setClassroomToolbarPreset,
 } from '../../features/classroom/classroomToolbarVisibility';
 import { setModePacksEnabledForTests } from '../../features/classroom/mode-pack/flags';
 import { classroomActivityCursorStore } from '../../store/classroomActivityCursorStore';
@@ -96,6 +97,9 @@ describe('LiveClassroomView - Student Pop-up & Sync', () => {
   };
 
   beforeEach(() => {
+    // 这些用例覆盖的是改造前的顶栏布局（返回门户 / 会话档案 / 课节切换均常驻），
+    // 因此统一用专业档；极简档的收纳行为由下面的专项用例覆盖。
+    setClassroomToolbarPreset('pro');
     broadcastPostMock = vi.fn();
     vi.stubGlobal(
       'BroadcastChannel',
@@ -699,6 +703,7 @@ describe('LiveClassroomView - Student Pop-up & Sync', () => {
   });
 
   it('白板课默认不把次要按钮钉在主界面，打开后面板仍能到达', async () => {
+    setClassroomToolbarPreset('minimal');
     render(
       <AppDataProvider value={defaultProps as any}>
         <LiveClassroomView initialPortalOpen={false} />
@@ -709,14 +714,17 @@ describe('LiveClassroomView - Student Pop-up & Sync', () => {
 
     expect(screen.getByTestId('teacher-learning-topic')).toBeTruthy();
     expect(screen.getByRole('button', { name: /全班专注/ })).toBeTruthy();
+    // 极简档：返回门户/会话档案收进「更多」，告警中心等快捷工具收进「课堂工具」面板
     expect(screen.queryByRole('button', { name: '返回门户' })).toBeNull();
     expect(screen.queryByRole('button', { name: '课堂异常告警中心' })).toBeNull();
     expect(screen.queryByText('极速投票')).toBeNull();
     expect(screen.queryByText('学生提交数据')).toBeNull();
+    // 抽问与投票提到顶栏常驻
+    expect(screen.getByTestId('header-quick-poll')).toBeTruthy();
+    expect(screen.getByTestId('header-roll-call')).toBeTruthy();
 
-    fireEvent.click(screen.getByTestId('teacher-whiteboard-tools'));
+    fireEvent.click(screen.getByTestId('teacher-header-more'));
     expect(screen.getByRole('button', { name: '返回门户' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: '课堂异常告警中心' })).toBeTruthy();
     expect(screen.getByTestId('teacher-learning-topic').isConnected).toBe(true);
   });
 
@@ -761,10 +769,9 @@ describe('LiveClassroomView - Student Pop-up & Sync', () => {
     fireEvent.click(diagnosticSwitch);
     expect(diagnosticSwitch.getAttribute('aria-checked')).toBe('false');
 
-    // 打开统一的「课堂工具」面板后，被关闭的按钮不再渲染
+    // 关闭后，该入口在顶栏与「课堂工具」面板里都不再渲染（面板内的快捷工具分组见 Cockpit 单测）
     fireEvent.click(screen.getByTestId('teacher-whiteboard-tools'));
     expect(screen.queryByRole('button', { name: '课堂异常告警中心' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'AI 实时学情预测' })).toBeTruthy();
   });
 
   it('白板课进入授课视图先弹出开课前设置，并沿用上次选择', async () => {
