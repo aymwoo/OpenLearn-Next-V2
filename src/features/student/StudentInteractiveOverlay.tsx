@@ -102,6 +102,11 @@ export function StudentInteractiveOverlay({
   /** 学生主动关闭弹窗后记录的 buzzerId：用于「同一轮不反复弹出，新一轮自动重开」 */
   const [dismissedBuzzerId, setDismissedBuzzerId] = useState<string | null>(null);
   const [pacingFeedback, setPacingFeedback] = useState<string | null>(null);
+  /**
+   * 底部节奏信号条默认折叠成一个小浮标（环节名 + 展开按钮），
+   * 减少遮挡课件/白板内容；展开后才显示四个节奏信号按钮（Issue IL67I4）。
+   */
+  const [pacingBarOpen, setPacingBarOpen] = useState(false);
   const [isExitTicketOpen, setIsExitTicketOpen] = useState(false);
   const [exitTicketSubmitted, setExitTicketSubmitted] = useState(false);
   const [exitTicketCoreQuestion, setExitTicketCoreQuestion] = useState<any>(null);
@@ -694,6 +699,30 @@ export function StudentInteractiveOverlay({
           </span>
         )}
 
+        {/* 折叠态只保留「我已反馈什么」，避免四个按钮常驻遮挡内容 */}
+        {currentPacingSignal && !pacingBarOpen && (
+          <span
+            data-testid="student-pacing-current"
+            className="px-2 py-1 rounded-xl bg-primary-theme/10 text-primary-ink text-2xs font-bold whitespace-nowrap"
+          >
+            {currentPacingSignal === 'CLEAR'
+              ? lang === 'zh'
+                ? '💡 听懂了'
+                : '💡 Clear'
+              : currentPacingSignal === 'CONFUSED'
+                ? lang === 'zh'
+                  ? '❓ 有疑问'
+                  : '❓ Confused'
+                : currentPacingSignal === 'TOO_FAST'
+                  ? lang === 'zh'
+                    ? '🐇 讲太快'
+                    : '🐇 Too fast'
+                  : lang === 'zh'
+                    ? '🐢 讲太慢'
+                    : '🐢 Too slow'}
+          </span>
+        )}
+
         {/* 专注锁定期间：节奏信号条只做状态展示，学生不能再发信号 */}
         {interactionLocked && (
           <span
@@ -710,6 +739,8 @@ export function StudentInteractiveOverlay({
         )}
 
         <div
+          id="student-pacing-signals"
+          hidden={!pacingBarOpen}
           className={`flex items-center gap-1${interactionLocked ? ' pointer-events-none opacity-40' : ''}`}
           aria-disabled={interactionLocked || undefined}
         >
@@ -781,6 +812,26 @@ export function StudentInteractiveOverlay({
             {currentPacingSignal === 'SLOW' && <span className="text-3xs ml-0.5 font-bold">✓</span>}
           </button>
         </div>
+
+        <button
+          type="button"
+          onClick={() => setPacingBarOpen((open) => !open)}
+          aria-expanded={pacingBarOpen}
+          aria-controls="student-pacing-signals"
+          data-testid="student-pacing-toggle"
+          title={
+            pacingBarOpen
+              ? lang === 'zh'
+                ? '收起反馈按钮'
+                : 'Collapse feedback buttons'
+              : lang === 'zh'
+                ? '展开课堂反馈按钮'
+                : 'Show classroom feedback buttons'
+          }
+          className="px-2.5 py-1.5 rounded-xl text-xs font-bold text-main hover:bg-surface-secondary transition-colors cursor-pointer whitespace-nowrap"
+        >
+          {pacingBarOpen ? (lang === 'zh' ? '收起' : 'Less') : lang === 'zh' ? '课堂反馈' : 'Feedback'}
+        </button>
       </aside>
 
       {/* 课堂活动运行卡（Issue IL1C2T）：教师发起的学案问卷，限时内即时作答。
