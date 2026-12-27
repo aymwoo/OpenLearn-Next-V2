@@ -612,6 +612,7 @@ React.createElement(resolveExtensionComponent(ext), {
 - **`nav.item`**（数据型贡献，不经 `ExtensionPointRenderer`；`src/features/navigation/navigation-registry.ts` 的 `resolveNavigationItems` 消费）：条目声明 `{ id, label, labelEn?, icon?, group, position?, tab, view?, visibility?: { roles? }, hide?, replaces? }`。`NavigationSidebar` 从 `usePluginHostStore.extensionPoints.get('nav.item')` 读取并合并进统一导航；`hide` / `replaces` 作用于内置项 id，但 `PROTECTED_NAV_ITEM_IDS`（Phase 0 契约）中的出口不可隐藏或替换。`visibility` 只做 UI 视角求交，**不授予任何权限**，服务端门禁仍是唯一授权来源。
   - `group: 'admin'` 的条目由 `AdminPanel` 的 `resolveAdminModules()` 消费，作为管理后台模块出现在页内目录（不进入教师工作区侧边栏）；其 tab 自动取 `plugin:<pluginId>/<id>`，面板内容仍由既有 `admin.tab` 的 `renderType: 'panel'` 通道提供，受 `PROTECTED_ADMIN_MODULE_IDS` 保护。
 - **`classroom.tool`**（`src/features/whiteboard/components/WhiteboardToolbar.tsx`）：`{ lessonId, classId, route? }`。
+  - 白板工具栏默认（极简/标准档）把该槽位渲染在「互动工具」二级分组内；教师通过「课堂面板 → 控制 → 插件工具」置顶某条扩展后，该扩展改由工具栏常驻区渲染（`ExtensionPointRenderer` 的 `includeExtensionIds` / `excludeExtensionIds` 成对过滤），因此**不要假设自己的按钮一定直接出现在工具栏首屏**。
 - **`teacher.dashboard.widget`**（`src/features/teacher/Dashboard.tsx`）：`{ lessonId, classId, route? }`（可见性由 `dashboardVisibility` store 按插件控制）。
 - **`help.plugin_docs`**（`src/features/teacher/help/PluginDocsViewer.tsx`）：`{ lessonId, classId, route? }`。
 
@@ -1588,7 +1589,7 @@ manifest 声明式写法同样可用（`contributes` 已收录这两个键）：
 
 为避免破坏既有课堂扩展点，以下 8 个槽位以纯增量方式挂载于互动白板上课页顶部快捷区、右侧监控栏、实时提交/测验榜面板及高级教学弹窗内部，供插件追加紧凑型操作按钮或面板扩展：
 
-- **`classroom.toolbar.quick_action`**：`ClassroomToolbarQuickActions.tsx`（顶部右侧快捷工具图标区）—— `{ lessonId, lang }`，适合追加轻量级快捷弹窗入口图标按钮。
+- **`classroom.toolbar.quick_action`**：`ClassroomToolbarQuickActions.tsx`（课堂工具面板「快捷工具」分组）—— `{ lessonId, lang }`，适合追加轻量级快捷弹窗入口按钮。该槽位默认随分组收在「课堂工具」面板里；教师在「控制 → 插件工具」置顶某条扩展后，该扩展改由顶栏常驻区渲染（`includeExtensionIds` / `excludeExtensionIds` 成对过滤），不会被渲染两遍。
 - **`classroom.monitor.header_action`**：`LiveClassroomView.tsx`（右侧「学生专注力监控」栏标题区）—— `{ lessonId, classId, studentCount, onlineCount, lang }`，适合追加点名、小组监控或专注度统计动作。
 - **`classroom.submissions.toolbar`**：`LiveSubmissionsPanel.tsx`（课中「实时提交数据」工具栏）—— `{ lessonId, classId, count, lang }`，适合追加作答导出、筛选或批量点评按钮。
 - **`classroom.top_performers.action`**：`TopPerformersWidget.tsx`（随堂测验榜顶部动作区）—— `{ lessonId, classId, performersCount, lang }`，适合追加榜首激励或数据广播动作。
