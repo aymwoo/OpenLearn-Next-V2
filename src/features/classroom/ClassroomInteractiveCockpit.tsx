@@ -36,6 +36,7 @@ import { ClassroomLeaderboardModal } from './ClassroomLeaderboardModal';
 import { getOptionalSocket } from '../../services/socket-service';
 import { useClassroomSessionSnapshot, type ClassroomSessionSnapshot } from '../../hooks/useClassroomSessionSnapshot';
 import { useClassroomToolbarVisibility } from './classroomToolbarVisibility';
+import { ClassroomToolbarQuickActions, type ClassroomQuickActionHandlers } from './ClassroomToolbarQuickActions';
 
 /** 课堂活动运行实例在 Cockpit 的精简视图（Issue IL1C2T）。 */
 interface ActiveActivityRunSummary {
@@ -87,9 +88,23 @@ export interface ClassroomInteractiveCockpitProps {
   students?: any[];
   /** 白板课：阶段和互动按钮收进「课堂工具」，默认隐藏整条，由顶栏「课堂工具」按钮控制。 */
   compact?: boolean;
+  /**
+   * 面板是否默认收起（与 `compact` 解耦）。
+   *
+   * 极简/标准档默认收起，专业档在白板课之外展开；不传时沿用 `compact` 的旧语义，
+   * 保证既有调用点与测试行为不变。
+   */
+  panelCollapsed?: boolean;
   /** 受控展开状态（顶栏按钮与面板共享）；不传时组件内部维护。 */
   toolsOpen?: boolean;
   onToolsOpenChange?: (open: boolean) => void;
+  /** 「快捷工具」分组的处理函数（原顶栏平铺图标，Issue IL67I4 收进面板）。 */
+  quickActions?: ClassroomQuickActionHandlers;
+  /** 顶栏常驻入口需要直接唤起投票/抽问弹窗：由本组件把打开函数回填给调用方。 */
+  actionsRef?: React.MutableRefObject<{
+    openQuickPoll: () => void;
+    openRollCall: () => void;
+  } | null>;
 }
 
 /** 课程预设投票题数据结构 */
@@ -168,8 +183,11 @@ export function ClassroomInteractiveCockpit({
   onStageChange,
   students = [],
   compact = false,
+  panelCollapsed,
   toolsOpen: controlledToolsOpen,
   onToolsOpenChange,
+  quickActions,
+  actionsRef,
 }: ClassroomInteractiveCockpitProps) {
   const [internalStage, setInternalStage] = useState<string>('IN_CLASS_TEACHING');
   const currentStage = propStage !== undefined ? propStage : internalStage;
@@ -182,7 +200,14 @@ export function ClassroomInteractiveCockpit({
   const [isStageModalOpen, setIsStageModalOpen] = useState(false);
   const [internalToolsOpen, setInternalToolsOpen] = useState(false);
   const toolsOpen = controlledToolsOpen !== undefined ? controlledToolsOpen : internalToolsOpen;
-  const { isEnabled } = useClassroomToolbarVisibility();
+  const { isEnabled, isPrimary } = useClassroomToolbarVisibility();
+  /** 面板默认是否收起：显式 `panelCollapsed` 优先，否则沿用白板课的 `compact` 语义。 */
+  const panelHidden = (panelCollapsed ?? compact) && !toolsOpen;
+  /**
+   * 常驻顶栏的入口不在面板里重复出现（同一功能只保留一个主入口）；
+   * 投票/抢答等的「进行中」状态控件仍留在面板，避免收掉之后无法结束。
+   */
+  const showInPanel = (id: string) => isEnabled(id) && !isPrimary(id);
   // 大屏展台走独立窗口；fallbackOpen 仅在浏览器拦截 window.open 时启用
   const {
     fallbackOpen: stageFallbackOpen,
@@ -231,6 +256,18 @@ export function ClassroomInteractiveCockpit({
   // v0.6.1 审计 N-8：在线人数来自 stage/data 的 attendance.online（presence
   // 真实在线集合）—— 此前读 students[].online（字段不存在）恒为 0。
   const [onlineCount, setOnlineCount] = useState(0);
+
+  // 顶栏极简常驻的「抽问 / 投票」按钮直接唤起本组件持有的弹窗（Issue IL67I4）。
+  useEffect(() => {
+    if (!actionsRef) return;
+    actionsRef.current = {
+      openQuickPoll: () => setIsPollDialogOpen(true),
+      openRollCall: () => setIsAttributionModalOpen(true),
+    };
+    return () => {
+      actionsRef.current = null;
+    };
+  }, [actionsRef]);
 
   // 轮询课堂阶段与实时数据
   // P3-3：默认改用事件驱动快照；`?classroomPolling=legacy` 保留旧 3 秒轮询。
@@ -745,16 +782,16 @@ export function ClassroomInteractiveCockpit({
   return (
     <>
       <ExtensionPointRenderer slot="classroom.alert.banner" slotProps={{ classId, lessonId, currentStage }} />
-      {/* 白板课不再单独占一行：整条面板由顶栏「课堂工具」按钮控制，收起时完全隐藏。 */}
+      {/* 面板由顶栏「课堂工具」按钮控制；收起时完全隐藏，不占首屏按钮预算（Issue IL67I4）。 */}
       <div
         id="classroom-interactive-cockpit"
-        className={compact && !toolsOpen ? 'hidden' : 'bg-surface border-b border-border/80'}
+        className={panelHidden ? 'hidden' : 'bg-surface border-b border-border/80'}
       >
         <div
           id="teacher-whiteboard-tools-panel"
           data-testid="teacher-whiteboard-tools-panel"
-          data-open={!compact || toolsOpen ? 'true' : 'false'}
-          hidden={compact && !toolsOpen}
+          data-open={panelHidden ? 'false' : 'true'}
+          hidden={panelHidden}
           className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 select-none text-xs transition-colors"
         >
           {/* 阶段控制导航 (Stepper) */}
@@ -824,7 +861,7 @@ export function ClassroomInteractiveCockpit({
                     </span>
                   </button>
                 )
-              ) : (
+              ) : showInPanel('quick_poll') ? (
                 <button
                   onClick={() => setIsPollDialogOpen(true)}
                   className="px-3 py-1.5 bg-surface-secondary hover:bg-surface border border-border/80 text-foreground font-semibold rounded-lg transition-colors flex items-center gap-1.5 shadow-3xs cursor-pointer"
@@ -832,7 +869,7 @@ export function ClassroomInteractiveCockpit({
                   <Sparkles size={13} className="text-amber-700 dark:text-amber-400" />
                   <span>{lang === 'zh' ? '极速投票' : 'Quick Poll'}</span>
                 </button>
-              ))}
+              ) : null)}
 
             {/* 课堂活动运行：把学案问卷/活动一键搬上讲台大屏（Issue IL1C2T） */}
             {isEnabled('activity_run') &&
@@ -864,7 +901,7 @@ export function ClassroomInteractiveCockpit({
                     </button>
                   </>
                 )
-              ) : (
+              ) : showInPanel('activity_run') ? (
                 <button
                   onClick={() => setIsActivityDialogOpen(true)}
                   className="px-3 py-1.5 bg-surface-secondary hover:bg-surface border border-border/80 text-foreground font-semibold rounded-lg transition-colors flex items-center gap-1.5 shadow-3xs cursor-pointer"
@@ -875,7 +912,7 @@ export function ClassroomInteractiveCockpit({
                   <ClipboardList size={13} className="text-indigo-600 dark:text-indigo-400" />
                   <span>{lang === 'zh' ? '发起活动' : 'Lesson Activity'}</span>
                 </button>
-              ))}
+              ) : null)}
 
             {/* 毫秒抢答器 */}
             {isEnabled('buzzer') &&
@@ -889,7 +926,7 @@ export function ClassroomInteractiveCockpit({
                     <span>{lang === 'zh' ? '重置抢答' : 'Reset Buzzer'}</span>
                   </button>
                 )
-              ) : (
+              ) : showInPanel('buzzer') ? (
                 <button
                   onClick={handleStartBuzzer}
                   className="px-3 py-1.5 bg-surface-secondary hover:bg-surface border border-border/80 text-foreground font-semibold rounded-lg transition-colors flex items-center gap-1.5 shadow-3xs cursor-pointer"
@@ -897,10 +934,10 @@ export function ClassroomInteractiveCockpit({
                   <Bell size={13} className="text-rose-700 dark:text-rose-400" />
                   <span>{lang === 'zh' ? '发起抢答' : 'Start Buzzer'}</span>
                 </button>
-              ))}
+              ) : null)}
 
             {/* 结课通票快捷按钮 */}
-            {isEnabled('exit_ticket') && (
+            {showInPanel('exit_ticket') && (
               <button
                 onClick={() => handleStageTransition('WRAP_UP_EXIT_TICKET')}
                 className="px-3 py-1.5 bg-surface-secondary hover:bg-surface border border-border/80 text-foreground font-semibold rounded-lg transition-colors flex items-center gap-1.5 shadow-3xs cursor-pointer"
@@ -913,7 +950,7 @@ export function ClassroomInteractiveCockpit({
 
             {/* 大屏展台：主路径是「新开独立窗口」投到副屏/投影，
             弹窗被拦截时降级为同页模态框（见 useStageDisplayWindow） */}
-            {isEnabled('stage_display') && (
+            {showInPanel('stage_display') && (
               <button
                 onClick={handleOpenStageDisplay}
                 className="px-3 py-1.5 bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/40 dark:hover:bg-blue-900/50 border border-blue-200 dark:border-blue-800 text-blue-700 dark:text-blue-300 font-bold rounded-lg transition-colors flex items-center gap-1.5 shadow-3xs cursor-pointer"
@@ -929,7 +966,7 @@ export function ClassroomInteractiveCockpit({
             )}
 
             {/* 随机抽问与归因加分 (Stitch 88b094e6) */}
-            {isEnabled('roll_call') && (
+            {showInPanel('roll_call') && (
               <button
                 onClick={() => setIsAttributionModalOpen(true)}
                 className="px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/40 dark:hover:bg-indigo-900/50 border border-indigo-200 dark:border-indigo-800 text-indigo-700 dark:text-indigo-300 font-bold rounded-lg transition-colors flex items-center gap-1.5 shadow-3xs cursor-pointer"
@@ -941,7 +978,7 @@ export function ClassroomInteractiveCockpit({
             )}
 
             {/* 班级积分榜 (Stitch 00e4f919) */}
-            {isEnabled('leaderboard') && (
+            {showInPanel('leaderboard') && (
               <button
                 onClick={() => setIsLeaderboardModalOpen(true)}
                 className="px-3 py-1.5 bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/40 dark:hover:bg-amber-900/50 border border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300 font-bold rounded-lg transition-colors flex items-center gap-1.5 shadow-3xs cursor-pointer"
@@ -951,6 +988,15 @@ export function ClassroomInteractiveCockpit({
                 <span>{lang === 'zh' ? '积分榜' : 'Leaderboard'}</span>
               </button>
             )}
+
+            {/* 快捷工具分组：原顶栏平铺的图标按钮统一收进面板（Issue IL67I4） */}
+            {quickActions ? (
+              <ClassroomToolbarQuickActions
+                lang={lang === 'zh' ? 'zh' : 'en'}
+                selectedLesson={lessonId}
+                {...quickActions}
+              />
+            ) : null}
 
             {/* 扩展卡槽：第三方插件注册自定义快捷互动 */}
             <ExtensionPointRenderer

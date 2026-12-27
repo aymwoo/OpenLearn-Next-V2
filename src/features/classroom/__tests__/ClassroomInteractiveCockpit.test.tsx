@@ -7,12 +7,15 @@ import {
   getStageTransitionBlockReason,
 } from '../ClassroomInteractiveCockpit';
 import { StageDisplayModal } from '../StageDisplayModal';
+import { resetClassroomToolbarVisibility, setClassroomToolbarPreset } from '../classroomToolbarVisibility';
 
 describe('ClassroomInteractiveCockpit & StageDisplayModal', () => {
   const addToast = vi.fn();
 
   beforeEach(() => {
     vi.clearAllMocks();
+    // 面板内的互动入口属于「非常驻」清单，专业档下与改造前行为一致（抽问/投票留在面板）。
+    setClassroomToolbarPreset('pro');
     global.fetch = vi.fn((url: any) => {
       const urlStr = String(url);
       if (urlStr.includes('/api/classroom/sessions/')) {
@@ -50,6 +53,7 @@ describe('ClassroomInteractiveCockpit & StageDisplayModal', () => {
   afterEach(() => {
     cleanup();
     vi.clearAllMocks();
+    resetClassroomToolbarVisibility();
   });
 
   it('renders all four classroom stage transition buttons', () => {
@@ -104,6 +108,34 @@ describe('ClassroomInteractiveCockpit & StageDisplayModal', () => {
     const toolPanel = screen.getByTestId('teacher-whiteboard-tools-panel');
     expect(toolPanel.hidden).toBe(true);
     expect(toolPanel.getAttribute('data-open')).toBe('false');
+  });
+
+  it('快捷工具分组渲染在「课堂工具」面板内', () => {
+    render(
+      <ClassroomInteractiveCockpit
+        compact
+        toolsOpen
+        lessonId="les_1"
+        lessonTitle="物理课"
+        classId="cls_1"
+        lang="zh"
+        addToast={addToast}
+        currentStage="IN_CLASS_TEACHING"
+        quickActions={{
+          onOpenDiagnosticCenter: vi.fn(),
+          onOpenMasteryPrediction: vi.fn(),
+          onOpenGroupCollab: vi.fn(),
+          onOpenShowcaseDiff: vi.fn(),
+          onOpenParentNotification: vi.fn(),
+          onOpenMacroRunner: vi.fn(),
+          onOpenHardwareSettings: vi.fn(),
+        }}
+      />,
+    );
+
+    expect(screen.getByTestId('classroom-quick-actions')).toBeTruthy();
+    expect(screen.getByRole('button', { name: '课堂异常告警中心' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'AI 实时学情预测' })).toBeTruthy();
   });
 
   it('顶栏把课堂工具切到展开时，互动按钮可见', () => {

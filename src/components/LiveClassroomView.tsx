@@ -30,6 +30,7 @@ import { buildShowcaseDiffCandidateWorks } from '../features/classroom/showcase-
 import { useErrorStore } from '../store/errorStore';
 import { ClassroomInteractiveCockpit } from '../features/classroom/ClassroomInteractiveCockpit';
 import { ClassroomToolbarSetupDialog } from '../features/classroom/ClassroomToolbarSetupDialog';
+import { useClassroomToolbarVisibility } from '../features/classroom/classroomToolbarVisibility';
 import { ClassroomHome } from '../features/classroom/ClassroomHome';
 import { isInProgressClassLocked } from '../features/classroom/class-session-lock';
 import { ClassroomSessionManager, type ClassroomSessionItem } from '../features/classroom/ClassroomSessionManager';
@@ -396,6 +397,11 @@ export function LiveClassroomView({
   }, [lessons, selectedLesson]);
   // 白板课「课堂工具」面板：按钮在顶栏，面板挂在 Cockpit 内，共用这一份展开状态。
   const [classroomToolsOpen, setClassroomToolsOpen] = useState(false);
+  // 界面预设决定顶栏常驻清单与互动面板默认展开状态（Issue IL67I4）。
+  // 必须与其余 hooks 一起声明在早退分支之前，否则门户视图与授课视图之间会出现 hooks 数不一致。
+  const { preset: classroomToolbarPreset } = useClassroomToolbarVisibility();
+  // 顶栏极简常驻的「抽问 / 投票」需要直接唤起 Cockpit 持有的弹窗。
+  const cockpitActionsRef = useRef<{ openQuickPoll: () => void; openRollCall: () => void } | null>(null);
   // 进入白板授课视图时先弹出功能开关设置；同一课节确认一次。
   const [toolbarSetupLessonId, setToolbarSetupLessonId] = useState<string | null>(null);
 
@@ -1399,6 +1405,24 @@ export function LiveClassroomView({
   const isXueanLesson = isXueanLessonForClassroom(currentLesson);
   const showToolbarSetup =
     Boolean(currentLesson) && Boolean(selectedLesson) && !isXueanLesson && toolbarSetupLessonId !== selectedLesson;
+  // 顶栏常驻清单由界面预设决定：极简/标准默认收起互动面板，专业档沿用旧版展开行为。
+  const panelCollapsed = classroomToolbarPreset === 'pro' ? !isXueanLesson : true;
+  const currentStageLabel =
+    classroomStage === 'PRE_CLASS_READY'
+      ? lang === 'zh'
+        ? '课前就绪'
+        : 'Pre-Class'
+      : classroomStage === 'WRAP_UP_EXIT_TICKET'
+        ? lang === 'zh'
+          ? '结课通票'
+          : 'Exit Ticket'
+        : classroomStage === 'ARCHIVED_REPORT'
+          ? lang === 'zh'
+            ? '学情简报'
+            : 'Report'
+          : lang === 'zh'
+            ? '课中授课'
+            : 'Teaching';
 
   const handleLiveTimeRemainingChange = createLiveTimeRemainingHandler({
     lang,
@@ -1448,19 +1472,13 @@ export function LiveClassroomView({
         classLockMode={classLockMode}
         handleToggleClassLock={handleToggleClassLock}
         lockingClass={lockingClass}
-        setIsDiagnosticCenterOpen={setIsDiagnosticCenterOpen}
-        setIsMasteryPredictionOpen={setIsMasteryPredictionOpen}
-        setCollabInitialGalleryMode={setCollabInitialGalleryMode}
-        setIsGroupCollabOpen={setIsGroupCollabOpen}
-        setIsShowcaseDiffOpen={setIsShowcaseDiffOpen}
-        setIsPeerReviewShowcaseOpen={setIsPeerReviewShowcaseOpen}
-        setIsParentNotificationOpen={setIsParentNotificationOpen}
-        setIsMacroRunnerOpen={setIsMacroRunnerOpen}
-        setIsHardwareSettingsOpen={setIsHardwareSettingsOpen}
         syncChannelRef={syncChannelRef}
         onlineStudentIds={onlineStudentIds}
         liveClassAcknowledgedMap={liveClassAcknowledgedMap}
         onTimeRemainingChange={handleLiveTimeRemainingChange}
+        currentStageLabel={currentStageLabel}
+        onOpenQuickPoll={() => cockpitActionsRef.current?.openQuickPoll()}
+        onOpenRollCall={() => cockpitActionsRef.current?.openRollCall()}
         classroomToolsOpen={classroomToolsOpen}
         onToggleClassroomTools={() => setClassroomToolsOpen((v) => !v)}
         panelsMenu={{
@@ -1491,6 +1509,21 @@ export function LiveClassroomView({
         students={classProfiles}
         toolsOpen={classroomToolsOpen}
         onToolsOpenChange={setClassroomToolsOpen}
+        panelCollapsed={panelCollapsed}
+        actionsRef={cockpitActionsRef}
+        quickActions={{
+          onOpenDiagnosticCenter: () => setIsDiagnosticCenterOpen(true),
+          onOpenMasteryPrediction: () => setIsMasteryPredictionOpen(true),
+          onOpenGroupCollab: () => {
+            setCollabInitialGalleryMode(false);
+            setIsGroupCollabOpen(true);
+          },
+          onOpenShowcaseDiff: () => setIsShowcaseDiffOpen(true),
+          onOpenPeerReviewShowcase: () => setIsPeerReviewShowcaseOpen(true),
+          onOpenParentNotification: () => setIsParentNotificationOpen(true),
+          onOpenMacroRunner: () => setIsMacroRunnerOpen(true),
+          onOpenHardwareSettings: () => setIsHardwareSettingsOpen(true),
+        }}
       />
 
       <LiveClassroomStageRouter

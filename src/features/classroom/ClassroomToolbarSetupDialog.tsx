@@ -48,8 +48,8 @@ export function ClassroomToolbarSetupDialog({
             id={titleId}
             description={
               zh
-                ? '默认沿用上一节课的选择。关闭的按钮不会出现在本课的课堂工具与课堂面板中，可随时在「课堂面板 → 控制」里调整。'
-                : 'Defaults to the previous lesson’s choices. Disabled buttons stay hidden in this lesson and can be changed later under Class panels → Control.'
+                ? '默认沿用上一次的选择；首次使用为「极简」档。关闭的按钮不会出现在本课的课堂工具与课堂面板中，可随时在「课堂面板 → 控制」里调整。'
+                : 'Defaults to your previous choice (Minimal on first use). Disabled buttons stay hidden in this lesson and can be changed later under Class panels → Control.'
             }
           >
             {zh ? '开课前功能设置' : 'Classroom Tools Setup'}
