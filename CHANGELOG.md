@@ -54,6 +54,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Fixes
 
+- **白板工具栏二级分组浮层收起时仍悬空并拦截点击（Issue IL67I4）**：`WhiteboardToolbar` 的「插入」「互动工具」「画布」三个 `popover="auto"` 浮层本体带了 Tailwind 的 `flex` 工具类，作者级 `display:flex` 盖掉了浏览器对 `[popover]:not(:popover-open){display:none}` 的隐藏规则 —— 收起状态下浮层仍以 `fixed` 定位悬在工具栏上方（菜单文字可见），并吃掉真实点击（表现为「点插入没反应」）。
+  - 修复：浮层本体的 display 工具类全部移除，布局移入内层容器；`src/index.css` 补一条特异性更高的 `.wb-anchored-popover[popover]:not(:popover-open){display:none}` 兜底，避免同类写法复发。
+  - 回归用 `e2e/classroom-toolbar-groups.spec.ts`：断言收起状态的两个分组条目 `toBeHidden()`、展开后可见、Escape 后再次隐藏（jsdom 不复现 UA 的 popover 隐藏规则，只能由真实浏览器守住）。
+  - 同批次补上 PR 证据截图：`.gitee/pr-assets/il67i4-0*.png`（极简档顶栏、更多菜单、三档预设控制页、专业档对照、白板「插入」「画布」分组）。
+
 - **默认字号基准上调至 110%，改善中文在出厂设置下的可读性（Issue IL52NR）**：缩放档位停在默认 100% 时，中文正文与 UI 仍偏小，用户必须手动调大才舒适；而「默认档位偏小」不该靠用户自己发现。
   - `src/store/fontSizeStore.ts` 的 `FONT_SCALE_DEFAULT` 由 100 改为 110：仅影响从未调整过字号的用户，`localStorage` 里已保存偏好的用户保持原档位；缩放范围（85%–140%）、步进（5%）与 `src/index.css` 的 13px 微型字号下限均不变，回退只需把常量改回 100。
   - `FONT_SCALE_PRESETS` 的标签随之上移（90 更紧凑 / 100 紧凑 / 110 标准（默认）/ 120 大号 / 130 特大）；`FontSizeSelector` 的「重置」提示改为按 `FONT_SCALE_DEFAULT` 动态生成，不再写死 100%。

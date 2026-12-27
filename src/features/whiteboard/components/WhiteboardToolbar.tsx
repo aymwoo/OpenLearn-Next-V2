@@ -157,7 +157,12 @@ function ToolbarMenu({
     };
   }, [open, native]);
 
-  const panelClass = `${width} max-h-[70vh] overflow-y-auto bg-surface border border-theme rounded-xl shadow-xl p-2 font-sans text-main flex flex-col gap-0.5`;
+  // 注意：浮层本体**不能**带 Tailwind 的 `flex` / `block` / `grid` 等 display 工具类。
+  // 作者级 `display:flex` 会盖掉浏览器对 `[popover]:not(:popover-open)` 的 `display:none`，
+  // 收起状态下浮层仍以 fixed 定位占位并拦截点击（症状：菜单内容隐形地悬在工具栏上）。
+  // 布局一律放在内层容器里。
+  const panelShellClass = `${width} max-h-[70vh] overflow-y-auto bg-surface border border-theme rounded-xl shadow-xl p-2 font-sans text-main`;
+  const panelInnerClass = 'flex flex-col gap-0.5';
 
   return (
     <>
@@ -189,17 +194,17 @@ function ToolbarMenu({
           id={popoverId}
           ref={popoverRef}
           popover="auto"
-          className={`wb-anchored-popover ${panelClass}`}
+          className={`wb-anchored-popover ${panelShellClass}`}
           style={{ positionAnchor: anchorName } as AnchorStyle}
         >
-          {children}
+          <div className={panelInnerClass}>{children}</div>
         </div>
       ) : open && pos ? (
         createPortal(
           <>
             <div className="fixed inset-0 z-[9998]" onPointerDown={() => setOpen(false)} />
-            <div className={`fixed z-[9999] ${panelClass}`} style={{ top: pos.top, left: pos.left }}>
-              {children}
+            <div className={`fixed z-[9999] ${panelShellClass}`} style={{ top: pos.top, left: pos.left }}>
+              <div className={panelInnerClass}>{children}</div>
             </div>
           </>,
           document.body,
@@ -666,6 +671,25 @@ export const WhiteboardToolbar: React.FC<WhiteboardToolbarProps> = ({
 
             {/* 课堂插件槽位（平铺） */}
             <ExtensionPointRenderer slot="classroom.tool" />
+
+            {/* 清单声明的课堂插件工具：平铺布局同样保留下拉入口，避免专业档丢失插件工具 */}
+            {classroomTools.length > 0 ? (
+              <div className={capsuleClass}>
+                <ToolbarMenu
+                  title="互动工具 (插件扩展)"
+                  icon={<Puzzle size={14} />}
+                  badge={classroomTools.length}
+                  width="w-80"
+                  active
+                >
+                  <div className="px-2 py-1.5 text-2xs font-black uppercase tracking-wider text-muted flex items-center gap-1.5">
+                    <Puzzle size={11} className="text-primary-theme" />
+                    {`互动工具 · ${classroomTools.length} 个插件`}
+                  </div>
+                  {pluginToolsNode}
+                </ToolbarMenu>
+              </div>
+            ) : null}
           </>
         ) : (
           <>

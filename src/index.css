@@ -1017,6 +1017,19 @@ html[data-theme] {
   }
 }
 
+/*
+ * 浮层收起时强制不可见。
+ *
+ * UA 的 `[popover]:not(:popover-open) { display: none }` 特异性很低，作者级的
+ * `display` 工具类（`flex` / `block` / `grid` …）一旦落在浮层本体上就会把它盖掉，
+ * 表现为「收起状态下浮层仍以 fixed 定位占位并拦截点击」（Issue IL67I4 实测：
+ * 白板工具栏二级分组的菜单内容悬在工具栏上方，且真实点击被它吃掉）。
+ * 这条规则特异性高于单个工具类，能兜住同类写法；布局请放在浮层内层容器里。
+ */
+.wb-anchored-popover[popover]:not(:popover-open) {
+  display: none;
+}
+
 .wb-anchored-popover[popover]:is(:popover-open, .\:popover-open) {
   display: block;
 }
