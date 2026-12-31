@@ -892,6 +892,9 @@ const frontendSlotsShape = {
   'classroom.alert.banner': z.array(frontendSlotEntrySchema).optional(),
   'classroom.stage.display.ticker': z.array(frontendSlotEntrySchema).optional(),
   'classroom.post_class.exporter': z.array(frontendSlotEntrySchema).optional(),
+  // Issue IL7FHS：课后报告「课堂专注度（离开浏览器）」扩展区。宿主把聚合快照
+  // 通过 slotProps.summary 直接交给插件，插件无需再回拉接口。
+  'classroom.focus.report': z.array(frontendSlotEntrySchema).optional(),
   'timetable.toolbar.action': z.array(frontendSlotEntrySchema).optional(),
   'timetable.card.badge': z.array(frontendSlotEntrySchema).optional(),
   'computer_lab.toolbar.action': z.array(frontendSlotEntrySchema).optional(),

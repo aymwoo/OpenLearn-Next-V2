@@ -9,14 +9,14 @@
 
 | 来源                 |  注册点 |
 | -------------------- | ------: |
-| `server/routes/*.ts` |     521 |
+| `server/routes/*.ts` |     525 |
 | `server.ts`（内联）  |       4 |
-| **合计**             | **525** |
+| **合计**             | **529** |
 
 | 方法   | 数量 |
 | ------ | ---: |
-| GET    |  222 |
-| POST   |  220 |
+| GET    |  225 |
+| POST   |  221 |
 | PUT    |   35 |
 | PATCH  |    6 |
 | DELETE |   39 |
@@ -25,7 +25,7 @@
 | 鉴权口径       | 数量 | 说明                                               |
 | -------------- | ---: | -------------------------------------------------- |
 | 已声明数据范围 |  241 | `requireScopedAuth(...)` / `declareDataScope(...)` |
-| 仅角色认证     |  241 | `requireAuth(...)`，未声明数据范围                 |
+| 仅角色认证     |  245 | `requireAuth(...)`，未声明数据范围                 |
 | 自定义守卫     |   10 | 业务中间件（如白板写权限），需人工评估数据范围     |
 | 匿名           |   33 | 未挂认证中间件                                     |
 
@@ -52,20 +52,20 @@
 
 | 方法 | 路径                                                     | 鉴权中间件                           | 数据范围        |  行 |
 | ---- | -------------------------------------------------------- | ------------------------------------ | --------------- | --: |
-| GET  | `/api/answer-renderers`                                  | `requireScopedAuth('authenticated')` | `authenticated` | 100 |
-| POST | `/api/answer-activities/plugin`                          | `requireScopedAuth('authenticated')` | `authenticated` | 125 |
-| POST | `/api/answer-activities/:activityId/sessions`            | `requireScopedAuth('authenticated')` | `authenticated` | 155 |
-| POST | `/api/answer-sessions/:sessionId/submit`                 | `requireScopedAuth('authenticated')` | `authenticated` | 179 |
-| GET  | `/api/answer-activities/by-source/:sourceType/:sourceId` | `requireScopedAuth('authenticated')` | `authenticated` | 214 |
-| GET  | `/api/answer-activities/:activityId`                     | `requireScopedAuth('authenticated')` | `authenticated` | 246 |
-| GET  | `/api/answer-activities/:activityId/summary`             | `requireScopedAuth('class-staff')`   | `class-staff`   | 268 |
-| GET  | `/api/answer-activities/:activityId/submissions`         | `requireScopedAuth('class-staff')`   | `class-staff`   | 287 |
-| GET  | `/api/answer-activities/:activityId/export`              | `requireScopedAuth('class-staff')`   | `class-staff`   | 310 |
-| GET  | `/api/answer-sessions/:sessionId`                        | `requireScopedAuth('self')`          | `self`          | 337 |
-| GET  | `/api/answer-sessions/:sessionId/events`                 | `requireScopedAuth('self')`          | `self`          | 392 |
-| GET  | `/api/admin/answer-channel/reconcile`                    | `requireAuth('administrator')`       | —               | 430 |
-| POST | `/api/admin/answer-channel/reconcile`                    | `requireAuth('administrator')`       | —               | 464 |
-| GET  | `/api/admin/answer-channel/health`                       | `requireAuth('administrator')`       | —               | 497 |
+| GET  | `/api/answer-renderers`                                  | `requireScopedAuth('authenticated')` | `authenticated` | 101 |
+| POST | `/api/answer-activities/plugin`                          | `requireScopedAuth('authenticated')` | `authenticated` | 126 |
+| POST | `/api/answer-activities/:activityId/sessions`            | `requireScopedAuth('authenticated')` | `authenticated` | 156 |
+| POST | `/api/answer-sessions/:sessionId/submit`                 | `requireScopedAuth('authenticated')` | `authenticated` | 180 |
+| GET  | `/api/answer-activities/by-source/:sourceType/:sourceId` | `requireScopedAuth('authenticated')` | `authenticated` | 215 |
+| GET  | `/api/answer-activities/:activityId`                     | `requireScopedAuth('authenticated')` | `authenticated` | 247 |
+| GET  | `/api/answer-activities/:activityId/summary`             | `requireScopedAuth('class-staff')`   | `class-staff`   | 269 |
+| GET  | `/api/answer-activities/:activityId/submissions`         | `requireScopedAuth('class-staff')`   | `class-staff`   | 288 |
+| GET  | `/api/answer-activities/:activityId/export`              | `requireScopedAuth('class-staff')`   | `class-staff`   | 311 |
+| GET  | `/api/answer-sessions/:sessionId`                        | `requireScopedAuth('self')`          | `self`          | 338 |
+| GET  | `/api/answer-sessions/:sessionId/events`                 | `requireScopedAuth('self')`          | `self`          | 393 |
+| GET  | `/api/admin/answer-channel/reconcile`                    | `requireAuth('administrator')`       | —               | 431 |
+| POST | `/api/admin/answer-channel/reconcile`                    | `requireAuth('administrator')`       | —               | 465 |
+| GET  | `/api/admin/answer-channel/health`                       | `requireAuth('administrator')`       | —               | 498 |
 
 ## server/routes/assessments.ts（38 个）
 
@@ -174,6 +174,15 @@
 | GET  | `/api/classroom/sessions/:lessonId/collab-whiteboard` | `requireAuth('teacher', 'administrator')` | —        | 242 |
 | PUT  | `/api/classroom/sessions/:lessonId/collab-whiteboard` | `requireAuth('teacher', 'administrator')` | —        | 309 |
 
+## server/routes/classroom-focus.ts（4 个）
+
+| 方法 | 路径                                               | 鉴权中间件                                           | 数据范围 |  行 |
+| ---- | -------------------------------------------------- | ---------------------------------------------------- | -------- | --: |
+| GET  | `/api/classroom/sessions/:lessonId/focus-tracking` | `requireAuth('student', 'teacher', 'administrator')` | —        |  86 |
+| POST | `/api/classroom/sessions/:lessonId/focus-events`   | `requireAuth('student')`                             | —        | 119 |
+| GET  | `/api/classroom/sessions/:lessonId/focus-summary`  | `requireAuth('teacher', 'administrator')`            | —        | 196 |
+| GET  | `/api/classroom/focus-events/semester`             | `requireAuth('teacher', 'administrator')`            | —        | 221 |
+
 ## server/routes/classroom-peer-review.ts（7 个）
 
 | 方法 | 路径                                                                 | 鉴权中间件                                           | 数据范围 |  行 |
@@ -208,48 +217,48 @@
 
 | 方法   | 路径                                                         | 鉴权中间件                                           | 数据范围      |   行 |
 | ------ | ------------------------------------------------------------ | ---------------------------------------------------- | ------------- | ---: |
-| GET    | `/api/classroom/sessions`                                    | `requireAuth('teacher', 'administrator')`            | —             |  490 |
-| POST   | `/api/classroom/sessions/:sessionId/archive`                 | `requireAuth('teacher', 'administrator')`            | —             |  513 |
-| DELETE | `/api/classroom/sessions/:sessionId`                         | `requireAuth('teacher', 'administrator')`            | —             |  530 |
-| GET    | `/api/classroom/sessions/:lessonId`                          | `requireAuth('student', 'teacher', 'administrator')` | —             |  547 |
-| GET    | `/api/classroom/sessions/:lessonId/countdown`                | `requireAuth('student', 'teacher', 'administrator')` | —             |  637 |
-| POST   | `/api/classroom/sessions/:lessonId/countdown`                | `requireAuth('teacher', 'administrator')`            | —             |  654 |
-| POST   | `/api/classroom/sessions/:lessonId/init`                     | `requireAuth('teacher', 'administrator')`            | —             |  672 |
-| POST   | `/api/classroom/sessions/:lessonId/view-state`               | `requireAuth('teacher', 'administrator')`            | —             |  745 |
-| POST   | `/api/classroom/sessions/:lessonId/stage`                    | `requireAuth('teacher', 'administrator')`            | —             |  795 |
-| POST   | `/api/classroom/sessions/:lessonId/segment`                  | `requireAuth('teacher', 'administrator')`            | —             |  860 |
-| GET    | `/api/classroom/sessions/:lessonId/open-state`               | `requireAuth('teacher', 'administrator')`            | —             |  951 |
-| POST   | `/api/classroom/sessions/:lessonId/open-state`               | `requireAuth('teacher', 'administrator')`            | —             |  962 |
-| POST   | `/api/classroom/sessions/:lessonId/open-state/bulk`          | `requireAuth('teacher', 'administrator')`            | —             |  979 |
-| POST   | `/api/classroom/sessions/:lessonId/open-state/reset`         | `requireAuth('teacher', 'administrator')`            | —             | 1003 |
-| POST   | `/api/classroom/sessions/:lessonId/segment-overrides`        | `requireAuth('teacher', 'administrator')`            | —             | 1019 |
-| DELETE | `/api/classroom/sessions/:lessonId/segment-overrides`        | `requireAuth('teacher', 'administrator')`            | —             | 1042 |
-| POST   | `/api/classroom/sessions/:lessonId/checkin`                  | `requireAuth('student', 'teacher', 'administrator')` | —             | 1067 |
-| POST   | `/api/classroom/sessions/:lessonId/quick-poll`               | `requireAuth('teacher', 'administrator')`            | —             | 1150 |
-| POST   | `/api/classroom/sessions/:lessonId/quick-poll/:pollId/vote`  | `requireAuth('student', 'teacher', 'administrator')` | —             | 1225 |
-| POST   | `/api/classroom/sessions/:lessonId/quick-poll/:pollId/close` | `requireAuth('teacher', 'administrator')`            | —             | 1339 |
-| POST   | `/api/classroom/sessions/:lessonId/assessment`               | `requireAuth('teacher', 'administrator')`            | —             | 1419 |
-| GET    | `/api/classroom/sessions/:lessonId/assessment-progress`      | `requireAuth('teacher', 'administrator')`            | —             | 1527 |
-| POST   | `/api/classroom/sessions/:lessonId/buzzer`                   | `requireAuth('teacher', 'administrator')`            | —             | 1563 |
-| POST   | `/api/classroom/sessions/:lessonId/buzzer/:buzzerId/buzz`    | `requireAuth('student', 'teacher', 'administrator')` | —             | 1609 |
-| POST   | `/api/classroom/sessions/:lessonId/buzzer/:buzzerId/reset`   | `requireAuth('teacher', 'administrator')`            | —             | 1703 |
-| POST   | `/api/classroom/sessions/:lessonId/pacing`                   | `requireAuth('student', 'teacher', 'administrator')` | —             | 1754 |
-| GET    | `/api/classroom/sessions/:lessonId/pacing-summary`           | `requireAuth('student', 'teacher', 'administrator')` | —             | 1843 |
-| POST   | `/api/classroom/sessions/:lessonId/exit-ticket`              | `requireAuth('student', 'teacher', 'administrator')` | —             | 1913 |
-| POST   | `/api/classroom/sessions/:lessonId/exit-ticket/complete`     | `requireAuth('student')`                             | —             | 2103 |
-| GET    | `/api/classroom/sessions/:lessonId/exit-ticket-summary`      | `requireAuth('teacher', 'administrator')`            | —             | 2156 |
-| GET    | `/api/classroom/stage/:lessonId/data`                        | `requireScopedAuth('class-staff')`                   | `class-staff` | 2245 |
-| GET    | `/api/classroom/sessions/:lessonId/panoramic-report`         | `requireAuth('teacher', 'administrator')`            | —             | 2551 |
-| GET    | `/api/student/active-session`                                | `requireAuth('student', 'teacher', 'administrator')` | —             | 2815 |
-| GET    | `/api/classroom/active-sessions`                             | `requireAuth('teacher', 'administrator')`            | —             | 2846 |
-| GET    | `/api/lessons/:lessonId/rollcall-counts`                     | `requireAuth('teacher', 'administrator')`            | —             | 2858 |
-| PUT    | `/api/classroom/sessions/:lessonId/teaching-mode`            | `requireAuth('teacher', 'administrator')`            | —             | 2889 |
-| GET    | `/api/classroom/sessions/:lessonId/mood-tracker`             | `requireAuth('teacher', 'administrator')`            | —             | 2926 |
-| POST   | `/api/classroom/sessions/:lessonId/pulse-check`              | `requireAuth('teacher', 'administrator')`            | —             | 3101 |
-| GET    | `/api/classroom/sessions/:lessonId/top-performers`           | `requireAuth('teacher', 'administrator')`            | —             | 3142 |
-| GET    | `/api/classroom/top-performers`                              | `requireAuth('teacher', 'administrator')`            | —             | 3166 |
-| POST   | `/api/classroom/sessions/:lessonId/simulate-quiz-responses`  | `requireAuth('teacher', 'administrator')`            | —             | 3195 |
-| GET    | `/api/presence`                                              | `requireAuth('teacher', 'administrator')`            | —             | 3218 |
+| GET    | `/api/classroom/sessions`                                    | `requireAuth('teacher', 'administrator')`            | —             |  493 |
+| POST   | `/api/classroom/sessions/:sessionId/archive`                 | `requireAuth('teacher', 'administrator')`            | —             |  516 |
+| DELETE | `/api/classroom/sessions/:sessionId`                         | `requireAuth('teacher', 'administrator')`            | —             |  533 |
+| GET    | `/api/classroom/sessions/:lessonId`                          | `requireAuth('student', 'teacher', 'administrator')` | —             |  550 |
+| GET    | `/api/classroom/sessions/:lessonId/countdown`                | `requireAuth('student', 'teacher', 'administrator')` | —             |  640 |
+| POST   | `/api/classroom/sessions/:lessonId/countdown`                | `requireAuth('teacher', 'administrator')`            | —             |  657 |
+| POST   | `/api/classroom/sessions/:lessonId/init`                     | `requireAuth('teacher', 'administrator')`            | —             |  675 |
+| POST   | `/api/classroom/sessions/:lessonId/view-state`               | `requireAuth('teacher', 'administrator')`            | —             |  748 |
+| POST   | `/api/classroom/sessions/:lessonId/stage`                    | `requireAuth('teacher', 'administrator')`            | —             |  798 |
+| POST   | `/api/classroom/sessions/:lessonId/segment`                  | `requireAuth('teacher', 'administrator')`            | —             |  863 |
+| GET    | `/api/classroom/sessions/:lessonId/open-state`               | `requireAuth('teacher', 'administrator')`            | —             |  954 |
+| POST   | `/api/classroom/sessions/:lessonId/open-state`               | `requireAuth('teacher', 'administrator')`            | —             |  965 |
+| POST   | `/api/classroom/sessions/:lessonId/open-state/bulk`          | `requireAuth('teacher', 'administrator')`            | —             |  982 |
+| POST   | `/api/classroom/sessions/:lessonId/open-state/reset`         | `requireAuth('teacher', 'administrator')`            | —             | 1006 |
+| POST   | `/api/classroom/sessions/:lessonId/segment-overrides`        | `requireAuth('teacher', 'administrator')`            | —             | 1022 |
+| DELETE | `/api/classroom/sessions/:lessonId/segment-overrides`        | `requireAuth('teacher', 'administrator')`            | —             | 1045 |
+| POST   | `/api/classroom/sessions/:lessonId/checkin`                  | `requireAuth('student', 'teacher', 'administrator')` | —             | 1070 |
+| POST   | `/api/classroom/sessions/:lessonId/quick-poll`               | `requireAuth('teacher', 'administrator')`            | —             | 1153 |
+| POST   | `/api/classroom/sessions/:lessonId/quick-poll/:pollId/vote`  | `requireAuth('student', 'teacher', 'administrator')` | —             | 1228 |
+| POST   | `/api/classroom/sessions/:lessonId/quick-poll/:pollId/close` | `requireAuth('teacher', 'administrator')`            | —             | 1342 |
+| POST   | `/api/classroom/sessions/:lessonId/assessment`               | `requireAuth('teacher', 'administrator')`            | —             | 1422 |
+| GET    | `/api/classroom/sessions/:lessonId/assessment-progress`      | `requireAuth('teacher', 'administrator')`            | —             | 1530 |
+| POST   | `/api/classroom/sessions/:lessonId/buzzer`                   | `requireAuth('teacher', 'administrator')`            | —             | 1566 |
+| POST   | `/api/classroom/sessions/:lessonId/buzzer/:buzzerId/buzz`    | `requireAuth('student', 'teacher', 'administrator')` | —             | 1612 |
+| POST   | `/api/classroom/sessions/:lessonId/buzzer/:buzzerId/reset`   | `requireAuth('teacher', 'administrator')`            | —             | 1706 |
+| POST   | `/api/classroom/sessions/:lessonId/pacing`                   | `requireAuth('student', 'teacher', 'administrator')` | —             | 1757 |
+| GET    | `/api/classroom/sessions/:lessonId/pacing-summary`           | `requireAuth('student', 'teacher', 'administrator')` | —             | 1846 |
+| POST   | `/api/classroom/sessions/:lessonId/exit-ticket`              | `requireAuth('student', 'teacher', 'administrator')` | —             | 1916 |
+| POST   | `/api/classroom/sessions/:lessonId/exit-ticket/complete`     | `requireAuth('student')`                             | —             | 2106 |
+| GET    | `/api/classroom/sessions/:lessonId/exit-ticket-summary`      | `requireAuth('teacher', 'administrator')`            | —             | 2159 |
+| GET    | `/api/classroom/stage/:lessonId/data`                        | `requireScopedAuth('class-staff')`                   | `class-staff` | 2248 |
+| GET    | `/api/classroom/sessions/:lessonId/panoramic-report`         | `requireAuth('teacher', 'administrator')`            | —             | 2554 |
+| GET    | `/api/student/active-session`                                | `requireAuth('student', 'teacher', 'administrator')` | —             | 2818 |
+| GET    | `/api/classroom/active-sessions`                             | `requireAuth('teacher', 'administrator')`            | —             | 2849 |
+| GET    | `/api/lessons/:lessonId/rollcall-counts`                     | `requireAuth('teacher', 'administrator')`            | —             | 2861 |
+| PUT    | `/api/classroom/sessions/:lessonId/teaching-mode`            | `requireAuth('teacher', 'administrator')`            | —             | 2892 |
+| GET    | `/api/classroom/sessions/:lessonId/mood-tracker`             | `requireAuth('teacher', 'administrator')`            | —             | 2929 |
+| POST   | `/api/classroom/sessions/:lessonId/pulse-check`              | `requireAuth('teacher', 'administrator')`            | —             | 3104 |
+| GET    | `/api/classroom/sessions/:lessonId/top-performers`           | `requireAuth('teacher', 'administrator')`            | —             | 3145 |
+| GET    | `/api/classroom/top-performers`                              | `requireAuth('teacher', 'administrator')`            | —             | 3169 |
+| POST   | `/api/classroom/sessions/:lessonId/simulate-quiz-responses`  | `requireAuth('teacher', 'administrator')`            | —             | 3198 |
+| GET    | `/api/presence`                                              | `requireAuth('teacher', 'administrator')`            | —             | 3221 |
 
 ## server/routes/classroomflowserver.ts（15 个）
 

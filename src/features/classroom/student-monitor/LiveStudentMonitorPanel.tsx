@@ -20,6 +20,7 @@ import {
   UserRound,
 } from 'lucide-react';
 import { ExtensionPointRenderer } from '../../../plugin-host/extension-point-renderer';
+import { FocusAwayPanel } from './FocusAwayPanel';
 import { errorStore } from '../../../store/errorStore';
 import type { StudentType, StudentProgressType, LockMode } from '../../../types/app';
 import type { ComponentProps } from 'react';
@@ -265,6 +266,9 @@ export function LiveStudentMonitorPanel(props: LiveStudentMonitorPanelProps) {
             </button>
           </div>
         </div>
+
+        {/* Issue IL7FHS：本课「离开浏览器」聚合提示（只展示快照，不逐条刷屏） */}
+        <FocusAwayPanel lessonId={selectedLesson} lang={lang === 'zh' ? 'zh' : 'en'} />
 
         {liveClassSelectedClassId ? (
           <div

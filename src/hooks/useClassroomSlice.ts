@@ -6,6 +6,7 @@ import { useStudentNotifications } from './useStudentNotifications';
 import { useAgentChat } from './useAgentChat';
 import { useAppPolling } from './useAppPolling';
 import { useClassroomSocket } from './useClassroomSocket';
+import { useLessonFocusTracking } from './useLessonFocusTracking';
 import { useLessonProgressReconciliation } from './useLessonProgressReconciliation';
 import { broadcastCoursewareContextToIframes, useLmsBridge } from '../services/lms-bridge';
 import { ClassroomSyncChannel } from '../services/classroom-sync-channel';
@@ -497,6 +498,17 @@ export function useClassroomSlice(params: ClassroomSliceParams) {
         };
       });
     },
+  });
+
+  // Issue IL7FHS：学生端课堂专注度采集（仅在授课中的课节视图内挂监听）。
+  useLessonFocusTracking({
+    socketRef,
+    activeRole,
+    activeStudentId,
+    selectedLesson,
+    studentViewStatus,
+    lang,
+    addToast,
   });
 
   return {
