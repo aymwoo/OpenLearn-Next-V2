@@ -62,6 +62,7 @@ import { registerClassroomTeachingModeRoutes } from './classroom-teaching-modes.
 import { registerClassroomPresetPollRoutes } from './classroom-preset-polls.js';
 import { registerClassroomFlowServerRoutes } from './classroomflowserver.js';
 import { registerClassroomActivityRunRoutes } from './classroom-activity-runs.js';
+import { registerClassroomFocusRoutes } from './classroom-focus.js';
 import type { ActivityRunService } from '../services/activity-run-service.js';
 import {
   buildActivityRunView,
@@ -480,6 +481,8 @@ export function registerClassroomRoutes(
   registerClassroomTeachingModeRoutes(app as any);
   registerClassroomPresetPollRoutes(app as any);
   registerClassroomFlowServerRoutes(app);
+  // 学生端焦点离开记录 / 课节聚合 / 学期汇总（Issue IL7FHS）
+  registerClassroomFocusRoutes(app, { db, io });
 
   // ── 1. 课堂会话与生命周期阶段 ──────────────────────────────────────────
 

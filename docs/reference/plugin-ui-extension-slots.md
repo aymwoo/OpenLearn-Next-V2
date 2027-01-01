@@ -154,6 +154,7 @@ export type ExtensionSlot =
   | 'classroom.cockpit.drawer.item'
   | 'classroom.stage.display.ticker'
   | 'classroom.post_class.exporter'
+  | 'classroom.focus.report' // 课后报告「课堂专注度」扩展区（Issue IL7FHS）
   // ── 课表与机房管理 ──
   | 'timetable.toolbar.action'
   | 'timetable.card.badge'
@@ -435,6 +436,7 @@ export type AnyExtensionSlot = ExtensionSlot | AnchorSlot | (string & {});
 | `classroom.cockpit.drawer.item`         | `src/features/classroom/ClassroomInteractiveCockpit.tsx`                                                                                | `{ lessonId, classId, stage, lang }`                                                                                                                                                                                                                      |
 | `classroom.stage.display.ticker`        | `src/features/classroom/stage-display/StageDisplayPanel.tsx`                                                                            | `{ lessonId, lessonTitle, stage, data, lang }`                                                                                                                                                                                                            |
 | `classroom.post_class.exporter`         | `src/features/classroom/PostClassWrapupView.tsx`                                                                                        | `{ lessonId, classId, summaryData, lang }`                                                                                                                                                                                                                |
+| `classroom.focus.report`                | `src/features/classroom/post-class/FocusAwayReportCard.tsx`                                                                             | `{ lessonId, classId, lang, summary }`（`summary` 为课节聚合快照：`totals` + `students`，宿主已加载，插件无需再请求）                                                                                                                                     |
 | `timetable.toolbar.action`              | `src/components/TimetableManager.tsx`                                                                                                   | `{ schedules, currentWeekMonday, lang, onRefresh }`                                                                                                                                                                                                       |
 | `timetable.card.badge`                  | `src/components/timetable/sub-views/TimetableCalendarView.tsx`                                                                          | `{ schedule, lang }`                                                                                                                                                                                                                                      |
 | `computer_lab.toolbar.action`           | `src/components/ComputerLabManager.tsx`                                                                                                 | `{ activeLab, computerLabs, onRefresh, lang }`                                                                                                                                                                                                            |
@@ -1343,6 +1345,7 @@ export interface AssignmentFilePreviewSlotProps {
 - **`classroom.cockpit.drawer.item`**：在驾驶舱侧边抽屉中渲染，Props 包含 `{ lessonId, classId, stage, lang }`。
 - **`classroom.stage.display.ticker`**：在大屏展台底部跑马灯/状态条渲染，Props 包含 `{ lessonId, lessonTitle, stage, data, lang }`。支持全屏展示时滚动国家平台同步信息、全班公告等。
 - **`classroom.post_class.exporter`**：在课后总结报告页 `PostClassWrapupView` 导出按钮区渲染，Props 包含 `{ lessonId, classId, summaryData, lang }`（`summaryData` 为本堂课真实统计：`lessonTitle/className/attemptsCount/exitTicketStats`）。支持一键导出符合国家教育平台标准格式的学情分析与教学评价报告。
+- **`classroom.focus.report`**：在课后报告页「课堂专注度 · 离开浏览器记录」卡片底部渲染（`src/features/classroom/post-class/FocusAwayReportCard.tsx`），Props 包含 `{ lessonId, classId, lang, summary }`。`summary` 是宿主已加载好的课节聚合快照：`{ sessionId, collectionEnabled, totals: { eventCount, studentCount, awayMs, pendingReturnCount, byType }, students: [{ studentId, studentName, eventCount, awayMs, longestAwayMs, lastLeftAt, lastReturnedAt, pendingReturn }] }`。插件可直接做图表、家校推送或导出；需要学期维度时改调 `GET /api/classroom/focus-events/semester`（按 `groupBy=student|class|lesson` 汇总），或订阅内核事件 `classroom.student_focus_changed` 自行落库。**注意**：离开窗口不等于走神，宿主刻意不据此给出分数或排名，扩展也不应据此推断学生状态。
 
 ### 11.3 课表与机房管理
 

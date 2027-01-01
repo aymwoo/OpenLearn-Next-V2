@@ -22,10 +22,10 @@ export interface SlotPropsContract {
 }
 
 /** 槽位总数（`ExtensionSlot` 联合类型成员数，用于目录 API 的自描述）。 */
-export const SLOT_TOTAL = 190;
+export const SLOT_TOTAL = 191;
 
 /** 有 props 契约的槽位数。 */
-export const SLOT_WITH_PROPS_CONTRACT = 94;
+export const SLOT_WITH_PROPS_CONTRACT = 95;
 
 export const SLOT_PROPS_CONTRACTS: Readonly<Record<string, SlotPropsContract>> = {
   'admin.dashboard.card': {
@@ -442,6 +442,21 @@ export const SLOT_PROPS_CONTRACTS: Readonly<Record<string, SlotPropsContract>> =
       { name: 'classId', type: 'string | null', optional: true },
       { name: 'stage', type: 'any', optional: true },
       { name: 'lang', type: 'string', optional: true },
+      { name: 'dispatcher', type: 'IHostActionDispatcher', optional: true },
+    ],
+  },
+  'classroom.focus.report': {
+    propsType: 'ClassroomFocusReportSlotProps',
+    fields: [
+      { name: 'lessonId', type: 'string | null', optional: true },
+      { name: 'classId', type: 'string | null', optional: true },
+      { name: 'lang', type: 'string', optional: true },
+      {
+        name: 'summary',
+        type: '{\n    sessionId?: string | null;\n    collectionEnabled?: boolean;\n    totals?: {\n      eventCount: number;\n      studentCount: number;\n      awayMs: number;\n      pendingReturnCount: number;\n      byType?: Record<string, number>;\n    };\n    students?: Array<{\n      studentId: string;\n      studentName?: string | null;\n      eventCount: number;\n      awayMs: number;\n      longestAwayMs: number;\n      lastLeftAt: number;\n      lastReturnedAt?: number | null;\n      pendingReturn: boolean;\n    }>;\n  } | null',
+        optional: true,
+        description: '课节聚合快照；尚未加载完成时为 null。',
+      },
       { name: 'dispatcher', type: 'IHostActionDispatcher', optional: true },
     ],
   },

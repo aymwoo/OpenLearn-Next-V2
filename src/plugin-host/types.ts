@@ -230,6 +230,7 @@ export type ExtensionSlot =
   | 'classroom.alert.banner' // 课堂中控台顶部横幅通知扩展
   | 'classroom.stage.display.ticker' // 大屏展台跑马灯通知扩展
   | 'classroom.post_class.exporter' // 课后复盘导出通道扩展（智慧教育大数据直报等）
+  | 'classroom.focus.report' // 课后报告「课堂专注度（离开浏览器）」扩展区（Issue IL7FHS）
   // ── 测评子系统扩展槽位（Issue #183 / 扩展提案）──
   | 'assessment.list.card' // 测评列表卡片扩展（教师/学生视图按 viewer 判别）
   | 'assessment.attempt.toolbar' // 作答页工具条扩展（计算器、草稿、插件题型工具）
@@ -1389,8 +1390,37 @@ export interface ClassroomPostClassExporterSlotProps {
   dispatcher?: IHostActionDispatcher;
 }
 
-/** Props passed to header.status_pill extensions（与 AppHeader.tsx 实际传参一致） */
-export interface HeaderStatusPillSlotProps {
+/** Props passed to classroom.focus.report extensions（summary 与宿主报告卡同源，可直接渲染/导出） */
+export interface ClassroomFocusReportSlotProps {
+  lessonId?: string | null;
+  classId?: string | null;
+  lang?: string;
+  /** 课节聚合快照；尚未加载完成时为 null。 */
+  summary?: {
+    sessionId?: string | null;
+    collectionEnabled?: boolean;
+    totals?: {
+      eventCount: number;
+      studentCount: number;
+      awayMs: number;
+      pendingReturnCount: number;
+      byType?: Record<string, number>;
+    };
+    students?: Array<{
+      studentId: string;
+      studentName?: string | null;
+      eventCount: number;
+      awayMs: number;
+      longestAwayMs: number;
+      lastLeftAt: number;
+      lastReturnedAt?: number | null;
+      pendingReturn: boolean;
+    }>;
+  } | null;
+  dispatcher?: IHostActionDispatcher;
+}
+
+/** Props passed to header.status_pill extensions（与 AppHeader.tsx 实际传参一致） */ export interface HeaderStatusPillSlotProps {
   dbConnected?: boolean;
   dbStatus?: string;
   lang?: string;

@@ -12,6 +12,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Features
 
+- **课堂专注度：学生端焦点离开记录 + 课中聚合提示 + 课后报告 + 学期汇总（Issue IL7FHS）**：v0.7.0 的考试防作弊只把切屏/失焦计数写进 `assessment_attempts.proctor_json`，课堂常态完全没有覆盖。本次把「离开 — 返回」做成独立的区间事实，并补齐三个消费面。
+  - **只在真实课堂会话期间采集**：新表 `classroom_focus_events`（迁移 104）一行 = 一次离开区间（`occurred_at` → `returned_at`，`NULL` = 未返回），只存 `eventType`（blur / visibilitychange / pagehide）与时间，不存屏幕内容；服务端 `ClassroomFocusService` 以 `classroom_sessions.stage = IN_CLASS_TEACHING` 为硬门禁，课前准备 / 结课通票 / 简报阶段一律拒收且不落库，`blur` 与 `visibilitychange` 伴生用 1.5s 窗口合并为一次。
+  - **接口**：`GET /api/classroom/sessions/:lessonId/focus-tracking`（采集开关 + 隐私告知）、`POST .../focus-events`（学生上报，非授课阶段与重复事件返回 `accepted:false` 而非 4xx）、`GET .../focus-summary`（课节聚合快照）、`GET /api/classroom/focus-events/semester`（按 `groupBy=student|class|lesson` 汇总，教师按 `accessibleClassIds` 收窄到自有班级）。
+  - **课中提示不刷屏**：教师端「学生专注力监控」面板新增聚合块（`FocusAwayPanel`），消费服务端推送的**聚合快照** `classroom:focus_changed` 整块替换，只报「N 人未返回 / 累计 M 次」与逐生离开时长，不追加逐条事件流。
+  - **课后报告与插件扩展**：`PostClassWrapupView` 新增「课堂专注度 · 离开浏览器记录」卡片（`FocusAwayReportCard`），并开放新槽位 `classroom.focus.report`（props `{ lessonId, classId, lang, summary }`，插件无需再回拉接口）；同时发布内核事件 `classroom.student_focus_changed` 供插件订阅。明确不给「专注度分数 / 排名」——离开窗口不等于走神。
+  - 学生端采集走 `useLessonFocusTracking`：先问 `focus-tracking` 再挂监听，卸载/关课立即摘除，`pagehide` 用 `keepalive` 上报，并按「每生每课一次」展示隐私告知。
+  - 测试：新增 `server/__tests__/classroom-focus-events.test.ts`（授课中落库 / 伴生事件去重 / 返回收口时长 / 非授课拒收 / 跨班 403 / 学期三种分组与归属收窄 / 学生角色门禁）。
 - **上课界面默认精简 + 三档界面预设（Issue IL67I4）**：教师端顶栏一度登记 23 项功能且默认全开，9 个纯 emoji 快捷按钮只靠悬停 tooltip 区分，同一功能在顶栏、课堂面板与课中设置抽屉各有一个入口。
   - **三档预设**：新增「极简（默认）/ 标准 / 专业」与「自定义」档（`classroomToolbarVisibility.ts`）。极简档顶栏只常驻抽问、投票、锁定/解锁、「课堂工具」、「课堂面板（含完成授课）」与当前阶段状态；标准档在极简基础上常驻会话档案、课节切换、学生预览与演示；专业档沿用改造前的顶栏布局。任何手动微调后档位转为「自定义」，控制页提供「恢复当前预设默认」与「全部恢复显示」。
   - **单一主入口**：原顶栏平铺的 9 个 emoji 快捷按钮（告警中心、学情预测、小组协作、多屏对比、互评赏析、家校通知、宏动作、硬件网关、课中设置）收进「课堂工具」面板的「快捷工具」分组，并改为图标 + 文字标签；顶栏只保留一个「更多」分组菜单承载非常驻的顶栏入口，同一功能不再同时出现在顶栏与面板。

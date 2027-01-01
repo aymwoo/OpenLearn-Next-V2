@@ -23,6 +23,7 @@ import { TeacherAssignmentGradePanel } from '../../components/TeacherAssignmentG
 import type { StudentType } from '../../types/app';
 import type { BroadcastNoticeResult } from '../../services/classroom-sync-channel';
 import { ConceptWordcloudPanel } from './exit-ticket/ConceptWordcloudPanel';
+import { FocusAwayReportCard } from './post-class/FocusAwayReportCard';
 import { KnowledgeTreeLightingModal } from './exit-ticket/KnowledgeTreeLightingModal';
 import { AccessibleTableRegion } from '../../components/AccessibleTableRegion';
 import { clusterPuzzledConcepts } from './exit-ticket/concept-clustering-engine';
@@ -499,6 +500,9 @@ export function PostClassWrapupView({
         slot="classroom.post_class.widget"
         slotProps={{ lessonId: selectedLesson, classId: selectedClassId, lang }}
       />
+
+      {/* Issue IL7FHS：课堂专注度（离开浏览器）记录 —— 聚合事实 + 插件扩展区 */}
+      <FocusAwayReportCard lessonId={selectedLesson} classId={selectedClassId} lang={lang} />
 
       {/* 2. Sub-tab Navigation */}
       <div className="flex items-center gap-2 bg-surface p-1.5 rounded-xl border border-theme shadow-xs shrink-0 overflow-x-auto">

@@ -100,6 +100,15 @@ export const CLASSROOM_EVENTS = {
    * 投「课节房间 + 班级房间」，路由到 `classroom:activity_run_updated` 触发回拉。
    */
   ACTIVITY_CURATED: 'classroom.activity_curated',
+  /**
+   * 学生端焦点离开 / 返回（Issue IL7FHS）。
+   *
+   * 只在 `IN_CLASS_TEACHING` 阶段发布，载荷仅含定位与时间
+   * （lessonId / sessionId / classId / studentId / eventType / occurredAt / returnedAt），
+   * **不含**任何屏幕内容。第三方插件订阅该事件即可自行落库或推送；
+   * 教师端的实时聚合提示由 `classroom:focus_changed` 单独投递（聚合快照，不是逐条流）。
+   */
+  STUDENT_FOCUS_CHANGED: 'classroom.student_focus_changed',
 } as const;
 
 export type ClassroomEventType = (typeof CLASSROOM_EVENTS)[keyof typeof CLASSROOM_EVENTS];

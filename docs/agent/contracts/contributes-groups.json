@@ -122,6 +122,7 @@
     "classroom.alert.banner",
     "classroom.stage.display.ticker",
     "classroom.post_class.exporter",
+    "classroom.focus.report",
     "timetable.toolbar.action",
     "timetable.card.badge",
     "computer_lab.toolbar.action",
@@ -208,7 +209,7 @@
     "courseware.card.action"
   ],
   "a_total": 91,
-  "b_total": 111,
+  "b_total": 112,
   "a_not_in_extension_slot": [
     "ai.persona.provider",
     "ai_tools",

@@ -1,7 +1,7 @@
 {
   "generatedBy": "scripts/gen-authz-inventory.mjs",
   "note": "P2-4 基线：存量未声明 scope 的路由。新增路由必须使用 requireScopedAuth 或 declareDataScope，否则测试失败。",
-  "totalRegistrationPoints": 525,
+  "totalRegistrationPoints": 529,
   "legacyRoutes": [
     {
       "method": "DELETE",
@@ -255,6 +255,11 @@
     },
     {
       "method": "GET",
+      "path": "/api/classroom/focus-events/semester",
+      "status": "legacy-role"
+    },
+    {
+      "method": "GET",
       "path": "/api/classroom/sessions",
       "status": "legacy-role"
     },
@@ -286,6 +291,16 @@
     {
       "method": "GET",
       "path": "/api/classroom/sessions/:lessonId/exit-ticket-summary",
+      "status": "legacy-role"
+    },
+    {
+      "method": "GET",
+      "path": "/api/classroom/sessions/:lessonId/focus-summary",
+      "status": "legacy-role"
+    },
+    {
+      "method": "GET",
+      "path": "/api/classroom/sessions/:lessonId/focus-tracking",
       "status": "legacy-role"
     },
     {
@@ -776,6 +791,11 @@
     {
       "method": "POST",
       "path": "/api/classroom/sessions/:lessonId/exit-ticket/complete",
+      "status": "legacy-role"
+    },
+    {
+      "method": "POST",
+      "path": "/api/classroom/sessions/:lessonId/focus-events",
       "status": "legacy-role"
     },
     {
